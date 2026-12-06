@@ -1259,6 +1259,10 @@ each on, the albums it played lately and its most played artists of the last
   title, artist, year and cover id kept are that read's. An id the account
   cannot read is refused. The bio is plain text of 280 characters with
   control and direction characters removed, shown as text.
+- **Taking an album out of the recent ones.** The editor sends album ids to
+  take out of "Listened to lately"; only an id on the list at that moment is
+  kept, with the time, for the newest 100. The album is shown again once it
+  is played after that time.
 - **Covers by place.** A cover on the page is served through the owner's
   stored credential, as a shared link's is, at
   `/api/people/<handle>/cover/<slot>` (signed in) or `/p/<token>/cover/<slot>`
@@ -1885,7 +1889,7 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
 | Playlist import | 1000 tracks a request, each with a title; title, artist and album cut to 300 characters; a length above 0 and under 86400 s or none. Each track is up to two searches of 20 songs on the music server, 8 tracks at a time, stopped when the browser goes. Nothing is written until the playlist is created through `/api/playlists` |
 | Playlist export | `format` one of `m3u`, `m3u-titles` and `csv`; a playlist the account can read. An M3U line holds no line break; CSV fields as in the history export |
 | Now-playing link | one an account; a token of `hhnp_` and 43 characters, 64 at most before it is looked up |
-| Profile page | 4 albums, each an id of 1 to 255 characters read through the account's credential, once each; a bio of 280 characters (the request's 1120); 8 recent albums and 8 artists |
+| Profile page | 4 albums, each an id of 1 to 255 characters read through the account's credential, once each; a bio of 280 characters (the request's 1120); 8 recent albums and 8 artists; 8 albums taken out of the recent ones a request, 100 kept |
 | Profile link | one an account; a token of `hhpr_` and 43 characters, 64 at most before it is looked up; a cover slot `f0` to `f3` or `r0` to `r7` |
 | Navidrome plugin token | at least 32 characters, and not `HEDDOHON_SECRET` |
 | Navidrome plugin message | 100 plays, or a page of 2000 scrobbles; a user name and a song id of 1 to 255 characters; a time in whole seconds, at most 5 minutes ahead |

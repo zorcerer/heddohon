@@ -130,6 +130,33 @@ test('recent listening and top artists are shown only once turned on', async () 
 	assert.equal((await other.request(`/api/people/${handle}/cover/r1`)).status, 200);
 });
 
+// #386: an album can be taken out of "Listened to lately".
+test('an album taken out of the recent ones stays out until it is played again', async () => {
+	let page = (await (await patch({ hideRecent: ['al6', 'made-up'] })).json()).page;
+	assert.deepEqual(page.recent.map((album) => album.id), ['al5']);
+	// The cover places follow the list as shown.
+	assert.equal((await other.request(`/api/people/${handle}/cover/r1`)).status, 404);
+	const stored = await withDb((db) => db.prepare('SELECT recent_hidden FROM profile_pages').get().recent_hidden);
+	assert.deepEqual(Object.keys(JSON.parse(stored)), ['al6'], 'an id not on the list was kept');
+
+	// A later save of something else keeps it out.
+	page = (await (await patch({ top: true })).json()).page;
+	assert.deepEqual(page.recent.map((album) => album.id), ['al5']);
+
+	await withDb((db) => {
+		const account = db.prepare('SELECT id FROM accounts WHERE username = ?').get('testuser').id;
+		db.prepare(
+			'INSERT INTO plays (account_id, song_id, played_at, title, artist, artist_id, album, album_id, cover_art, duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+		).run(account, 's6b', Date.now() + 1000, 'Song', 'Artist Six', 'ar6', 'Album 6', 'al6', 'al-6', 200);
+	});
+	page = (await (await owner.request('/api/profile/page')).json()).page;
+	assert.deepEqual(page.recent.map((album) => album.id), ['al6', 'al5']);
+
+	for (const bad of ['al6', [1], Array(9).fill('al6')]) {
+		assert.equal((await patch({ hideRecent: bad })).status, 400, `${JSON.stringify(bad)} was taken`);
+	}
+});
+
 test('the public link shows the page to anyone, until it is withdrawn or replaced', async () => {
 	const made = await owner.json('/api/profile/page', 'POST', {});
 	assert.equal(made.status, 200);

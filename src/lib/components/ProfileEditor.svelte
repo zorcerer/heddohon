@@ -11,7 +11,8 @@
 	 * same ones "Listening now" shows), the bio, the four albums, who sees the
 	 * page, and its public link. Albums are found through `/api/search`, as
 	 * the command line finds them; the server reads each one picked through
-	 * the account's own credential before it keeps it.
+	 * the account's own credential before it keeps it. An album taken out of
+	 * "Listened to lately" here stays out until it is played again.
 	 *
 	 * A dialog, opened by the button on the owner's own page (`open`): the page
 	 * shows the profile as others see it, and the editor only when asked for.
@@ -43,6 +44,9 @@
 	let listed = $state(false);
 	let recent = $state(false);
 	let top = $state(false);
+	/** Albums taken out of "Listened to lately", sent with the save. */
+	let removed = $state<string[]>([]);
+	const lately = $derived((page.recent ?? []).filter((album) => !removed.includes(album.id)));
 	function reset() {
 		name = page.name === username ? '' : page.name;
 		bio = page.bio ?? '';
@@ -50,6 +54,7 @@
 		listed = settings.listed;
 		recent = settings.recent;
 		top = settings.top;
+		removed = [];
 	}
 	$effect.pre(reset);
 
@@ -132,7 +137,14 @@
 		const saved = await send('/api/profile/page', {
 			method: 'PATCH',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ bio: bio.trim() || null, albums: slots.map((slot) => slot?.id ?? null), listed, recent, top })
+			body: JSON.stringify({
+				bio: bio.trim() || null,
+				albums: slots.map((slot) => slot?.id ?? null),
+				listed,
+				recent,
+				top,
+				...(removed.length > 0 ? { hideRecent: removed } : {})
+			})
 		});
 		if (saved) {
 			await refreshAll();
@@ -284,6 +296,25 @@
 			<Check bind:checked={recent} label="Show the albums I listened to lately" />
 			<Check bind:checked={top} label="Show my most played artists of the last 30 days" />
 		</fieldset>
+
+		{#if recent && lately.length > 0}
+			<div class="field">
+				<span class="hh-eyebrow">Listened to lately</span>
+				<ul class="slots">
+					{#each lately as album (album.id)}
+						<li>
+							<span class="picked hh-truncate">{album.title}{album.artist ? ` · ${album.artist}` : ''}</span>
+							<button
+								class="hh-button hh-button--ghost"
+								type="button"
+								aria-label="Remove {album.title}"
+								onclick={() => (removed = [...removed, album.id])}>Remove</button
+							>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
 
 		{#if problem}
 			<p class="problem" role="alert">{problem}</p>

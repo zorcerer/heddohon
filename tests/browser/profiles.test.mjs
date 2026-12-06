@@ -115,3 +115,38 @@ test('the picture on the home page leads to the account’s own profile', async 
 	await owner.page.getByRole('button', { name: 'Edit profile' }).waitFor();
 	assert.deepEqual(owner.problems, []);
 });
+
+// #386: an album is taken out of "Listened to lately" in the editor.
+test('an album is taken out of the ones listened to lately', async () => {
+	const owner = await signedIn('testuser', 'testpass');
+	const { default: Database } = await import('better-sqlite3');
+	const db = new Database(`${app.dataDir}/heddohon.db`);
+	try {
+		const account = db.prepare('SELECT id FROM accounts WHERE username = ?').get('testuser').id;
+		const insert = db.prepare(
+			'INSERT INTO plays (account_id, song_id, played_at, title, artist, artist_id, album, album_id, cover_art, duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+		);
+		insert.run(account, 's7a', Date.now() - 2000, 'Song', 'Artist Seven', 'ar7', 'Album 7', 'al7', 'al-7', 200);
+		insert.run(account, 's8a', Date.now() - 1000, 'Song', 'Artist Eight', 'ar8', 'Album 8', 'al8', 'al-8', 200);
+	} finally {
+		db.close();
+	}
+	await owner.page.goto(`${app.url}/people`);
+	await owner.page.getByRole('link', { name: 'Your profile' }).first().click();
+	await owner.page.getByRole('button', { name: 'Edit profile' }).click();
+	const heading = owner.page.getByRole('heading', { name: 'Edit your profile' });
+	await heading.waitFor();
+	// The list is the page's as saved, so it is there once the switch is.
+	await owner.page.getByRole('checkbox', { name: /listened to lately/ }).check();
+	await owner.page.getByRole('button', { name: 'Save', exact: true }).click();
+	await heading.waitFor({ state: 'hidden' });
+	await owner.page.getByRole('button', { name: 'Edit profile' }).click();
+	await owner.page.getByRole('button', { name: 'Remove Album 8' }).click();
+	assert.equal(await owner.page.getByRole('button', { name: 'Remove Album 8' }).count(), 0);
+	await owner.page.getByRole('button', { name: 'Save', exact: true }).click();
+	await heading.waitFor({ state: 'hidden' });
+	const lately = owner.page.locator('ul.recent li');
+	await lately.first().waitFor();
+	assert.deepEqual(await lately.evaluateAll((items) => items.map((item) => item.getAttribute('title'))), ['Album 7 · Artist Seven']);
+	assert.deepEqual(owner.problems, []);
+});
