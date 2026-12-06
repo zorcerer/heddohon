@@ -2973,6 +2973,19 @@ describe('release years', () => {
 		const { html } = await user.page('/albums/al28');
 		assert.match(html, /2008/);
 	});
+
+	// #386: the version is on a line of its own under the title, not in it.
+	test('an album\'s version is shown under its title', async () => {
+		subsonic.state.albumShapes.set('al27', { version: 'Deluxe Edition' });
+		try {
+			const { html } = await user.page('/albums/al27');
+			assert.match(html, /<h1[^>]*>Album 27<\/h1>/, explain('the title carries more than the name'));
+			assert.match(html, /<p class="version[^"]*">Deluxe Edition<\/p>/);
+			assert.match(html, /<title>Album 27 \(Deluxe Edition\) · Heddohon<\/title>/);
+		} finally {
+			subsonic.state.albumShapes.clear();
+		}
+	});
 });
 
 describe('the phone\'s library and search tabs', () => {

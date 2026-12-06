@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { albumTitle } from '#lib/releases.ts';
+	import { albumTitle, albumVersion } from '#lib/releases.ts';
 	import { player } from '#lib/client/player.svelte.ts';
 	import { contextMenu } from '#lib/client/context-menu.svelte.ts';
 	import HeroTitle from '#lib/components/HeroTitle.svelte';
@@ -109,7 +109,11 @@
 		</div>
 
 		<div class="details" {@attach sweep}>
-			<HeroTitle text={albumTitle(album)} />
+			<HeroTitle text={album.name} />
+
+			{#if albumVersion(album)}
+				<p class="version">{albumVersion(album)}</p>
+			{/if}
 
 			{#if album.artist}
 				<p class="artist">
@@ -406,6 +410,14 @@
 		margin: 0;
 		font-size: 1.05rem;
 		color: var(--text-default);
+		font-weight: 500;
+	}
+
+	/* The version on a line of its own at the artist's size (#386); cards keep it in brackets after the name. */
+	.version {
+		margin: 0;
+		font-size: 1.05rem;
+		color: var(--text-muted);
 		font-weight: 500;
 	}
 

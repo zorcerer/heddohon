@@ -10,6 +10,7 @@ import {
 	ownPage,
 	pageSettings,
 	profilesOn,
+	RECENT_COUNT,
 	savePage,
 	withdrawProfileLink
 } from '#lib/server/profilepage.ts';
@@ -25,8 +26,9 @@ export const GET: RequestHandler = async ({ locals }) => {
 
 /**
  * Changes the page: `bio` (a string or null), `albums` (four album ids or
- * nulls), and the switches `listed`, `recent` and `top`. A field left out
- * keeps its value.
+ * nulls), the switches `listed`, `recent` and `top`, and `hideRecent`, album
+ * ids to take out of "Listened to lately" until they are played again. A
+ * field left out keeps its value.
  */
 export const PATCH: RequestHandler = async ({ locals, request }) => {
 	const session = locals.session;
@@ -61,6 +63,17 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 			if (typeof body[key] !== 'boolean') error(400, `${key} must be a boolean`);
 			patch[key] = body[key] as boolean;
 		}
+	}
+	if ('hideRecent' in body) {
+		const ids = body.hideRecent;
+		if (
+			!Array.isArray(ids) ||
+			ids.length > RECENT_COUNT ||
+			!ids.every((id) => typeof id === 'string' && id.length > 0 && id.length < 256)
+		) {
+			error(400, `hideRecent must be at most ${RECENT_COUNT} album ids`);
+		}
+		patch.hideRecent = ids as string[];
 	}
 	if (Object.keys(patch).length === 0) error(400, 'Nothing to change');
 

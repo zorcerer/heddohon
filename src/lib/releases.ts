@@ -24,9 +24,18 @@ export type ReleaseKind = 'album' | 'ep' | 'single' | 'live' | 'compilation';
  * name already ends with it. The name alone is what is searched and sent on.
  */
 export function albumTitle(album: Pick<Album, 'name' | 'version'>): string {
+	const version = albumVersion(album);
+	return version ? `${album.name} (${version})` : album.name;
+}
+
+/**
+ * The version to show beside an album's name, or null where there is none or
+ * the name already carries it. The album page shows it on a line of its own.
+ */
+export function albumVersion(album: Pick<Album, 'name' | 'version'>): string | null {
 	const version = album.version?.trim();
-	if (!version || album.name.toLowerCase().includes(version.toLowerCase())) return album.name;
-	return `${album.name} (${version})`;
+	if (!version || album.name.toLowerCase().includes(version.toLowerCase())) return null;
+	return version;
 }
 
 /** The kinds in the order the artist page lists them, with their headings. */
