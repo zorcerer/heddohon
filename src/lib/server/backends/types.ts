@@ -411,4 +411,11 @@ export interface MediaBackend {
 		transcode?: TranscodeRequest | null
 	): Promise<UpstreamResponse>;
 	openCover(cred: StoredCredential, coverId: string, size: number, req: StreamRequest): Promise<UpstreamResponse>;
+	/**
+	 * An album as one ZIP of its original files, made by the music server,
+	 * with `content-type: application/zip`. A refusal (downloads switched off
+	 * there) throws an `UpstreamError` of kind `forbidden`. Absent where the
+	 * server makes no such file: Jellyfin.
+	 */
+	openAlbumArchive?(cred: StoredCredential, albumId: string, req: StreamRequest): Promise<UpstreamResponse>;
 }

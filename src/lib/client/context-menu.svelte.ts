@@ -19,6 +19,8 @@ export interface MenuAlbum {
 	starred?: boolean;
 	/** Given by the album's own page, where the menu carries the rating on a phone; absent elsewhere, and the stars with it. */
 	rating?: number | null;
+	/** Given by the album's own page where the account may download the album as a ZIP; absent elsewhere. */
+	download?: boolean;
 }
 
 export type MenuSubject =

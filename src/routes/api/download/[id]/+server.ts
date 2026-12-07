@@ -6,6 +6,7 @@ import { tiedToSession } from '#lib/server/auth.ts';
 import { proxyMedia, streamRequestFrom } from '#lib/server/proxy.ts';
 import type { Song } from '#lib/types.ts';
 import { refusedCredential } from '#lib/server/library.ts';
+import { attachment } from '#lib/server/attachment.ts';
 
 /**
  * The original file, as a download.
@@ -40,33 +41,10 @@ const handler: RequestHandler = async (event) => {
 		media.openStream(session.credential, id, req, null)
 	);
 	if (response.status === 200 || response.status === 206) {
-		response.headers.set('content-disposition', attachment(song));
+		response.headers.set('content-disposition', attachment([song.artist, song.title], 'track', song.quality.format?.toLowerCase() ?? '', 'audio'));
 	}
 	return tiedToSession(session, event.request.signal, response);
 };
-
-/**
- * `attachment` with the name twice: plain ASCII for old clients, and the UTF-8
- * one RFC 6266 defines, which current browsers prefer. Both come from tags,
- * which anyone who can edit the library writes, so anything that could end the
- * header or name a path is removed first.
- */
-function attachment(song: Song): string {
-	const base = [song.artist, song.title]
-		.filter(Boolean)
-		.join(' - ')
-		// Path separators, the characters Windows refuses, quotes and every
-		// control character, including CR and LF.
-		.replace(/[\\/:*?"<>|\p{C}]/gu, '')
-		.replace(/\s+/g, ' ')
-		.trim()
-		.slice(0, 150) || 'track';
-	const format = song.quality.format?.toLowerCase() ?? '';
-	const extension = /^[a-z0-9]{1,5}$/.test(format) ? format : 'audio';
-	const name = `${base}.${extension}`;
-	const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/[%;]/g, '_');
-	return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
-}
 
 export const GET = handler;
 export const HEAD = handler;

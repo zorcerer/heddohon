@@ -1713,7 +1713,8 @@ controls prevent that:
 
 - **Constrained type.** The upstream type is reduced to one bare
   `type/subtype`, with no parameters and no second type, and that is what is
-  sent. Covers must be `image/*` and streams `audio/*`. Anything else is sent as
+  sent. Covers must be `image/*`, streams `audio/*`, and an album download
+  `application/zip` exactly (see **Downloads**). Anything else is sent as
   `application/octet-stream`, which browsers download; on a shared link it is
   refused with a 404.
 - **Sandboxed responses.** Every media response carries
@@ -1755,6 +1756,30 @@ included) are removed, it is cut to 150 characters, and the extension must be 1
 to 5 lowercase letters or digits. It is sent twice, as ASCII and as RFC 6266's
 UTF-8 form. `HEDDOHON_DOWNLOADS=false` removes the route and the link; it is
 not copy protection, since a signed-in browser is sent the file to play it.
+
+`/api/download/album/<id>` sends an album as one ZIP, on Navidrome only
+(decided 2026-12-07; Jellyfin makes no such file and the route answers 404
+there). It is the one response the proxy relays that is neither audio nor an
+image.
+
+- **Made by the music server.** Navidrome's `download` builds the ZIP of the
+  original files and decides whether the account may have it: with
+  downloads switched off there (`ND_ENABLEDOWNLOADS=false`) it answers its
+  error 50, which is a 403 here, and its error envelope is never relayed as
+  a file. The album page offers the button only to an account whose
+  `downloadRole` is set, read with `getUser` at most once in 30 seconds.
+- **One type, as an attachment.** Only `application/zip` exactly is relayed,
+  with `Content-Disposition: attachment` and a name from the album's artist
+  and title, cleaned as a song's is; anything else is a 502. The sandbox
+  policy, `nosniff` and the header allowlist apply as to all media, with
+  `Cache-Control: private, no-store` and no ranges.
+- **Not on disk, one at a time.** The ZIP is relayed as it arrives and never
+  written. An account downloads one album at a time; a second answers 429
+  until the first ends or is cancelled. It is tied to the session like any
+  stream, and ends when the session does.
+- **Read first.** The album is read through the account's own credential
+  before anything is asked of the download, so an id it cannot read is a
+  404.
 
 ### Cover cache
 
