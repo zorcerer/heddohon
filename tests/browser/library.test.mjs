@@ -954,3 +954,72 @@ describe('the phone dock on a wide screen', () => {
 		assert.deepEqual(problems, []);
 	});
 });
+
+// #386: a window with no Back button of its own (the desktop app, an installed app) gets one in the wide layout.
+describe('Back in a window without one', () => {
+	test('is shown at 1440px only in such a window, only with a page behind, and goes back in place', async () => {
+		const back = (page) => page.locator('main').getByRole('link', { name: 'Back', exact: true });
+
+		// A browser tab: its own Back button, so none in the page.
+		const { page: tab, problems: tabProblems } = await watchedPage();
+		try {
+			await tab.goto(app.url + '/', { waitUntil: 'networkidle' });
+			await tab.locator('nav.rail a[href="/albums"]').click();
+			await tab.waitForURL(/\/albums$/);
+			await tab.locator('main a[href="/albums/al2"]').first().click();
+			await tab.waitForURL(/\/albums\/al2$/);
+			await tab.locator('main h1').waitFor();
+			assert.equal(await back(tab).isVisible(), false, 'a browser tab was given a Back link at 1440px');
+		} finally {
+			await tab.close();
+		}
+		assert.deepEqual(tabProblems, []);
+
+		// The desktop app's window, which alone has `heddohonPresence`.
+		const { page, problems } = await watchedPage();
+		await page.addInitScript(() => {
+			window.heddohonPresence = () => {};
+		});
+		try {
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			assert.equal(await back(page).count(), 0, 'Back with nothing of this load behind');
+			await page.locator('nav.rail a[href="/albums"]').click();
+			await page.waitForURL(/\/albums$/);
+			await back(page).waitFor();
+			await page.locator('main a[href="/albums/al2"]').first().click();
+			await page.waitForURL(/\/albums\/al2$/);
+			await back(page).click();
+			await page.waitForURL(/\/albums$/);
+			await back(page).click();
+			await page.waitForURL(new RegExp(`^${app.url}/$`));
+			// Back on the first page of the load, with nothing behind it.
+			await back(page).waitFor({ state: 'detached', timeout: 3000 });
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+
+		// Signed in through the form: the sign-in page behind the home page is not a way back.
+		const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		try {
+			const signing = await fresh.newPage();
+			await signing.addInitScript(() => {
+				window.heddohonPresence = () => {};
+			});
+			await signing.goto(app.url + '/login');
+			await signing.getByLabel('Username').fill('testuser');
+			await signing.getByLabel('Password').fill('testpass');
+			await signing.getByRole('button', { name: /sign in/i }).click();
+			await signing.waitForURL(new RegExp(`^${app.url}/$`));
+			await signing.locator('main h1, main h2').first().waitFor();
+			assert.equal(
+				await signing.evaluate(() => navigation.entries()[navigation.currentEntry.index - 1]?.sameDocument === true),
+				true,
+				'the sign-in page is no longer an entry of the same load, so this checks nothing'
+			);
+			assert.equal(await back(signing).count(), 0, 'Back led to the sign-in page');
+		} finally {
+			await fresh.close();
+		}
+	});
+});

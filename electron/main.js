@@ -379,9 +379,32 @@ function createWindow() {
 		if (status === 401 || status === 403) showSetup(REFUSED(pending));
 	});
 	contents.on('did-finish-load', () => void verifyPending(contents));
+	// A mouse's back and forward buttons. Windows and Linux name them so;
+	// Chromium in a window of its own does nothing with them.
+	win.on('app-command', (_event, command) => {
+		if (command === 'browser-backward') step(-1);
+		else if (command === 'browser-forward') step(1);
+	});
 
 	if (config.server) void win.loadURL(config.server);
 	else showSetup();
+}
+
+/**
+ * Back or forward through the window's history, by one page. Only to a page
+ * of the saved server: the address screen and a proxy's sign-in page are in
+ * the history too, and going back onto either left the app. Heddohon's own
+ * sign-in page is skipped as well, being behind the first page after it.
+ */
+function step(by) {
+	const history = win?.webContents.navigationHistory;
+	if (!history) return;
+	const index = history.getActiveIndex() + by;
+	if (index < 0 || index >= history.length()) return;
+	const entry = history.getEntryAtIndex(index);
+	if (!entry || !isSavedServer(entry.url) || new URL(entry.url).pathname === '/login') return;
+	if (by < 0) history.goBack();
+	else history.goForward();
 }
 
 function buildMenu(update = null) {
@@ -419,6 +442,8 @@ function buildMenu(update = null) {
 			submenu: [
 				// The way back from a sign-in page that led somewhere else.
 				{ label: 'Go to the server', accelerator: 'Alt+Home', click: () => config.server && void win?.loadURL(config.server) },
+				{ label: 'Back', accelerator: 'Alt+Left', click: () => step(-1) },
+				{ label: 'Forward', accelerator: 'Alt+Right', click: () => step(1) },
 				{ role: 'reload' },
 				{ type: 'separator' },
 				{ role: 'resetZoom' },
