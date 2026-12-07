@@ -202,7 +202,7 @@ describe('the shell', () => {
 	});
 
 	// #386: the window has no Back button of its own.
-	test('Back and Forward, from the menu and a mouse\'s side buttons, step through the server\'s pages, and the page shows a Back link', async () => {
+	test('Back and Forward, from the menu and a mouse\'s side buttons, step through the server\'s pages, and the page shows a Back link', { skip: standIn && 'the stand-in server has no pages to step through' }, async () => {
 		const { app, page } = await launch();
 		const view = (label) =>
 			app.evaluate(({ Menu }, label) => Menu.getApplicationMenu().items.find((item) => item.label === 'View').submenu.items.find((item) => item.label === label).click(), label);
