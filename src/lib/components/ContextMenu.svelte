@@ -26,7 +26,7 @@
 	type IconName = ComponentProps<typeof Icon>['name'];
 	type Item =
 		| { kind: 'rule' }
-		| { kind: 'link'; label: string; icon: IconName; href: string }
+		| { kind: 'link'; label: string; icon: IconName; href: string; download?: boolean }
 		| {
 				kind: 'action';
 				label: string;
@@ -238,6 +238,9 @@
 				run: () =>
 					shareComposer.open({ kind: 'album', id: album.id, title: album.name, subtitle: album.artist, coverArt: album.coverArt })
 			});
+		}
+		if (album.download) {
+			list.push({ kind: 'link', label: 'Download', icon: 'download', href: `/api/download/album/${encodeURIComponent(album.id)}`, download: true });
 		}
 		const albumPage = `/albums/${album.id}`;
 		const artistPage = album.artistId ? `/artists/${album.artistId}` : null;
@@ -466,7 +469,8 @@
 			{#if item.kind === 'rule'}
 				<div class="rule" role="separator"></div>
 			{:else if item.kind === 'link'}
-				<a class="item" role="menuitem" tabindex="-1" href={item.href} style:--i={index} onclick={() => contextMenu.close()}>
+				<!-- `download` also keeps SvelteKit from taking the link as a page to open. -->
+				<a class="item" role="menuitem" tabindex="-1" href={item.href} download={item.download ? '' : undefined} style:--i={index} onclick={() => contextMenu.close()}>
 					<Icon name={item.icon} size={16} />
 					<span class="label">{item.label}</span>
 				</a>

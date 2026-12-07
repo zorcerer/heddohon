@@ -27,6 +27,16 @@
 
 	const album = $derived(data.album);
 
+	/** Whether the album can be downloaded as a ZIP, streamed with the page (`downloads.ts`). */
+	let downloadable = $state(false);
+	$effect(() => {
+		const offered = data.download;
+		let current = true;
+		downloadable = false;
+		void offered.then((yes) => current && (downloadable = yes));
+		return () => (current = false);
+	});
+
 	// The heading sweeps in from the left after a navigation; see `heroSweep`.
 	const sweep = heroSweep();
 
@@ -160,6 +170,12 @@
 							<span class="share-label" aria-hidden="true">share</span>
 						</button>
 					{/if}
+					{#if downloadable}
+						<a class="share" href="/api/download/album/{encodeURIComponent(album.id)}" download aria-label="Download the album" title="Download">
+							<Icon name="download" size={18} />
+							<span class="share-label" aria-hidden="true">download</span>
+						</a>
+					{/if}
 				</div>
 
 				<div class="actions">
@@ -218,7 +234,8 @@
 									artist: album.artist ?? null,
 									artistId: album.artistId ?? null,
 									coverArt: album.coverArt ?? null,
-									rating: album.rating ?? null
+									rating: album.rating ?? null,
+									download: downloadable
 								}
 							}, event.detail === 0)}
 						aria-label="More"

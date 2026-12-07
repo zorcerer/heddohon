@@ -1023,3 +1023,71 @@ describe('Back in a window without one', () => {
 		}
 	});
 });
+
+describe('an album as a ZIP', () => {
+	const signedInAs = async (username, password, viewport) => {
+		const context = await browser.newContext({ viewport, acceptDownloads: true });
+		const answer = await context.request.post(`${app.url}/login`, {
+			form: { username, password, backend: 'subsonic', next: '/' },
+			headers: { origin: app.url, accept: 'text/html' },
+			maxRedirects: 0
+		});
+		assert.equal(answer.status(), 303);
+		return context;
+	};
+
+	test('is offered to an account the music server lets download, and arrives under the album\'s name', async () => {
+		const context = await signedInAs('testuser', 'testpass', { width: 1440, height: 900 });
+		try {
+			const page = await context.newPage();
+			await page.goto(app.url + '/albums/al5', { waitUntil: 'networkidle' });
+			const link = page.getByRole('link', { name: 'Download the album' });
+			await link.waitFor();
+			assert.equal(await link.getAttribute('href'), '/api/download/album/al5');
+			const arriving = page.waitForEvent('download');
+			await link.click();
+			const download = await arriving;
+			assert.equal(download.suggestedFilename(), 'Artist 0005 - Album 5.zip');
+			assert.equal(page.url(), app.url + '/albums/al5', 'the download left the page');
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('is not offered to an account the music server does not let download', async () => {
+		// The mock's other accounts have no `downloadRole`, as Navidrome reports them with downloads switched off.
+		const context = await signedInAs('seconduser', 'secondpass', { width: 1440, height: 900 });
+		try {
+			const page = await context.newPage();
+			await page.goto(app.url + '/albums/al6', { waitUntil: 'networkidle' });
+			await page.locator('main h1').waitFor();
+			assert.equal(await page.getByRole('link', { name: 'Download the album' }).count(), 0);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('is in the album\'s menu on a phone', async () => {
+		const context = await signedInAs('testuser', 'testpass', { width: 393, height: 852 });
+		try {
+			const page = await context.newPage();
+			await page.goto(app.url + '/albums/al7', { waitUntil: 'networkidle' });
+			// Offered once the page's streamed answer has come, which the menu reads as it opens.
+			let item = null;
+			for (let i = 0; i < 20 && !item; i++) {
+				await page.locator('main').getByRole('button', { name: 'More', exact: true }).click();
+				const found = page.getByRole('menuitem', { name: 'Download' });
+				if (await found.count()) item = found;
+				else {
+					await page.keyboard.press('Escape');
+					await page.waitForTimeout(100);
+				}
+			}
+			assert.ok(item, 'no Download in the album menu');
+			assert.equal(await item.getAttribute('href'), '/api/download/album/al7');
+			assert.equal(await item.getAttribute('download'), '');
+		} finally {
+			await context.close();
+		}
+	});
+});

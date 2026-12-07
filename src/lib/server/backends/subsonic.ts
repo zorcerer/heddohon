@@ -1325,6 +1325,34 @@ export const subsonicBackend: MediaBackend = {
 		return { status: response.status, headers: response.headers, body: response.body };
 	},
 
+	async openAlbumArchive(cred, albumId, req: StreamRequest): Promise<UpstreamResponse> {
+		/*
+		 * Navidrome makes the ZIP as it sends it: the files stored, not
+		 * compressed, under a folder named after the album, without a length.
+		 * A refusal comes back as a 200 with the error envelope, not a ZIP:
+		 * code 50 where downloads are switched off (`ND_ENABLEDOWNLOADS=false`)
+		 * and 70 for an album it does not have (0.64.2, checked 2026-12-07).
+		 * No `format` is sent, so the files are the originals unless the
+		 * server's `AutoTranscodeDownload` says otherwise.
+		 */
+		const response = await upstreamFetch(endpoint(cred, 'download.view', { id: albumId }), {
+			method: req.method ?? 'GET',
+			signal: req.signal
+		});
+		if (response.status === 401 || response.status === 403) {
+			await response.body?.cancel().catch(() => undefined);
+			throw new UpstreamError('The music server rejected these credentials', 401, 'auth');
+		}
+		const type = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+		if (response.ok && type === 'application/json') {
+			const payload = (await readJson(response).catch(() => null)) as SubsonicEnvelope<Record<string, unknown>> | null;
+			const body = payload?.['subsonic-response'];
+			if (body?.status === 'failed') throwForSubsonicError(body.error?.code ?? 0, body.error?.message ?? '');
+			throw new UpstreamError('Music server returned an unexpected payload', 502, 'protocol');
+		}
+		return { status: response.status, headers: response.headers, body: response.body };
+	},
+
 	async openCover(cred, coverId, size, req): Promise<UpstreamResponse> {
 		const url = endpoint(cred, 'getCoverArt.view', { id: coverId, size });
 		const response = await upstreamFetch(url, {

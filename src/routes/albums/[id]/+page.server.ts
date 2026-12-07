@@ -3,6 +3,7 @@ import { library, libraryContext } from '#lib/server/library.ts';
 import { log, reason } from '#lib/server/log.ts';
 import { albumDetail, albumsByArtist } from '#lib/server/details.ts';
 import { externalLinks, similarAlbums } from '#lib/server/suggestions.ts';
+import { albumDownload } from '#lib/server/downloads.ts';
 
 /**
  * How many cards the "You might like" shelf asks the music server for. The
@@ -64,6 +65,9 @@ export const load: PageServerLoad = async (event) => {
 		links: externalLinks(ctx, 'album', album.id).catch((err) => {
 			log.warn('external-links-failed', { album: album.id, detail: reason(err) });
 			return [];
-		})
+		}),
+		// Streamed: on Navidrome a `getUser` call, held for 30 seconds. Unanswered,
+		// the button is offered and the route says what the music server decides.
+		download: albumDownload(ctx).catch(() => true)
 	};
 };
