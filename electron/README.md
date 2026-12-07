@@ -34,6 +34,13 @@ menu asks at once, and says what it found: a newer release, with the way to
 it, or that this is the latest. `HEDDOHON_DESKTOP_NO_UPDATE_CHECK=1` in the
 app's environment stops it asking at the start.
 
+## Back and Forward
+
+The window has no Back button of its own. **View, Back** (Alt+Left) and
+**View, Forward** (Alt+Right) step through the pages, as do a mouse's back
+and forward buttons, and the page shows a Back link at the top once there is
+a page to go back to. Each stays on the server and skips its sign-in page.
+
 ## Running it from here
 
 ```
