@@ -55,7 +55,7 @@ Settings (`cd settings/security`), and `eq` sets the equaliser (`eq bass`).
 - Synced lyrics, instant mixes, internet radio, and casting to Chromecast and AirPlay.
 - Scrobbling to Last.fm and ListenBrainz.
 - Two-step sign-in with an authenticator app or passkeys, and single sign-on through an OpenID Connect provider (Authelia, Authentik, Keycloak, Pocket ID).
-- Desktop apps for Linux and Windows, and an experimental Android app (Android 14 and later).
+- Desktop apps for Linux and Windows, and an experimental Android app (Android 13 and later).
 - AI assistants that speak MCP, such as Claude Code.
 
 ## Quick start
@@ -133,7 +133,7 @@ sign in to. Each account uses its own server.
 
 On iPhone and iPad, open Heddohon in Safari and add it to the home screen: it
 runs full screen, as an app. On Android there is an
-experimental app for Android 14 and later on each
+experimental app for Android 13 and later on each
 [release](https://github.com/zorcerer/heddohon/releases/latest), and desktop
 apps for Linux and Windows. See [Apps](https://github.com/zorcerer/heddohon/wiki/Apps).
 

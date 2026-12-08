@@ -162,7 +162,8 @@ behaviour decision, not a refactor: raise it in the issue first.
 - **Requests to the music server go through `backends/http.ts`**
   (`upstreamFetch`, `readJson`): a timeout, a size cap, and redirects only
   within the configured server. Proxied audio and covers keep their content
-  type and sandbox headers (`proxy.ts`).
+  type and sandbox headers (`proxy.ts`); the one other type relayed is an
+  album's ZIP, as an attachment.
 - **The page loads from its own origin only.** The Content-Security-Policy in
   `vite.config.ts` allows nothing else: no external scripts, fonts, images or
   `data:` URLs. Serve an asset from the app, or proxy it.

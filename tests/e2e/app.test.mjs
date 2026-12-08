@@ -2961,6 +2961,91 @@ describe('the offline page', () => {
 	});
 });
 
+describe('album downloads', () => {
+	const ZIP_BYTES = 22;
+
+	test('an album is sent as the music server\'s ZIP, as an attachment named after it, and nothing else', async () => {
+		const response = await user.request('/api/download/album/al12');
+		assert.equal(response.status, 200, explain('album download failed'));
+		assert.equal(response.headers.get('content-type'), 'application/zip');
+		assert.equal(
+			response.headers.get('content-disposition'),
+			`attachment; filename="Artist 0012 - Album 12.zip"; filename*=UTF-8''Artist%200012%20-%20Album%2012.zip`
+		);
+		assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+		assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+		assert.equal(response.headers.get('cache-control'), 'private, no-store');
+		assert.equal(response.headers.get('accept-ranges'), null);
+		const body = Buffer.from(await response.arrayBuffer());
+		assert.equal(body.length, ZIP_BYTES);
+		assert.equal(body.subarray(0, 4).toString('latin1'), 'PK\x05\x06');
+	});
+
+	test('downloads switched off on the music server are a 403, and its error is not sent as a file', async () => {
+		subsonic.state.downloads = false;
+		try {
+			const response = await user.request('/api/download/album/al13');
+			assert.equal(response.status, 403);
+			assert.equal(response.headers.get('content-disposition'), null);
+			assert.match(await response.text(), /switched off on the music server/);
+		} finally {
+			subsonic.state.downloads = true;
+		}
+	});
+
+	test('an album the account cannot read is a 404, asked of nothing but the album', async () => {
+		subsonic.state.downloadsAsked.length = 0;
+		assert.equal((await user.request('/api/download/album/al9999')).status, 404);
+		assert.deepEqual(subsonic.state.downloadsAsked, []);
+	});
+
+	test('an account downloads one album at a time', async () => {
+		subsonic.state.holdDownloads = true;
+		try {
+			const first = await user.request('/api/download/album/al14');
+			assert.equal(first.status, 200);
+			const second = await user.request('/api/download/album/al15');
+			assert.equal(second.status, 429);
+			subsonic.state.heldDownloads.splice(0).forEach((held) => held.end());
+			assert.equal(Buffer.from(await first.arrayBuffer()).length, ZIP_BYTES);
+		} finally {
+			subsonic.state.holdDownloads = false;
+			subsonic.state.heldDownloads.splice(0).forEach((held) => held.end());
+		}
+		assert.equal((await user.request('/api/download/album/al15')).status, 200, 'the first download, ended, still held the account');
+	});
+
+	test('a cancelled download frees the account', async () => {
+		subsonic.state.holdDownloads = true;
+		try {
+			const controller = new AbortController();
+			const cookie = [...user.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+			const first = await fetch(`${app.url}/api/download/album/al16`, { headers: { cookie }, signal: controller.signal });
+			assert.equal(first.status, 200);
+			controller.abort();
+			await first.body?.cancel().catch(() => undefined);
+			let status = 429;
+			for (let i = 0; i < 50 && status === 429; i++) {
+				await new Promise((done) => setTimeout(done, 20));
+				subsonic.state.holdDownloads = false;
+				status = (await user.request('/api/download/album/al17')).status;
+			}
+			assert.equal(status, 200, 'a cancelled download held the account');
+		} finally {
+			subsonic.state.holdDownloads = false;
+			subsonic.state.heldDownloads.splice(0).forEach((held) => held.end());
+		}
+	});
+
+	test('Jellyfin makes no album ZIP, so the route is not there', async () => {
+		const client = new Client(app.url);
+		await client.signIn({ username: 'jfuser', password: 'jfpass', backend: 'jellyfin' });
+		const { albums } = await (await client.request('/api/search?q=Album')).json();
+		assert.ok(albums?.length > 0, 'the Jellyfin mock found no album to ask for');
+		assert.equal((await client.request(`/api/download/album/${encodeURIComponent(albums[0].id)}`)).status, 404);
+	});
+});
+
 describe('release years', () => {
 	test('an album shows the year it first came out, not its edition\'s', async () => {
 		const { response, html } = await user.page('/albums/al29');
