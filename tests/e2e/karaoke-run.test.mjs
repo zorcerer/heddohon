@@ -74,6 +74,17 @@ describe('karaoke in the running app', { skip }, () => {
 		assert.equal(subsonic.state.seen.length, seen, 'the music server was asked again');
 	});
 
+	test('an account keeps its two most recent songs, and an older one is made again', async () => {
+		// s1a is held from the first test; two more push it out.
+		assert.equal((await user.request('/api/karaoke/s2a')).status, 200);
+		assert.equal((await user.request('/api/karaoke/s2b')).status, 200);
+		const seen = subsonic.state.seen.length;
+		assert.equal((await user.request('/api/karaoke/s2a', { method: 'HEAD' })).status, 200);
+		assert.equal(subsonic.state.seen.length, seen, 's2a, one of the two newest, was read again');
+		assert.equal((await user.request('/api/karaoke/s1a', { method: 'HEAD' })).status, 200);
+		assert.ok(subsonic.state.seen.length > seen, 's1a, the third, was still held');
+	});
+
 	test('it needs a session', async () => {
 		const anonymous = new Client(app.url);
 		assert.equal((await anonymous.request('/api/karaoke/s1a')).status, 401);

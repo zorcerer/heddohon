@@ -103,7 +103,7 @@ export const FEATURES: readonly Feature[] = [
 		variable: 'HEDDOHON_KARAOKE',
 		title: 'Karaoke',
 		detail:
-			'A listener can play a song with its vocals turned down. The server reads the song with the listener\'s login, finds the vocals in it with a model that runs on the server, and holds the result in memory while it plays: about a sixteenth of the song\'s length on one processor core, and 10.6MB a minute of song, up to 256MB in all. Nothing leaves the server, and nothing is written to disk.',
+			'A listener can play a song with its vocals turned down. The server reads the song with the listener\'s login, finds the vocals in it with a model that runs on the server, and holds the result in memory while it plays: about a sixteenth of the song\'s length on one processor core, and 10.6MB a minute of song, the two most recent songs of each listener and up to 192MB in all. Nothing leaves the server, and nothing is written to disk.',
 		on: (cfg) => cfg.karaoke
 	},
 	{
