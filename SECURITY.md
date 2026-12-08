@@ -612,6 +612,46 @@ server's API. ffmpeg decodes it in a child process at the lowest priority,
 fed on its standard input: nothing of the music server is on its command
 line, where `ps` would show it.
 
+## Karaoke
+
+Karaoke plays a song with its vocals turned down, made on Heddohon's own
+server when a listener asks for it (decided 2026-12-08). It is off by
+default: `HEDDOHON_KARAOKE=true`, or the first-run setup or an administrator
+under Settings, Features, turns it on. Off, `/api/karaoke/<id>` answers 404
+and the player does not offer it.
+
+It is the one place Heddohon sends audio it made rather than the music
+server's bytes. What holds it:
+
+- **The listener's own login.** The song is read with the account's own
+  credential, as `/api/stream` reads it, and never transcoded; a song the
+  account cannot read is a 404. Each result is held per account and song, so
+  one account is never answered from another's.
+- **On this server.** ffmpeg decodes the song in a child process fed through
+  a pipe, as sound analysis does, and Open-Unmix's vocal model (MIT,
+  `models/`) runs in a worker thread in ONNX Runtime's WebAssembly build. The
+  native build was not used: it opened a TLS connection to Microsoft for
+  telemetry within 20 seconds of loading a model (seen with strace on
+  2026-12-08). The WebAssembly build opened no socket in the same test.
+- **Not on disk.** The result is a 16-bit WAV in the process's memory, sent
+  as `audio/wav` with the sandbox policy and `nosniff` of all media, in
+  ranges, and tied to the session.
+- **Bounded.** It spends the server's processor and memory, so:
+
+| Bound | Value |
+| --- | --- |
+| Songs made at once, in all | 1 |
+| Songs waiting, the one being made included, per account / in all | 2 / 4 |
+| Longest song | 10 minutes (106MB as WAV) |
+| Memory held | 256MB, the least recently played dropped first |
+| Held after the last request | 30 minutes |
+| ffmpeg on one song | 120 seconds |
+
+A request past the waiting bound answers 503, a longer song 413. The worker
+thread ends after 5 minutes with nothing to do, which gives back the model's
+memory (about 230MB while loaded). Everything held for an account is dropped
+with its sessions.
+
 ## Credentials at rest
 
 - Upstream credentials are sealed with **AES-256-GCM** before they reach the database.
@@ -1885,6 +1925,7 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
 | Remote state text (title, artist, album) | 300 characters, cut |
 | Display name | 32 characters, cut; control and direction characters removed |
 | Profile picture | a JPEG of at most 96 KB and 512 pixels a side |
+| Karaoke | one song made at a time, 2 waiting an account and 4 in all, songs up to 10 minutes, 256MB held; see [Karaoke](#karaoke) |
 | Profile handle in a path | 24 hexadecimal characters |
 | "Listening now" list | 100 accounts; sent at most once in 250 ms |
 | Cast addresses per request | 1 to 1000 track ids |

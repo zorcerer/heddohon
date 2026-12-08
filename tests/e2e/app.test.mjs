@@ -3046,6 +3046,17 @@ describe('album downloads', () => {
 	});
 });
 
+describe('karaoke', () => {
+	test('is not found while the server has it off, and asks nothing of the music server', async () => {
+		const listener = new Client(app.url);
+		assert.equal((await listener.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' })).status, 303);
+		const before = subsonic.state.seen.length;
+		assert.equal((await listener.request('/api/karaoke/s1')).status, 404);
+		assert.equal((await listener.request('/api/karaoke/s1', { method: 'HEAD' })).status, 404);
+		assert.equal(subsonic.state.seen.length, before);
+	});
+});
+
 describe('release years', () => {
 	test('an album shows the year it first came out, not its edition\'s', async () => {
 		const { response, html } = await user.page('/albums/al29');
@@ -5615,6 +5626,7 @@ describe('optional features', () => {
 				listenbrainz: 'off',
 				mcp: 'off',
 				analysis: 'off',
+				karaoke: 'off',
 				// The one on until switched off.
 				profiles: 'on',
 				togetherGuests: 'off'

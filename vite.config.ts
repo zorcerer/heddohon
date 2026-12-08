@@ -207,9 +207,11 @@ const targets = {
  * (see `HEDDOHON_COOKIE_SECURE`), and upgrading would break it.
  */
 /*
- * The sound analysis worker (`src/lib/server/analysis/worker.ts`), built as a
- * file of its own beside the server, `build/server/analysis-worker.js`, and
- * its address, as `import workerUrl from 'virtual:analysis-worker'`.
+ * The worker threads, each built as a file of its own beside the server, and
+ * its address, as `import workerUrl from 'virtual:<name>-worker'`: sound
+ * analysis's (`src/lib/server/analysis/worker.ts`, built as
+ * `build/server/analysis-worker.js`) and karaoke's
+ * (`src/lib/server/karaoke/worker.ts`, `build/server/karaoke-worker.js`).
  *
  * A `worker_threads` worker runs a file, and the server is bundled: `new
  * URL('./worker.ts', import.meta.url)` was left pointing at a source file the
@@ -222,29 +224,29 @@ const targets = {
  * In development the address is the source file, which Node runs with its
  * types stripped.
  */
-const WORKER_ID = 'virtual:analysis-worker';
-const WORKER_FILE = 'analysis-worker.js';
-const WORKER_PLACE = '__HEDDOHON_ANALYSIS_WORKER__';
-function analysisWorker(): import('vite').Plugin {
-	const worker = join(import.meta.dirname, 'src/lib/server/analysis/worker.ts');
+function serverWorker(name: string, source: string): import('vite').Plugin {
+	const id = `virtual:${name}-worker`;
+	const file = `${name}-worker.js`;
+	const place = `__HEDDOHON_${name.toUpperCase()}_WORKER__`;
+	const worker = join(import.meta.dirname, source);
 	return {
-		name: 'heddohon-analysis-worker',
-		resolveId(id) {
-			if (id === WORKER_ID) return '\0' + WORKER_ID;
+		name: `heddohon-${name}-worker`,
+		resolveId(asked) {
+			if (asked === id) return '\0' + id;
 		},
-		load(id) {
-			if (id !== '\0' + WORKER_ID) return;
+		load(asked) {
+			if (asked !== '\0' + id) return;
 			if (this.environment?.config.consumer === 'server' && this.environment.mode === 'build') {
-				this.emitFile({ type: 'chunk', id: worker, fileName: WORKER_FILE });
-				return `export default new URL(${JSON.stringify(WORKER_PLACE)}, import.meta.url);`;
+				this.emitFile({ type: 'chunk', id: worker, fileName: file });
+				return `export default new URL(${JSON.stringify(place)}, import.meta.url);`;
 			}
 			return `export default new URL(${JSON.stringify('file://' + worker)});`;
 		},
 		renderChunk(code, chunk) {
-			if (!code.includes(WORKER_PLACE)) return null;
+			if (!code.includes(place)) return null;
 			const depth = chunk.fileName.split('/').length - 1;
-			const path = (depth === 0 ? './' : '../'.repeat(depth)) + WORKER_FILE;
-			return { code: code.replaceAll(WORKER_PLACE, path), map: null };
+			const path = (depth === 0 ? './' : '../'.repeat(depth)) + file;
+			return { code: code.replaceAll(place, path), map: null };
 		}
 	};
 }
@@ -259,7 +261,8 @@ export default defineConfig({
 	 */
 	build: { cssMinify: 'lightningcss', assetsInlineLimit: 0 },
 	plugins: [
-		analysisWorker(),
+		serverWorker('analysis', 'src/lib/server/analysis/worker.ts'),
+		serverWorker('karaoke', 'src/lib/server/karaoke/worker.ts'),
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: {

@@ -34,6 +34,13 @@ RUN npm run build
 # into the final image.
 RUN npm ci --omit=dev --no-audit --no-fund
 
+# Karaoke runs ONNX Runtime's WebAssembly build in Node (`karaoke/worker.ts`),
+# which loads three of the package's files. The rest are builds for browsers:
+# 141MB of the package's 145MB.
+RUN cd node_modules/onnxruntime-web \
+	&& find dist -type f ! -name ort.node.min.mjs ! -name ort-wasm-simd-threaded.mjs ! -name ort-wasm-simd-threaded.wasm -delete \
+	&& rm -rf lib docs
+
 # ── ffmpeg stage ──────────────────────────────────────────────────────────────
 # The decoder sound analysis reads audio with (issue #314, part of #312): a
 # static ffmpeg with only what that needs, the audio formats a music server
@@ -123,6 +130,7 @@ WORKDIR /app
 COPY --from=builder /app/build ./build
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/models ./models
 COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg /opt/ffmpeg/licenses /usr/local/share/licenses/ffmpeg
 

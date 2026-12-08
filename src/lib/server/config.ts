@@ -137,6 +137,12 @@ export interface AppConfig {
 	 */
 	analysis: boolean;
 	/**
+	 * Whether a listener may play a song as karaoke, its vocals turned down,
+	 * made on this server from the song (`karaoke/karaoke.ts`). Off, the route
+	 * answers 404 and the player does not offer it.
+	 */
+	karaoke: boolean;
+	/**
 	 * Whether every account must have a second factor (a TOTP app or a
 	 * passkey) to use the app; see `twofactor.ts`. An account without one is
 	 * held to setting it up.
@@ -206,6 +212,7 @@ export const SETUP_NAMES = [
 	'HEDDOHON_LISTENBRAINZ',
 	'HEDDOHON_MCP',
 	'HEDDOHON_ANALYSIS',
+	'HEDDOHON_KARAOKE',
 	'HEDDOHON_REQUIRE_TWO_FACTOR',
 	'HEDDOHON_PROFILES',
 	'HEDDOHON_TOGETHER_GUESTS',
@@ -702,6 +709,7 @@ function build(): AppConfig {
 		// Off unless asked for: it holds an account's login on the music server
 		// with no request behind it, and takes about a second of one core a song.
 		analysis: flagEnv('HEDDOHON_ANALYSIS', false),
+		karaoke: flagEnv('HEDDOHON_KARAOKE', false),
 		requireTwoFactor: flagEnv('HEDDOHON_REQUIRE_TWO_FACTOR', false),
 		oidc: oidcConfig(),
 		profiles: flagEnv('HEDDOHON_PROFILES', true),
@@ -837,6 +845,7 @@ export function config(): AppConfig {
 			navidromePluginToken: null,
 			mcp: false,
 			analysis: false,
+			karaoke: false,
 			requireTwoFactor: false,
 			oidc: null,
 			profiles: true,

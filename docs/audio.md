@@ -7,6 +7,8 @@ still lands on it. Each one opens that section in the wiki.
 
 ## [Transcoding](https://github.com/zorcerer/heddohon/wiki/Audio#transcoding)
 
+## [Karaoke](https://github.com/zorcerer/heddohon/wiki/Audio#karaoke)
+
 ## [Equaliser and audio processing](https://github.com/zorcerer/heddohon/wiki/Audio#equaliser-and-audio-processing)
 
 ### [Headphone correction](https://github.com/zorcerer/heddohon/wiki/Audio#headphone-correction)

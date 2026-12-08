@@ -29,6 +29,7 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 			profiles: false,
 			ratings: false,
 			analysis: false,
+			karaoke: false,
 			account: null,
 			serverLabel: '',
 			settings: shippedSettings(),
@@ -68,6 +69,8 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		ratings: Boolean(session && backendFor(session.account.backend).setRating),
 		// Whether Track details asks for a song's tempo, key and loudness; see `/api/sound/[id]`.
 		analysis: cfg.analysis,
+		// Whether a song can be played as karaoke; see `karaoke/karaoke.ts`.
+		karaoke: cfg.karaoke,
 		account: session?.account ?? null,
 		// The upstream URL is never included — the browser only learns the label.
 		serverLabel:

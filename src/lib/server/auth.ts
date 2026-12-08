@@ -27,6 +27,7 @@ import { forgetListings } from './listings';
 import { forgetDetails } from './details';
 import { forgetSuggestions } from './suggestions';
 import { forgetTranscodes } from './transcodes';
+import { forgetKaraoke } from './karaoke/karaoke';
 import { dropKeeper, stopFill } from './coverfill';
 import { dropIntegrations } from './integrations';
 import { clearAccountState } from './settings';
@@ -659,6 +660,7 @@ export async function destroyAllSessions(accountId: string): Promise<void> {
 	forgetDetails(accountId);
 	forgetSuggestions(accountId);
 	forgetTranscodes(accountId);
+	forgetKaraoke(accountId);
 	forgetSharedItems(accountId);
 	stopFill(accountId);
 	// Nobody asked for this sign-out: the password changed upstream or the token

@@ -1,5 +1,5 @@
 /**
- * Menus and picking songs, the first-run setup page, features that are off, sound analysis, colour schemes from a file, and settings saved as they change.
+ * Menus and picking songs, the first-run setup page, features that are off, sound analysis, colour schemes from a file, settings saved as they change, and karaoke.
  *
  *   npm run build
  *   node --test tests/browser/menus-and-setup.test.mjs
@@ -7,9 +7,11 @@
  * Runs the built app against the mock servers of `tests/e2e`; see `suite.mjs`.
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { dirname } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { startApp } from '../e2e/harness.mjs';
-import { silentWav } from '../e2e/mocks.mjs';
+import { silentWav, toneWav } from '../e2e/mocks.mjs';
 import { subsonic, jellyfin, app, browser, context, select, pick, autosaved, shown, watchedPage, setUpSuite } from './suite.mjs';
 
 setUpSuite();
@@ -485,7 +487,7 @@ describe('the first-run setup page', () => {
 });
 
 describe('features that are off', () => {
-	const ALL = ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'analysis', 'profiles', 'togetherGuests'];
+	const ALL = ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'analysis', 'karaoke', 'profiles', 'togetherGuests'];
 	const seen = (featuresSeen) => context.request.patch(`${app.url}/api/settings`, { data: { featuresSeen }, headers: { origin: app.url } });
 
 	test('an administrator sees a dot on Settings until the Server tab is opened, and the tab switches them', async () => {
@@ -716,7 +718,7 @@ describe('sound analysis in Settings', () => {
 			// Every feature seen, so the dot is the stop's alone.
 			await view.request.patch(`${own.url}/api/settings`, {
 				headers: { origin: own.url },
-				data: { featuresSeen: ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'analysis', 'profiles', 'togetherGuests'] }
+				data: { featuresSeen: ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'analysis', 'karaoke', 'profiles', 'togetherGuests'] }
 			});
 			const page = await view.newPage();
 			page.on('pageerror', (err) => problems.push(err.message));
@@ -1218,5 +1220,67 @@ describe('settings saved as they change', () => {
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
+	});
+});
+
+/*
+ * Karaoke, with the feature on and an ffmpeg to decode with: a song's menu
+ * plays it with the vocals turned down, from `/api/karaoke`, the player says
+ * so beside the quality badge, and a press there plays it as it is again.
+ */
+describe('karaoke', () => {
+	const ffmpeg = process.env.HEDDOHON_TEST_FFMPEG || 'ffmpeg';
+	const noFfmpeg = spawnSync(ffmpeg, ['-version']).status === 0 ? false : 'no ffmpeg: set HEDDOHON_TEST_FFMPEG, or put one on the path';
+
+	test('a song plays as karaoke from its menu, the player shows it, and a press there ends it', { skip: noFfmpeg }, async () => {
+		const path = ffmpeg.includes('/') ? `${dirname(ffmpeg)}:${process.env.PATH}` : process.env.PATH;
+		const own = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_KARAOKE: 'true', PATH: path } });
+		const view = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		subsonic.state.audio = { type: 'audio/wav', body: toneWav(30, 0.5) };
+		try {
+			const signIn = await view.request.post(`${own.url}/login`, {
+				form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+				headers: { origin: own.url, accept: 'text/html' },
+				maxRedirects: 0
+			});
+			assert.equal(signIn.status(), 303);
+			await view.request.patch(`${own.url}/api/settings`, { data: { installCardDismissed: true, aurora: 'off' }, headers: { origin: own.url } });
+
+			const page = await view.newPage();
+			const problems = [];
+			page.on('pageerror', (err) => problems.push(err.message));
+			await page.goto(own.url + '/albums/al2');
+			await page.getByRole('button', { name: 'Play Song 2a', exact: true }).waitFor();
+			const playingFrom = (part) =>
+				page.waitForFunction((part) => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0 && a.currentSrc.includes(part)), part, {
+					timeout: 20_000
+				});
+
+			await page.locator('.track', { hasText: 'Song 2b' }).locator('.title').click({ button: 'right' });
+			await page.getByRole('menu').getByRole('menuitem', { name: 'Play as karaoke', exact: true }).click();
+			await playingFrom('/api/karaoke/s2b');
+			const mark = page.locator('aside.panel button.karaoke');
+			assert.equal((await mark.textContent())?.trim(), 'Karaoke');
+			assert.equal(await mark.getAttribute('aria-pressed'), 'true');
+			// It stands in for the quality badge, which would name the file's format over the server's WAV.
+			const badge = page.locator('aside.panel .times .badge');
+			assert.equal(await badge.count(), 0);
+
+			// The song's own menu now ends it.
+			await page.locator('.track', { hasText: 'Song 2b' }).locator('.title').click({ button: 'right' });
+			await page.getByRole('menu').getByRole('menuitem', { name: 'Stop karaoke', exact: true }).waitFor();
+			await page.keyboard.press('Escape');
+
+			await mark.click();
+			await playingFrom('/api/stream/s2b');
+			assert.equal(await mark.count(), 0);
+			await badge.waitFor();
+			assert.deepEqual(problems, []);
+			await page.close();
+		} finally {
+			subsonic.state.audio = null;
+			await view.close();
+			await own.stop();
+		}
 	});
 });
