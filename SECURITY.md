@@ -643,14 +643,14 @@ server's bytes. What holds it:
 | Songs made at once, in all | 1 |
 | Songs waiting, the one being made included, per account / in all | 2 / 4 |
 | Longest song | 10 minutes (106MB as WAV) |
-| Memory held | 256MB, the least recently played dropped first |
+| Songs held | each account's 2 most recently played; 192MB in all, the least recently played dropped first |
 | Held after the last request | 30 minutes |
 | ffmpeg on one song | 120 seconds |
 
-A request past the waiting bound answers 503, a longer song 413. The worker
-thread ends after 5 minutes with nothing to do, which gives back the model's
-memory (about 230MB while loaded). Everything held for an account is dropped
-with its sessions.
+A request past the waiting bound answers 503, a longer song 413. The song
+is decoded in the worker thread, which ends 30 seconds after its last song:
+it uses about 95MB while it runs, and the copies of the song it made go with
+it. Everything held for an account is dropped with its sessions.
 
 ## Credentials at rest
 
@@ -1925,7 +1925,7 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
 | Remote state text (title, artist, album) | 300 characters, cut |
 | Display name | 32 characters, cut; control and direction characters removed |
 | Profile picture | a JPEG of at most 96 KB and 512 pixels a side |
-| Karaoke | one song made at a time, 2 waiting an account and 4 in all, songs up to 10 minutes, 256MB held; see [Karaoke](#karaoke) |
+| Karaoke | one song made at a time, 2 waiting an account and 4 in all, songs up to 10 minutes, 2 songs an account and 192MB held; see [Karaoke](#karaoke) |
 | Profile handle in a path | 24 hexadecimal characters |
 | "Listening now" list | 100 accounts; sent at most once in 250 ms |
 | Cast addresses per request | 1 to 1000 track ids |

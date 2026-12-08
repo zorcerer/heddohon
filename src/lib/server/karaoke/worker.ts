@@ -17,12 +17,14 @@
 import { readFile } from 'node:fs/promises';
 import { parentPort } from 'node:worker_threads';
 import * as ort from 'onnxruntime-web';
+import { decodeWhole, DecodeError } from './decode.ts';
 import { BINS, BLOCK, karaokeOf } from './separate.ts';
 
 export interface WorkerRequest {
 	id: number;
-	/** The song, interleaved 16-bit stereo at `KARAOKE_RATE`. */
-	pcm: Int16Array;
+	/** The song as the music server sends it, decoded here (`decode.ts`). */
+	audio: ReadableStream<Uint8Array>;
+	ffmpeg: string;
 	level: number;
 	/** The model file. */
 	model: string;
@@ -41,8 +43,9 @@ function sessionFor(path: string): Promise<ort.InferenceSession> {
 	return session;
 }
 
-parentPort?.on('message', async ({ id, pcm, level, model }: WorkerRequest) => {
+parentPort?.on('message', async ({ id, audio, ffmpeg, level, model }: WorkerRequest) => {
 	try {
+		const pcm = await decodeWhole(audio, ffmpeg);
 		const loaded = await sessionFor(model);
 		const wav = await karaokeOf(pcm, level, async (magnitudes) => {
 			const out = await loaded.run({ mix: new ort.Tensor('float32', magnitudes, [1, 2, BINS, BLOCK]) });
@@ -50,6 +53,6 @@ parentPort?.on('message', async ({ id, pcm, level, model }: WorkerRequest) => {
 		});
 		parentPort?.postMessage({ id, wav }, [wav.buffer as ArrayBuffer]);
 	} catch (err) {
-		parentPort?.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
+		parentPort?.postMessage({ id, error: err instanceof Error ? err.message : String(err), long: err instanceof DecodeError && err.kind === 'long' });
 	}
 });
