@@ -3,7 +3,7 @@
  * arithmetic never holds up a request.
  *
  * The build makes this a file of its own, `build/server/analysis-worker.js`
- * (`analysisWorker` in `vite.config.ts`); in development Node runs this file
+ * (`serverWorker` in `vite.config.ts`); in development Node runs this file
  * with its types stripped. So it imports only by relative path, with the
  * extension, and nothing that needs the app's configuration.
  */

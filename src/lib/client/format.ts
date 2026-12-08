@@ -109,3 +109,8 @@ export function warmAlbumCover(coverArt: string | null | undefined): void {
 export function streamUrl(songId: string, mode: string = 'raw'): string {
 	return `/api/stream/${encodeURIComponent(songId)}?mode=${encodeURIComponent(mode)}`;
 }
+
+/** The song as karaoke, its vocals turned down, made by the server (`/api/karaoke`). */
+export function karaokeUrl(songId: string): string {
+	return `/api/karaoke/${encodeURIComponent(songId)}`;
+}

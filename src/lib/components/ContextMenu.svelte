@@ -172,6 +172,23 @@
 				{ kind: 'action', label: 'Play next', icon: 'skip', run: () => player.playNext([song]) },
 				{ kind: 'action', label: 'Add to queue', icon: 'queue', run: () => player.addToQueue([song]) }
 			);
+			// Where the server makes karaoke: this song, and what follows it, with the vocals turned down.
+			if (page.data.karaoke && !song.live) {
+				const current = player.current?.id === song.id;
+				if (current && player.karaoke) list.push({ kind: 'action', label: 'Stop karaoke', icon: 'mic', run: () => player.setKaraoke(false) });
+				else if (current) list.push({ kind: 'action', label: 'Karaoke', icon: 'mic', run: () => player.setKaraoke(true) });
+				else {
+					list.push({
+						kind: 'action',
+						label: 'Play as karaoke',
+						icon: 'mic',
+						run: () => {
+							void player.setKaraoke(true, false);
+							play();
+						}
+					});
+				}
+			}
 			// A radio station stands in the queue as a track, and is none of what follows.
 			if (!song.live) {
 				list.push(

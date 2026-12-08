@@ -203,7 +203,7 @@ async function relay(
 }
 
 /** The first byte and, when given, the last byte of a single `bytes=` range. */
-function parseRange(value: string | null): { start: number; end: number | null } | null {
+export function parseRange(value: string | null): { start: number; end: number | null } | null {
 	const match = /^bytes=(\d+)-(\d*)$/.exec(value?.trim() ?? '');
 	if (!match) return null;
 	const start = Number(match[1]);

@@ -48,6 +48,7 @@
 	},
 	"dependencies": {
 		"better-sqlite3": "^13.0.3",
+		"onnxruntime-web": "^1.31.1",
 		"pg": "^8.23.0"
 	},
 	"imports": {

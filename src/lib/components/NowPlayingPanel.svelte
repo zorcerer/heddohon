@@ -666,32 +666,43 @@
 			/>
 			<div class="times">
 				<span class="hh-numeric">{formatDuration(player.currentTime)}</span>
-				{#if song && !song.live && showQualityBadge}
-					<!--
-						The badge says what reaches the speakers, and pressing it opens
-						the path there: the file, the music server, this browser. The
-						switch that asks the server to convert, or to send the file
-						again, is in it, and flips without interrupting playback. The
-						codec and the bitrate are in Settings.
-					-->
-					<QualityBadge
-						quality={song.quality}
-						transcode={player.settings?.transcode
-							? {
-									codec: player.settings.transcodeCodec,
-									bitrateKbps: player.settings.transcodeBitrateKbps
-								}
-							: null}
-						processed={player.outputRate
-							? { rateHz: player.outputRate, by: processing.correction ? 'correction' : 'equaliser' }
-							: null}
-						level={player.levelOf(song)}
-						volume={(player.muted ? 0 : player.volume) * player.volumeLimit}
-						ontoggle={(next) => void player.setTranscoding(next)}
-					/>
-				{:else}
-					<span></span>
-				{/if}
+				<span class="middle">
+					{#if player.karaoke && song && !song.live}
+						<!--
+							Playing as karaoke, the vocals turned down by the server. It
+							stands in for the quality badge, which would name the file's
+							format over a WAV the server made. Pressed, the song plays as
+							it is.
+						-->
+						<button class="karaoke" type="button" aria-pressed="true" title="Karaoke" onclick={() => void player.setKaraoke(false)}>
+							<Icon name="mic" size={12} />
+							Karaoke
+						</button>
+					{:else if song && !song.live && showQualityBadge}
+						<!--
+							The badge says what reaches the speakers, and pressing it opens
+							the path there: the file, the music server, this browser. The
+							switch that asks the server to convert, or to send the file
+							again, is in it, and flips without interrupting playback. The
+							codec and the bitrate are in Settings.
+						-->
+						<QualityBadge
+							quality={song.quality}
+							transcode={player.settings?.transcode
+								? {
+										codec: player.settings.transcodeCodec,
+										bitrateKbps: player.settings.transcodeBitrateKbps
+									}
+								: null}
+							processed={player.outputRate
+								? { rateHz: player.outputRate, by: processing.correction ? 'correction' : 'equaliser' }
+								: null}
+							level={player.levelOf(song)}
+							volume={(player.muted ? 0 : player.volume) * player.volumeLimit}
+							ontoggle={(next) => void player.setTranscoding(next)}
+						/>
+					{/if}
+				</span>
 				<span class="hh-numeric right">{song?.live ? 'Live' : `−${formatDuration(remaining)}`}</span>
 			</div>
 		</div>
@@ -1729,6 +1740,27 @@
 
 	.times .right {
 		text-align: right;
+	}
+
+	.times .middle {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+	}
+
+	/* The quality badge's shape, in the accent: a mode the listener chose. */
+	.karaoke {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.1rem 0.45rem;
+		border-radius: var(--r-sm);
+		border: 1px solid var(--accent);
+		color: var(--accent);
+		font-size: 0.6875rem;
+		font-weight: 500;
+		line-height: 1.5;
+		white-space: nowrap;
 	}
 
 	/* ── Transport ───────────────────────────────────────────────────── */

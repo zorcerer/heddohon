@@ -166,7 +166,7 @@ section.
 ### The worker in the build
 
 A `worker_threads` worker runs a file, and the server is bundled into
-`build/`. The `analysisWorker` plugin in `vite.config.ts` builds `worker.ts`
+`build/`. The `serverWorker` plugin in `vite.config.ts` builds `worker.ts`
 as `build/server/analysis-worker.js` and gives its address as
 `import workerUrl from 'virtual:analysis-worker'`. In development the address
 is `worker.ts` itself, which Node runs with its types stripped. So `worker.ts`
