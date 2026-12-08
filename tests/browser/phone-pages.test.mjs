@@ -998,7 +998,11 @@ describe('the bars a phone paints around the page', () => {
 		const seen = () =>
 			page.evaluate(() => {
 				const hex = document.querySelector('meta[name="theme-color"]').getAttribute('content');
-				const canvas = document.createElement('canvas').getContext('2d');
+				// Read as the app reads it (`asHex` in artwork.ts), on a canvas kept in
+				// memory: the computed colour is a fractional mix, and in CI on
+				// 2026-12-08 a default canvas rounded it one step away (235, 220, 202
+				// against 235, 219, 203).
+				const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 				canvas.fillStyle = getComputedStyle(document.documentElement).backgroundColor;
 				canvas.fillRect(0, 0, 1, 1);
 				const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
