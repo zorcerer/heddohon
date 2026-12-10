@@ -22,10 +22,12 @@ android {
 
 	defaultConfig {
 		applicationId 'app.heddohon.android'
-		// Android 14, the oldest version Google still patches (the October 2026
-		// bulletin covers 14 to 17). The app opens an account's library, so a phone
-		// without security updates is left out.
-		minSdk 34
+		// Android 13. Google's October 2026 bulletin covers 14 to 17, and 34 was
+		// the minimum from 2026-10-15 for that reason, until 2026-12-07 (#386):
+		// the pages run in the phone's Chrome, which Android 13 still receives,
+		// and the same phone could open Heddohon in it without the app. Nothing
+		// here uses an interface newer than 33.
+		minSdk 33
 		targetSdk 35
 		versionCode releaseCode
 		versionName releaseName
@@ -69,7 +71,7 @@ android {
 
 dependencies {
 	// Trusted Web Activities: `TwaLauncher`, and the Custom Tab it falls back to.
-	implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+	implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
 
 	testImplementation 'junit:junit:4.13.2'
 }

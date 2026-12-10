@@ -56,7 +56,8 @@
 		| 'cast'
 		| 'screen'
 		| 'github'
-		| 'wave';
+		| 'wave'
+		| 'mic';
 
 	let {
 		name,
@@ -122,6 +123,7 @@
 		radio: 'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8',
 		// Five bars of a level meter: sound analysis.
 		wave: 'M4 10.5v3M8 7v10M12 4v16M16 8v8M20 10.5v3',
+		mic: 'M12 3.5a2.8 2.8 0 0 1 2.8 2.8v5.4a2.8 2.8 0 0 1-5.6 0V6.3A2.8 2.8 0 0 1 12 3.5ZM6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3.5M9 20.5h6',
 		// A tag, the usual mark for a category.
 		genre:
 			'M4.5 12.4V5.9A1.4 1.4 0 0 1 5.9 4.5h6.5l7.1 7.1a1.4 1.4 0 0 1 0 2l-5.9 5.9a1.4 1.4 0 0 1-2 0l-7.1-7.1ZM8.6 7.4a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z',

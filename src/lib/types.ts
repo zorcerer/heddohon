@@ -76,6 +76,14 @@ export interface Song {
 	/** Null when the server reports no loudness data for the file. */
 	replayGain: ReplayGain | null;
 	/**
+	 * The tempo and key sound analysis measured, where it has: the player
+	 * chooses each crossfade's length from them (issue #324,
+	 * `client/transition.ts`). The tonic is 0 for C to 11 for B.
+	 */
+	sound?: { tempo: number; tempoConfidence: number; key: { tonic: number; minor: boolean } | null };
+	/** Set where sound analysis has measured the file as it is now: a "Sounds like this" mix can start from it (issue #323). */
+	analysed?: boolean;
+	/**
 	 * Set on an internet radio station standing in the queue as a track: a
 	 * stream with no end, no place to seek to and nothing to report as played.
 	 * Its id is `radio:` and the station's id; see `client/radio.ts`.
@@ -114,6 +122,13 @@ export interface Album {
 	 * `releaseTypes`. Absent or null where it does not; see `releases.ts`.
 	 */
 	releaseTypes?: string[] | null;
+	/**
+	 * Which version of the release this is ("Deluxe Edition", "2011 Remaster"),
+	 * where the server says: OpenSubsonic's `version`, which Navidrome fills
+	 * from the ALBUMVERSION tag. Absent or null where it does not; Jellyfin
+	 * keeps none. Shown with the name by `albumTitle` (`releases.ts`).
+	 */
+	version?: string | null;
 }
 
 export interface AlbumDetail extends Album {

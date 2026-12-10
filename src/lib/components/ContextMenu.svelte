@@ -26,7 +26,7 @@
 	type IconName = ComponentProps<typeof Icon>['name'];
 	type Item =
 		| { kind: 'rule' }
-		| { kind: 'link'; label: string; icon: IconName; href: string }
+		| { kind: 'link'; label: string; icon: IconName; href: string; download?: boolean }
 		| {
 				kind: 'action';
 				label: string;
@@ -46,21 +46,29 @@
 	 * happened for four seconds, and the menu closes on a mix that started.
 	 */
 	let mix = $state<'idle' | 'busy' | 'empty' | 'failed'>('idle');
+	/** Which of the two mixes `mix` reports on: the music server's, or "Sounds like this" (#323). */
+	let mixing = $state<'mix' | 'sound'>('mix');
 	let mixTimer: ReturnType<typeof setTimeout> | undefined;
-	const mixLabel = $derived(
-		mix === 'busy'
-			? 'Finding similar music…'
-			: mix === 'empty'
-				? 'Nothing similar on your music server'
-				: mix === 'failed'
-					? 'The music server did not answer'
-					: 'Start instant mix'
-	);
+	const labelOf = (which: 'mix' | 'sound') =>
+		mixing !== which || mix === 'idle'
+			? which === 'sound'
+				? 'Sounds like this'
+				: 'Start instant mix'
+			: mix === 'busy'
+				? 'Finding similar music…'
+				: mix === 'empty'
+					? which === 'sound'
+						? 'Nothing measured sounds like it'
+						: 'Nothing similar on your music server'
+					: 'The music server did not answer';
+	const mixLabel = $derived(labelOf('mix'));
+	const soundLabel = $derived(labelOf('sound'));
 
-	async function startMix(of: 'song' | 'album', id: string) {
+	async function startMix(of: 'song' | 'album' | 'sound', id: string) {
 		if (mix === 'busy') return;
 		clearTimeout(mixTimer);
 		const asked = subject;
+		mixing = of === 'sound' ? 'sound' : 'mix';
 		mix = 'busy';
 		let outcome: 'idle' | 'empty' | 'failed';
 		try {
@@ -164,6 +172,23 @@
 				{ kind: 'action', label: 'Play next', icon: 'skip', run: () => player.playNext([song]) },
 				{ kind: 'action', label: 'Add to queue', icon: 'queue', run: () => player.addToQueue([song]) }
 			);
+			// Where the server makes karaoke: this song, and what follows it, with the vocals turned down.
+			if (page.data.karaoke && !song.live) {
+				const current = player.current?.id === song.id;
+				if (current && player.karaoke) list.push({ kind: 'action', label: 'Stop karaoke', icon: 'mic', run: () => player.setKaraoke(false) });
+				else if (current) list.push({ kind: 'action', label: 'Karaoke', icon: 'mic', run: () => player.setKaraoke(true) });
+				else {
+					list.push({
+						kind: 'action',
+						label: 'Play as karaoke',
+						icon: 'mic',
+						run: () => {
+							void player.setKaraoke(true, false);
+							play();
+						}
+					});
+				}
+			}
 			// A radio station stands in the queue as a track, and is none of what follows.
 			if (!song.live) {
 				list.push(
@@ -177,6 +202,8 @@
 					},
 					{ kind: 'action', label: mixLabel, icon: 'radio', run: () => startMix('song', song.id), stays: true }
 				);
+				// Where sound analysis has measured it (#323).
+				if (song.analysed) list.push({ kind: 'action', label: soundLabel, icon: 'radio', run: () => startMix('sound', song.id), stays: true });
 				if (together.joined) {
 					list.push({ kind: 'action', label: 'Add to listen together', icon: 'radio', run: () => together.add(song) });
 				}
@@ -228,6 +255,9 @@
 				run: () =>
 					shareComposer.open({ kind: 'album', id: album.id, title: album.name, subtitle: album.artist, coverArt: album.coverArt })
 			});
+		}
+		if (album.download) {
+			list.push({ kind: 'link', label: 'Download', icon: 'download', href: `/api/download/album/${encodeURIComponent(album.id)}`, download: true });
 		}
 		const albumPage = `/albums/${album.id}`;
 		const artistPage = album.artistId ? `/artists/${album.artistId}` : null;
@@ -456,7 +486,8 @@
 			{#if item.kind === 'rule'}
 				<div class="rule" role="separator"></div>
 			{:else if item.kind === 'link'}
-				<a class="item" role="menuitem" tabindex="-1" href={item.href} style:--i={index} onclick={() => contextMenu.close()}>
+				<!-- `download` also keeps SvelteKit from taking the link as a page to open. -->
+				<a class="item" role="menuitem" tabindex="-1" href={item.href} download={item.download ? '' : undefined} style:--i={index} onclick={() => contextMenu.close()}>
 					<Icon name={item.icon} size={16} />
 					<span class="label">{item.label}</span>
 				</a>

@@ -1,5 +1,5 @@
 /**
- * Menus and picking songs, the first-run setup page, features that are off, sound analysis, colour schemes from a file, and settings saved as they change.
+ * Menus and picking songs, the first-run setup page, features that are off, sound analysis, colour schemes from a file, settings saved as they change, and karaoke.
  *
  *   npm run build
  *   node --test tests/browser/menus-and-setup.test.mjs
@@ -7,9 +7,11 @@
  * Runs the built app against the mock servers of `tests/e2e`; see `suite.mjs`.
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { dirname } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { startApp } from '../e2e/harness.mjs';
-import { silentWav } from '../e2e/mocks.mjs';
+import { silentWav, toneWav } from '../e2e/mocks.mjs';
 import { subsonic, jellyfin, app, browser, context, select, pick, autosaved, shown, watchedPage, setUpSuite } from './suite.mjs';
 
 setUpSuite();
@@ -485,7 +487,7 @@ describe('the first-run setup page', () => {
 });
 
 describe('features that are off', () => {
-	const ALL = ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'analysis', 'profiles'];
+	const ALL = ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'analysis', 'karaoke', 'profiles', 'togetherGuests'];
 	const seen = (featuresSeen) => context.request.patch(`${app.url}/api/settings`, { data: { featuresSeen }, headers: { origin: app.url } });
 
 	test('an administrator sees a dot on Settings until the Server tab is opened, and the tab switches them', async () => {
@@ -716,7 +718,7 @@ describe('sound analysis in Settings', () => {
 			// Every feature seen, so the dot is the stop's alone.
 			await view.request.patch(`${own.url}/api/settings`, {
 				headers: { origin: own.url },
-				data: { featuresSeen: ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'analysis', 'profiles'] }
+				data: { featuresSeen: ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'analysis', 'karaoke', 'profiles', 'togetherGuests'] }
 			});
 			const page = await view.newPage();
 			page.on('pageerror', (err) => problems.push(err.message));
@@ -799,6 +801,92 @@ describe("a song's sound in Track details", () => {
 			assert.equal(await facts.getByText('Tempo').count(), 0, 'a song not measured showed a tempo');
 		} finally {
 			subsonic.state.audio = null;
+			await view.close();
+			await own.stop();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+/*
+ * #323: a mix of songs that sound like one, from its menu. The songs are
+ * measured by writing their rows into the app's own `analysis.db` with the
+ * store's code, under the file key the server reads them by.
+ */
+describe('a "Sounds like this" mix', () => {
+	const typescript = Boolean(process.features.typescript);
+	test('starts from a measured song\'s menu, and an unmeasured song offers none', { skip: typescript ? false : 'needs Node to strip TypeScript types' }, async () => {
+		const { join } = await import('node:path');
+		const { AnalysisStore } = await import('../../src/lib/server/analysis/store.ts');
+		const { FEATURES_VERSION, VECTOR_LENGTH } = await import('../../src/lib/server/analysis/features.ts');
+		const { fileKeyOf } = await import('../../src/lib/server/analysis/source.ts');
+		const own = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_ANALYSIS: 'true' } });
+		const view = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		const problems = [];
+		const store = new AnalysisStore(join(own.dataDir, 'analysis.db'));
+		try {
+			await view.request.post(`${own.url}/login`, {
+				form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+				headers: { origin: own.url, accept: 'text/html' },
+				maxRedirects: 0
+			});
+			// Every song of albums 1 to 6 measured but album 2's, each near its
+			// album's centre. Their file keys are read as another account: the
+			// albums a page reads are kept per account, and the one under test
+			// has to read them after they are measured.
+			const other = await browser.newContext();
+			await other.request.post(`${own.url}/login`, {
+				form: { username: 'seconduser', password: 'secondpass', backend: 'subsonic', next: '/' },
+				headers: { origin: own.url, accept: 'text/html' },
+				maxRedirects: 0
+			});
+			let seed = 3;
+			const next = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+			for (const album of [1, 3, 4, 5, 6]) {
+				const tracks = await other.request.post(`${own.url}/api/tracks`, { data: { source: 'album', id: `al${album}` }, headers: { origin: own.url } });
+				const centre = Array.from({ length: VECTOR_LENGTH }, next);
+				for (const song of (await tracks.json()).songs) {
+					const vector = Float32Array.from(centre, (value) => value + next() * 0.1);
+					store.put(
+						{ backend: 'subsonic', songId: song.id, fileKey: fileKeyOf(song) },
+						{ version: FEATURES_VERSION, loudness: -14, peak: 0.9, tempo: 120, tempoConfidence: 9, key: null, keyConfidence: 0, vector }
+					);
+				}
+			}
+			await other.close();
+
+			const page = await view.newPage();
+			page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+			page.on('pageerror', (err) => problems.push(err.message));
+			const menu = page.getByRole('menu');
+			const asked = [];
+			page.on('request', (request) => {
+				if (request.url().endsWith('/api/tracks') && request.method() === 'POST') asked.push(request.postDataJSON());
+			});
+
+			// Album 2 is not measured: its songs offer the instant mix and not this.
+			await page.goto(own.url + '/albums/al2', { waitUntil: 'load' });
+			await page.locator('.track').first().locator('.title').click({ button: 'right' });
+			await menu.getByRole('menuitem', { name: 'Start instant mix', exact: true }).waitFor();
+			assert.equal(await menu.getByRole('menuitem', { name: 'Sounds like this', exact: true }).count(), 0);
+			await page.keyboard.press('Escape');
+
+			await page.goto(own.url + '/albums/al1', { waitUntil: 'load' });
+			const first = page.locator('.track').first();
+			const title = (await first.locator('.title').textContent()).trim();
+			await first.locator('.title').click({ button: 'right' });
+			const item = menu.getByRole('menuitem', { name: 'Sounds like this', exact: true });
+			await item.waitFor();
+			const answered = page.waitForResponse((response) => response.url().endsWith('/api/tracks') && response.request().postDataJSON()?.source === 'sound');
+			await item.click();
+			const { songs } = await (await answered).json();
+			assert.ok(songs.length > 1, `a mix of ${songs.length}`);
+			assert.equal(songs[0].title, title, 'the song itself first');
+			assert.ok(songs.every((song) => !song.albumId?.endsWith('al2') && song.albumId !== 'al2'), 'nothing unmeasured in it');
+			assert.ok(asked.some((body) => body.source === 'sound'));
+			await menu.waitFor({ state: 'detached' });
+		} finally {
+			store.close();
 			await view.close();
 			await own.stop();
 		}
@@ -1132,5 +1220,67 @@ describe('settings saved as they change', () => {
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
+	});
+});
+
+/*
+ * Karaoke, with the feature on and an ffmpeg to decode with: a song's menu
+ * plays it with the vocals turned down, from `/api/karaoke`, the player says
+ * so beside the quality badge, and a press there plays it as it is again.
+ */
+describe('karaoke', () => {
+	const ffmpeg = process.env.HEDDOHON_TEST_FFMPEG || 'ffmpeg';
+	const noFfmpeg = spawnSync(ffmpeg, ['-version']).status === 0 ? false : 'no ffmpeg: set HEDDOHON_TEST_FFMPEG, or put one on the path';
+
+	test('a song plays as karaoke from its menu, the player shows it, and a press there ends it', { skip: noFfmpeg }, async () => {
+		const path = ffmpeg.includes('/') ? `${dirname(ffmpeg)}:${process.env.PATH}` : process.env.PATH;
+		const own = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_KARAOKE: 'true', PATH: path } });
+		const view = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		subsonic.state.audio = { type: 'audio/wav', body: toneWav(30, 0.5) };
+		try {
+			const signIn = await view.request.post(`${own.url}/login`, {
+				form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+				headers: { origin: own.url, accept: 'text/html' },
+				maxRedirects: 0
+			});
+			assert.equal(signIn.status(), 303);
+			await view.request.patch(`${own.url}/api/settings`, { data: { installCardDismissed: true, aurora: 'off' }, headers: { origin: own.url } });
+
+			const page = await view.newPage();
+			const problems = [];
+			page.on('pageerror', (err) => problems.push(err.message));
+			await page.goto(own.url + '/albums/al2');
+			await page.getByRole('button', { name: 'Play Song 2a', exact: true }).waitFor();
+			const playingFrom = (part) =>
+				page.waitForFunction((part) => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0 && a.currentSrc.includes(part)), part, {
+					timeout: 20_000
+				});
+
+			await page.locator('.track', { hasText: 'Song 2b' }).locator('.title').click({ button: 'right' });
+			await page.getByRole('menu').getByRole('menuitem', { name: 'Play as karaoke', exact: true }).click();
+			await playingFrom('/api/karaoke/s2b');
+			const mark = page.locator('aside.panel button.karaoke');
+			assert.equal((await mark.textContent())?.trim(), 'Karaoke');
+			assert.equal(await mark.getAttribute('aria-pressed'), 'true');
+			// It stands in for the quality badge, which would name the file's format over the server's WAV.
+			const badge = page.locator('aside.panel .times .badge');
+			assert.equal(await badge.count(), 0);
+
+			// The song's own menu now ends it.
+			await page.locator('.track', { hasText: 'Song 2b' }).locator('.title').click({ button: 'right' });
+			await page.getByRole('menu').getByRole('menuitem', { name: 'Stop karaoke', exact: true }).waitFor();
+			await page.keyboard.press('Escape');
+
+			await mark.click();
+			await playingFrom('/api/stream/s2b');
+			assert.equal(await mark.count(), 0);
+			await badge.waitFor();
+			assert.deepEqual(problems, []);
+			await page.close();
+		} finally {
+			subsonic.state.audio = null;
+			await view.close();
+			await own.stop();
+		}
 	});
 });

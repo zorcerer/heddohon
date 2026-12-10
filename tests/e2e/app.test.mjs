@@ -571,21 +571,21 @@ describe('settings', () => {
 		const LIQUID = `:root,
 [data-theme='dark'] {
 	--bg-base: #0b0c0f;
-	--bg-sunken: #07080a;
-	--bg-surface: #111317;
-	--bg-raised: #181a1f;
-	--bg-hover: #202329;
-	--bg-active: #292c33;
-	--text-strong: #f7f8fa;
-	--text-default: #e1e3e7;
-	--text-muted: #a2a6ae;
-	--text-faint: #767a84;
-	--text-muted-through: #b7b9bd;
-	--text-faint-through: #95979b;
-	--border-hairline: #1f2227;
-	--border-strong: #30343c;
-	--positive: #7fc8a9;
-	--danger: #e0777f;
+	--bg-sunken: #050506;
+	--bg-surface: #1c1c1e;
+	--bg-raised: #2c2c2e;
+	--bg-hover: #3a3a3c;
+	--bg-active: #48484a;
+	--text-strong: #ffffff;
+	--text-default: #ebebf0;
+	--text-muted: #98989f;
+	--text-faint: #808086;
+	--text-muted-through: #b6b6bc;
+	--text-faint-through: #96969c;
+	--border-hairline: #242426;
+	--border-strong: #38383a;
+	--positive: #30d158;
+	--danger: #ff6961;
 }`;
 		const PAPER = `[data-theme='light'] {
 	--bg-base: #f0e7d5;
@@ -752,6 +752,21 @@ describe('settings', () => {
 		assert.equal(bogus.aurora, 'still', 'an unknown value keeps the one stored');
 		const off = await (await user.json('/api/settings', 'PATCH', { aurora: 'off' })).json();
 		assert.equal(off.aurora, 'off');
+	});
+
+	test('the room is lit by the drift until an account picks the aurora, and by nothing else', async () => {
+		await asFreshAccount('driftwatcher', async (client) => {
+			assert.equal((await (await client.request('/api/settings')).json()).backdrop, 'drift');
+			assert.match((await client.page('/')).html, /<div class="aurora" data-backdrop="drift"/);
+		});
+		const aurora = await (await user.json('/api/settings', 'PATCH', { backdrop: 'aurora' })).json();
+		assert.equal(aurora.backdrop, 'aurora');
+		for (const refused of ['rays', 'ether', '"><b>']) {
+			const kept = await (await user.json('/api/settings', 'PATCH', { backdrop: refused })).json();
+			assert.equal(kept.backdrop, 'aurora', `${refused}: an unknown value keeps the one stored`);
+		}
+		const drift = await (await user.json('/api/settings', 'PATCH', { backdrop: 'drift' })).json();
+		assert.equal(drift.backdrop, 'drift');
 	});
 
 	test('the settings page renders, and reads the admin flag once', async () => {
@@ -1327,6 +1342,42 @@ describe('folders', () => {
 		}
 	});
 
+	// Issue #365: an account browses the libraries it picks.
+	test('an account picks the libraries it browses, and its albums, artists and search keep to them', async () => {
+		subsonic.state.musicFolders = [
+			{ id: 1, name: 'Music' },
+			{ id: 2, name: 'Audiobooks' }
+		];
+		subsonic.state.folderAsks = [];
+		try {
+			await asFreshAccount('libraries', async (client) => {
+				// Streamed into the Account tab, which draws one switch a library.
+				assert.match((await client.page('/settings?tab=account')).html, /"Audiobooks"/);
+
+				const albums = async () => (await client.page('/albums')).html;
+				assert.match(await albums(), /Album 1/);
+
+				const saved = await (await client.json('/api/settings', 'PATCH', { libraries: ['2'] })).json();
+				assert.deepEqual(saved.libraries, ['2']);
+				const narrowed = await albums();
+				assert.match(narrowed, /Album 2/);
+				assert.doesNotMatch(narrowed, /Album 1</, 'an album of a library not picked is listed');
+				assert.ok(subsonic.state.folderAsks.some((ask) => ask.method === 'getAlbumList2' && ask.folders.join() === '2'), 'the album list was not narrowed');
+				const search = (await client.page('/search?q=Song')).html;
+				assert.match(search, /Song 2a/);
+				assert.doesNotMatch(search, /Song 1a/, 'search found a song of a library not picked');
+				// The Folders page still names every library: it is the music server's layout.
+				assert.match((await client.page('/folders')).html, /Audiobooks/);
+
+				// Back to all of them.
+				assert.deepEqual((await (await client.json('/api/settings', 'PATCH', { libraries: [] })).json()).libraries, []);
+				assert.match(await albums(), /Album 1/);
+			});
+		} finally {
+			subsonic.state.musicFolders = [{ id: 1, name: 'Music' }];
+		}
+	});
+
 	test('Jellyfin lists its music library as it is on disk, and a track is not a folder', async () => {
 		const client = new Client(app.url);
 		await client.signIn({ username: 'jfuser', password: 'jfpass', backend: 'jellyfin' });
@@ -1451,11 +1502,31 @@ describe('playback on another browser', () => {
 	});
 
 	describe('listening together', () => {
-		const host = async () => {
+		/** Switches guests (`HEDDOHON_TOGETHER_GUESTS`) under Settings, Features, as an administrator. Profile pages stay on, as by default. */
+		const switchGuests = async (on) => {
+			const admin = await signedIn();
+			const response = await admin.request('/settings?/saveFeatures', {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', 'x-sveltekit-action': 'true' },
+				body: new URLSearchParams(on ? { togetherGuests: 'on', profiles: 'on' } : { profiles: 'on' }).toString()
+			});
+			assert.equal((await response.json()).type, 'success', 'guests could not be switched');
+		};
+		// Guests are off by default; the tests here have them on, and switch them off where they say so.
+		before(() => switchGuests(true));
+		after(() => switchGuests(false));
+
+		/** A party that lets the people with the link add, unless `access` says otherwise. */
+		const host = async (access = 'add') => {
 			const client = await signedIn();
 			const started = await client.json('/api/together', 'POST', {});
 			assert.equal(started.status, 200, explain('listening together would not start'));
-			return { client, party: (await started.json()).party };
+			const { party } = await started.json();
+			assert.equal(party.access, 'listen', 'a party started letting the link add');
+			if (access === 'listen') return { client, party };
+			const set = await client.json('/api/together/access', 'POST', { access });
+			assert.equal(set.status, 200, explain('the host could not let the party add'));
+			return { client, party: (await set.json()).party };
 		};
 		const report = (client, state) => client.json('/api/together/state', 'POST', { state });
 		const song = (id, extra = {}) => ({ songId: id, title: `Song ${id.slice(1)}`, artist: 'Artist', album: 'Album', coverArt: 'al-3', duration: 180, position: 10, playing: true, ...extra });
@@ -1750,6 +1821,214 @@ describe('playback on another browser', () => {
 				second.stream.cancel();
 				third.stream.cancel();
 				idle.cancel();
+				await client.json('/api/together', 'DELETE', {});
+			}
+		});
+
+		/** A visitor without an account with the party's stream open, joined as a guest under `name`. */
+		const asGuest = async (party, name = 'Mila') => {
+			const client = new Client(app.url);
+			const stream = await listen(client, `${party.url}/events`);
+			const joined = await client.json(`${party.url}/guest`, 'POST', { listener: stream.id, name });
+			assert.equal(joined.status, 200, explain('joining as a guest was refused'));
+			return { client, stream, member: (await joined.json()).member };
+		};
+		const browse = (client, party, params) => client.request(`${party.url}/library?${new URLSearchParams(params)}`);
+
+		test('a party only listens until the host lets it add, and the switch reaches everyone at once', async () => {
+			const { client, party } = await host('listen');
+			const second = await member(party);
+			const guest = await asGuest(party);
+			try {
+				assert.equal((await guest.stream.next('access')).access, 'listen');
+				assert.equal((await add(second.client, party, 's5a')).status, 403, 'a member added to a party that only listens');
+				assert.equal((await guest.client.json(`${party.url}/guest/queue`, 'POST', { songId: 's5a' })).status, 403, 'a guest added');
+				assert.equal((await browse(guest.client, party, { view: 'search', q: 'Artist' })).status, 403, 'a guest searched the library');
+				assert.equal((await second.client.json('/api/together/access', 'POST', { access: 'add' })).status, 404, 'a member opened the party');
+				assert.equal((await client.json('/api/together/access', 'POST', { access: 'everything' })).status, 400);
+
+				assert.equal((await client.json('/api/together/access', 'POST', { access: 'add' })).status, 200);
+				assert.equal((await guest.stream.next('access')).access, 'add');
+				assert.equal((await browse(guest.client, party, { view: 'search', q: 'Artist 0003' })).status, 200);
+
+				await client.json('/api/together/access', 'POST', { access: 'listen' });
+				assert.equal((await guest.stream.next('access')).access, 'listen');
+				assert.equal((await browse(guest.client, party, { view: 'search', q: 'Artist 0003' })).status, 403, 'the switch back did not close the library');
+			} finally {
+				second.stream.cancel();
+				guest.stream.cancel();
+				await client.json('/api/together', 'DELETE', {});
+			}
+		});
+
+		test('a guest joins under a name, looks through the host\'s library and adds from it', async () => {
+			const { client, party } = await host();
+			const hosting = await listen(client, `${party.url}/events`);
+			const stranger = new Client(app.url);
+			try {
+				// Without joining, nothing of the library.
+				assert.equal((await browse(stranger, party, { view: 'artists' })).status, 403);
+				assert.equal((await stranger.json(`${party.url}/guest/queue`, 'POST', { songId: 's3a' })).status, 403);
+				const nameless = await listen(stranger, `${party.url}/events`);
+				assert.equal((await stranger.json(`${party.url}/guest`, 'POST', { listener: nameless.id, name: '  \u0007 ' })).status, 400, 'a guest joined without a name');
+				assert.equal((await stranger.json(`${party.url}/guest`, 'POST', { listener: 'not-a-stream', name: 'X' })).status, 404);
+				nameless.cancel();
+
+				assert.equal(party.guests, true, 'the dialog was not told guests can join');
+				const guest = await asGuest(party, `  Mila ‮${'x'.repeat(60)}`);
+				assert.equal(guest.member.guest, true);
+				assert.equal(guest.member.name, `Mila ${'x'.repeat(27)}`, 'the name was not cleaned and cut');
+				for (;;) {
+					const { members } = await hosting.next('members');
+					if (members.some((entry) => entry.id === guest.member.id && entry.guest)) break;
+				}
+
+				const found = await (await browse(guest.client, party, { view: 'search', q: 'Artist 0003' })).json();
+				assert.deepEqual(Object.keys(found), ['songs', 'albums', 'artists']);
+				assert.equal(found.songs[0].id, 's3a');
+				assert.deepEqual(Object.keys(found.songs[0]).sort(), ['album', 'albumId', 'artist', 'artistId', 'disc', 'duration', 'id', 'title', 'track'], 'more of a track was sent than the page needs');
+				const { artists } = await (await browse(guest.client, party, { view: 'artists' })).json();
+				assert.ok(artists.length > 0 && artists.every((artist) => !('starred' in artist)));
+				const { albums } = await (await browse(guest.client, party, { view: 'artist', id: 'ar3' })).json();
+				assert.equal(albums[0].id, 'al3');
+				const page = await (await browse(guest.client, party, { view: 'albums', sort: 'alphabetical' })).json();
+				assert.ok(page.albums.length > 0);
+				const album = await (await browse(guest.client, party, { view: 'album', id: 'al3' })).json();
+				assert.equal(album.album.id, 'al3');
+				assert.equal(album.songs[0].id, 's3a');
+				assert.equal((await browse(guest.client, party, { view: 'album', id: 'nothing' })).status, 404);
+				assert.equal((await browse(guest.client, party, { view: 'album' })).status, 400);
+				assert.equal((await browse(guest.client, party, { view: 'playlists' })).status, 400);
+				const { genres } = await (await browse(guest.client, party, { view: 'genres' })).json();
+				assert.ok(Array.isArray(genres));
+				if (genres.length > 0) {
+					const inGenre = await browse(guest.client, party, { view: 'genre', id: genres[0].id });
+					assert.equal(inGenre.status, 200);
+					assert.ok(Array.isArray((await inGenre.json()).albums));
+				}
+				assert.equal((await browse(guest.client, party, { view: 'genre' })).status, 400);
+
+				const added = await guest.client.json(`${party.url}/guest/queue`, 'POST', { songId: 's3a' });
+				assert.equal(added.status, 200, explain('the guest\'s addition was refused'));
+				const { entry } = await added.json();
+				const event = await hosting.next('add');
+				assert.deepEqual([event.entry, event.song.id, event.by], [entry, 's3a', { id: guest.member.id, name: guest.member.name }]);
+				assert.equal((await guest.client.json(`${party.url}/guest/queue`, 'POST', { songId: 's3b' })).status, 429, 'a second track inside 2 seconds');
+				await gap();
+				assert.equal((await guest.client.json(`${party.url}/guest/queue`, 'POST', { songId: 'missing' })).status, 404);
+
+				// The cookie keeps the guest across a reload: a new stream, the same name and additions.
+				guest.stream.cancel();
+				const again = await listen(guest.client, `${party.url}/events`);
+				const rejoined = await (await guest.client.json(`${party.url}/guest`, 'POST', { listener: again.id, name: 'Mila' })).json();
+				assert.equal(rejoined.member.id, guest.member.id);
+				assert.equal((await guest.client.json(`${party.url}/guest/queue`, 'DELETE', { entry })).status, 200);
+				assert.equal((await stranger.json(`${party.url}/guest/queue`, 'DELETE', { entry })).status, 404);
+
+				// Removed by the host, the stream ends and the cookie no longer lets the guest in.
+				assert.equal((await client.json('/api/together/members', 'DELETE', { member: guest.member.id })).status, 200);
+				await again.next('removed');
+				assert.equal((await browse(guest.client, party, { view: 'artists' })).status, 403);
+				const back = await listen(guest.client, `${party.url}/events`);
+				assert.equal((await guest.client.json(`${party.url}/guest`, 'POST', { listener: back.id, name: 'Mila' })).status, 403);
+				back.cancel();
+			} finally {
+				hosting.cancel();
+				await client.json('/api/together', 'DELETE', {});
+			}
+		});
+
+		// Follow-up to #350: a guest browses as the host does.
+		test('a guest sees only the libraries the host browses, and an album\'s version', async () => {
+			subsonic.state.musicFolders = [
+				{ id: 1, name: 'Music' },
+				{ id: 2, name: 'Audiobooks' }
+			];
+			subsonic.state.albumShapes.set('al2', { version: 'Deluxe Edition' });
+			const { client, party } = await host();
+			const guest = await asGuest(party);
+			try {
+				assert.equal((await client.json('/api/settings', 'PATCH', { libraries: ['2'] })).status, 200);
+				const { albums } = await (await browse(guest.client, party, { view: 'albums', sort: 'alphabetical' })).json();
+				assert.deepEqual(albums.map((album) => album.id), ['al2'], 'a guest listed an album of a library the host does not browse');
+				assert.equal(albums[0].version, 'Deluxe Edition');
+				const { artists } = await (await browse(guest.client, party, { view: 'artists' })).json();
+				assert.deepEqual(artists.map((artist) => artist.id), ['ar2']);
+				// The host's own Artists page, read after the guest's list: the same library alone.
+				const own = (await client.page('/artists')).html;
+				assert.match(own, /Artist 0002/);
+				assert.doesNotMatch(own, /Artist 0001/, 'the guest\'s read filled the host\'s list with every library');
+			} finally {
+				guest.stream.cancel();
+				await client.json('/api/settings', 'PATCH', { libraries: [] });
+				await client.json('/api/together', 'DELETE', {});
+				subsonic.state.musicFolders = [{ id: 1, name: 'Music' }];
+				subsonic.state.albumShapes.clear();
+			}
+		});
+
+		test('guests read the whole lists of the host\'s library from memory, not once a request', async () => {
+			const { client, party } = await host();
+			const first = await asGuest(party, 'Mila');
+			const second = await asGuest(party, 'Noah');
+			try {
+				const artists = subsonic.calls.get('getArtists') ?? 0;
+				const genres = subsonic.calls.get('getGenres') ?? 0;
+				for (const guest of [first, second, first, second, first]) {
+					assert.equal((await browse(guest.client, party, { view: 'artists' })).status, 200);
+					assert.equal((await browse(guest.client, party, { view: 'genres' })).status, 200);
+				}
+				// One read each at most, shared by the party's guests (`listings.ts`), and none when the host's list was already held.
+				assert.ok((subsonic.calls.get('getArtists') ?? 0) - artists <= 1, 'the artists were read for each request');
+				assert.ok((subsonic.calls.get('getGenres') ?? 0) - genres <= 1, 'the genres were read for each request');
+			} finally {
+				first.stream.cancel();
+				second.stream.cancel();
+				await client.json('/api/together', 'DELETE', {});
+			}
+		});
+
+		test('with guests switched off, a visitor without an account listens, and the guest and library routes are not there', async () => {
+			await switchGuests(false);
+			const { client, party } = await host();
+			const visitor = new Client(app.url);
+			const stream = await listen(visitor, `${party.url}/events`);
+			try {
+				assert.equal(party.guests, false, 'the dialog was told guests can join');
+				assert.equal((await visitor.json(`${party.url}/guest`, 'POST', { listener: stream.id, name: 'Mila' })).status, 404);
+				assert.equal((await visitor.json(`${party.url}/guest/queue`, 'POST', { songId: 's3a' })).status, 404);
+				assert.equal((await visitor.json(`${party.url}/guest/queue`, 'DELETE', { entry: 'x' })).status, 404);
+				for (const view of ['artists', 'genres', 'search']) {
+					assert.equal((await browse(visitor, party, { view, q: 'Artist 0003' })).status, 404, `the library answered ${view}`);
+				}
+				// The page offers Join without a name, as before guests.
+				const { html } = await visitor.page(party.url);
+				assert.ok(!html.includes('Your name, shown to the others'), 'the page asked for a name');
+				assert.match(html, /"guests":false|guests:false/);
+				// A member still joins and adds.
+				const second = await member(party);
+				try {
+					assert.equal((await add(second.client, party, 's5a')).status, 200, explain('a member could not add'));
+				} finally {
+					second.stream.cancel();
+				}
+			} finally {
+				stream.cancel();
+				await client.json('/api/together', 'DELETE', {});
+				await switchGuests(true);
+			}
+		});
+
+		test('an account on the host\'s music server joins as a member, not as a guest', async () => {
+			const { client, party } = await host();
+			const second = await member(party);
+			try {
+				assert.equal((await second.client.json(`${party.url}/guest`, 'POST', { listener: second.stream.id, name: 'Someone' })).status, 403);
+				const hosting = await listen(client, `${party.url}/events`);
+				assert.equal((await client.json(`${party.url}/guest`, 'POST', { listener: hosting.id, name: 'Host' })).status, 404, 'the host joined its own party as a guest');
+				hosting.cancel();
+			} finally {
+				second.stream.cancel();
 				await client.json('/api/together', 'DELETE', {});
 			}
 		});
@@ -2423,6 +2702,44 @@ describe('listening history', () => {
 		});
 	});
 
+	test('a recap and its story cover any span of days, and the story names the top artist and song', async () => {
+		await asFreshAccount('storyteller', async (client) => {
+			const year = new Date().getUTCFullYear() - 1;
+			subsonic.state.played.set('s5a', `${year}-03-15T12:00:00.000Z`);
+			subsonic.state.played.set('s6b', `${year}-03-20T20:00:00.000Z`);
+			subsonic.state.played.set('s7a', `${year}-06-02T09:00:00.000Z`);
+			try {
+				assert.equal((await importHistory(client)).imported, 3);
+			} finally {
+				subsonic.state.played.clear();
+			}
+			const page = async (path) => {
+				const { response, html } = await client.page(path);
+				assert.equal(response.status, 200, explain(`${path} failed`));
+				return html;
+			};
+			const figure = (html, label) => new RegExp(`<span class="label[^"]*">${label}</span> <span class="number[^"]*">([^<]+)<`).exec(html)?.[1];
+
+			// March alone, as a span of days: two of the three plays.
+			const march = await page(`/stats/recap?from=${year}-03-01&to=${year}-03-31`);
+			assert.equal(figure(march, 'Plays'), '2');
+			assert.match(march, /Song 6b/);
+			assert.doesNotMatch(march, /Song 7a/);
+			assert.match(march, new RegExp(`href="/stats/recap/story\\?from=${year}-03-01&amp;to=${year}-03-31"`), 'the story of the same span');
+
+			const story = await page(`/stats/recap/story?from=${year}-03-01&to=${year}-03-31`);
+			assert.match(story, /Your listening/);
+			// The slides are drawn in the browser; the data they are drawn from is in the page.
+			assert.match(story, /Artist 0005|Artist 0006/);
+			assert.doesNotMatch(story, /Artist 0007/);
+
+			// A span with nothing in it says so, and offers no story.
+			const empty = await page(`/stats/recap?from=${year}-04-01&to=${year}-04-30`);
+			assert.match(empty, /Nothing was played in/);
+			assert.doesNotMatch(empty, /Play the story/);
+		});
+	});
+
 	/** The album links on the home page's shelf titled `title`, in order. */
 	const shelfAlbums = (html, title) => {
 		const section = html.split(`>${title}<`)[1]?.split('</section>')[0] ?? '';
@@ -2644,6 +2961,102 @@ describe('the offline page', () => {
 	});
 });
 
+describe('album downloads', () => {
+	const ZIP_BYTES = 22;
+
+	test('an album is sent as the music server\'s ZIP, as an attachment named after it, and nothing else', async () => {
+		const response = await user.request('/api/download/album/al12');
+		assert.equal(response.status, 200, explain('album download failed'));
+		assert.equal(response.headers.get('content-type'), 'application/zip');
+		assert.equal(
+			response.headers.get('content-disposition'),
+			`attachment; filename="Artist 0012 - Album 12.zip"; filename*=UTF-8''Artist%200012%20-%20Album%2012.zip`
+		);
+		assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+		assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+		assert.equal(response.headers.get('cache-control'), 'private, no-store');
+		assert.equal(response.headers.get('accept-ranges'), null);
+		const body = Buffer.from(await response.arrayBuffer());
+		assert.equal(body.length, ZIP_BYTES);
+		assert.equal(body.subarray(0, 4).toString('latin1'), 'PK\x05\x06');
+	});
+
+	test('downloads switched off on the music server are a 403, and its error is not sent as a file', async () => {
+		subsonic.state.downloads = false;
+		try {
+			const response = await user.request('/api/download/album/al13');
+			assert.equal(response.status, 403);
+			assert.equal(response.headers.get('content-disposition'), null);
+			assert.match(await response.text(), /switched off on the music server/);
+		} finally {
+			subsonic.state.downloads = true;
+		}
+	});
+
+	test('an album the account cannot read is a 404, asked of nothing but the album', async () => {
+		subsonic.state.downloadsAsked.length = 0;
+		assert.equal((await user.request('/api/download/album/al9999')).status, 404);
+		assert.deepEqual(subsonic.state.downloadsAsked, []);
+	});
+
+	test('an account downloads one album at a time', async () => {
+		subsonic.state.holdDownloads = true;
+		try {
+			const first = await user.request('/api/download/album/al14');
+			assert.equal(first.status, 200);
+			const second = await user.request('/api/download/album/al15');
+			assert.equal(second.status, 429);
+			subsonic.state.heldDownloads.splice(0).forEach((held) => held.end());
+			assert.equal(Buffer.from(await first.arrayBuffer()).length, ZIP_BYTES);
+		} finally {
+			subsonic.state.holdDownloads = false;
+			subsonic.state.heldDownloads.splice(0).forEach((held) => held.end());
+		}
+		assert.equal((await user.request('/api/download/album/al15')).status, 200, 'the first download, ended, still held the account');
+	});
+
+	test('a cancelled download frees the account', async () => {
+		subsonic.state.holdDownloads = true;
+		try {
+			const controller = new AbortController();
+			const cookie = [...user.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+			const first = await fetch(`${app.url}/api/download/album/al16`, { headers: { cookie }, signal: controller.signal });
+			assert.equal(first.status, 200);
+			controller.abort();
+			await first.body?.cancel().catch(() => undefined);
+			let status = 429;
+			for (let i = 0; i < 50 && status === 429; i++) {
+				await new Promise((done) => setTimeout(done, 20));
+				subsonic.state.holdDownloads = false;
+				status = (await user.request('/api/download/album/al17')).status;
+			}
+			assert.equal(status, 200, 'a cancelled download held the account');
+		} finally {
+			subsonic.state.holdDownloads = false;
+			subsonic.state.heldDownloads.splice(0).forEach((held) => held.end());
+		}
+	});
+
+	test('Jellyfin makes no album ZIP, so the route is not there', async () => {
+		const client = new Client(app.url);
+		await client.signIn({ username: 'jfuser', password: 'jfpass', backend: 'jellyfin' });
+		const { albums } = await (await client.request('/api/search?q=Album')).json();
+		assert.ok(albums?.length > 0, 'the Jellyfin mock found no album to ask for');
+		assert.equal((await client.request(`/api/download/album/${encodeURIComponent(albums[0].id)}`)).status, 404);
+	});
+});
+
+describe('karaoke', () => {
+	test('is not found while the server has it off, and asks nothing of the music server', async () => {
+		const listener = new Client(app.url);
+		assert.equal((await listener.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' })).status, 303);
+		const before = subsonic.state.seen.length;
+		assert.equal((await listener.request('/api/karaoke/s1')).status, 404);
+		assert.equal((await listener.request('/api/karaoke/s1', { method: 'HEAD' })).status, 404);
+		assert.equal(subsonic.state.seen.length, before);
+	});
+});
+
 describe('release years', () => {
 	test('an album shows the year it first came out, not its edition\'s', async () => {
 		const { response, html } = await user.page('/albums/al29');
@@ -2655,6 +3068,19 @@ describe('release years', () => {
 	test('an original date without a year leaves the edition\'s year', async () => {
 		const { html } = await user.page('/albums/al28');
 		assert.match(html, /2008/);
+	});
+
+	// #386: the version is on a line of its own under the title, not in it.
+	test('an album\'s version is shown under its title', async () => {
+		subsonic.state.albumShapes.set('al27', { version: 'Deluxe Edition' });
+		try {
+			const { html } = await user.page('/albums/al27');
+			assert.match(html, /<h1[^>]*>Album 27<\/h1>/, explain('the title carries more than the name'));
+			assert.match(html, /<p class="version[^"]*">Deluxe Edition<\/p>/);
+			assert.match(html, /<title>Album 27 \(Deluxe Edition\) · Heddohon<\/title>/);
+		} finally {
+			subsonic.state.albumShapes.clear();
+		}
 	});
 });
 
@@ -3649,6 +4075,33 @@ describe('links to albums and playlists', () => {
 	};
 	const anonymous = () => new Client(app.url);
 
+	// Issue #367: whether a link was played, for its sharer.
+	test('a link counts the tracks started through it, once each, and shows its sharer the count', async () => {
+		await asFreshAccount('sharecount', async (client) => {
+			const made = await (await client.json('/api/shares', 'POST', { kind: 'album', id: 'al6', days: 1 })).json();
+			const row = async () => {
+				const { html } = await client.page('/settings?tab=sharing');
+				return html.replace(/<!--[^>]*-->/g, '').replace(/\s+/g, ' ');
+			};
+			assert.match(await row(), /until <span class="hh-numeric[^"]*">[^<]+<\/span> · not played/);
+
+			const visitor = new Client(app.url);
+			const stream = (n, headers = {}) => visitor.request(`${made.path}/stream/${n}`, { headers }).then((r) => (r.body?.cancel(), r.status));
+			assert.equal(await stream(0), 200);
+			// The same track asked for again as it begins, and from further in as it seeks: not another play.
+			assert.equal(await stream(0, { range: 'bytes=0-' }), 206);
+			assert.equal(await stream(0, { range: 'bytes=500-' }), 206);
+			assert.equal(await stream(1), 200);
+			// The count is written after the answer.
+			let shown = '';
+			for (let i = 0; i < 20 && !/>2<\/span> plays/.test(shown); i++) {
+				await new Promise((done) => setTimeout(done, 50));
+				shown = await row();
+			}
+			assert.match(shown, /<span class="hh-numeric[^"]*">2<\/span> plays, last <span class="hh-numeric[^"]*">[^<]+<\/span>/);
+		});
+	});
+
 	test('an album link lists its tracks and plays each by its position, and nothing past them', async () => {
 		const made = await share({ kind: 'album', id: 'al5', days: 1 });
 		assert.equal(made.status, 200, explain('album link failed'));
@@ -3656,7 +4109,9 @@ describe('links to albums and playlists', () => {
 		const { response, html } = await visitor.page(made.body.path);
 		assert.equal(response.status, 200);
 		for (const text of ['Album 5', 'Song 5a', 'Song 5b']) assert.match(html, new RegExp(text));
-		assert.ok(!html.includes('al5') && !html.includes('s5a'), 'an upstream id reached the page');
+		// The build's own file names are hashes, which can hold any three letters (`BJzBal5x.js`).
+		const shown = html.replace(/\/_app\/immutable\/[\w./-]+/g, '');
+		assert.ok(!shown.includes('al5') && !shown.includes('s5a'), 'an upstream id reached the page');
 
 		// What a messaging app draws of the link: the title, the artist, and a
 		// cover it can fetch with no session and no page to resolve it against.
@@ -5157,7 +5612,7 @@ describe('optional features', () => {
 	/** The titles of the features the home page's data tells of. */
 	const notice = async (client) => {
 		const data = await (await client.request('/__data.json')).text();
-		return ['New releases from MusicBrainz', 'Lyrics from LRCLIB', 'Headphone corrections from AutoEq', 'Plays sent to Discord', 'Discord covers from this server', 'Plays sent to ListenBrainz', 'AI assistants (MCP)'].filter((title) => data.includes(title));
+		return ['New releases from MusicBrainz', 'Lyrics from LRCLIB', 'Headphone corrections from AutoEq', 'Plays sent to Discord', 'Discord covers from this server', 'Plays sent to ListenBrainz', 'AI assistants (MCP)', 'Guests in listening together'].filter((title) => data.includes(title));
 	};
 
 	test('an administrator switches each under Settings, Features, where the environment does not set it', async () => {
@@ -5171,8 +5626,10 @@ describe('optional features', () => {
 				listenbrainz: 'off',
 				mcp: 'off',
 				analysis: 'off',
+				karaoke: 'off',
 				// The one on until switched off.
-				profiles: 'on'
+				profiles: 'on',
+				togetherGuests: 'off'
 			});
 			try {
 				assert.equal((await action(client, 'saveFeatures', { newReleases: 'on', mcp: 'on' })).type, 'success');
@@ -5213,7 +5670,7 @@ describe('optional features', () => {
 
 	test('an administrator is told once on the home page of the features that are off', async () => {
 		await asFreshAccount('featurenotice', async (client) => {
-			assert.equal((await notice(client)).length, 7);
+			assert.equal((await notice(client)).length, 8);
 			subsonic.state.admin = false;
 			try {
 				assert.deepEqual(await notice(client), [], 'told an account that is not an administrator');
@@ -5221,12 +5678,12 @@ describe('optional features', () => {
 				subsonic.state.admin = true;
 			}
 			// Dismissed: the features named are seen.
-			const saved = await (await client.json('/api/settings', 'PATCH', { featuresSeen: ['mcp', 'nonsense', 'newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp'] })).json();
+			const saved = await (await client.json('/api/settings', 'PATCH', { featuresSeen: ['mcp', 'nonsense', 'newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'togetherGuests'] })).json();
 			// Known ids alone, each once.
-			assert.deepEqual(saved.featuresSeen, ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp']);
+			assert.deepEqual(saved.featuresSeen, ['newReleases', 'lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'togetherGuests']);
 			assert.deepEqual(await notice(client), []);
 			// One not seen yet is told of alone.
-			await client.json('/api/settings', 'PATCH', { featuresSeen: ['lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp'] });
+			await client.json('/api/settings', 'PATCH', { featuresSeen: ['lrclib', 'autoeq', 'discord', 'discordCovers', 'listenbrainz', 'mcp', 'togetherGuests'] });
 			assert.deepEqual(await notice(client), ['New releases from MusicBrainz']);
 			// Saving under Settings, Features marks every one seen.
 			assert.equal((await action(client, 'saveFeatures', { profiles: 'on' })).type, 'success');
@@ -5595,6 +6052,26 @@ describe('an artist\'s releases by kind', () => {
 			subsonic.state.releaseTypes.clear();
 			subsonic.state.albumShapes.clear();
 		}
+		});
+	});
+
+	// Issue #366: the ALBUMVERSION tag, as OpenSubsonic's `version`.
+	test('an album\'s version is shown with its name, on its page and its card, and not twice', async () => {
+		await asFreshAccount('version', async (client) => {
+			try {
+				subsonic.state.albumShapes.set('al12', { version: 'Deluxe Edition' });
+				subsonic.state.albumShapes.set('al13', { name: 'Album 13 (2011 Remaster)', version: '2011 Remaster' });
+				const page = (await client.page('/albums/al12')).html;
+				assert.match(page, /<title>Album 12 \(Deluxe Edition\) · Heddohon<\/title>/);
+				// The artist page's card.
+				assert.match((await client.page('/artists/ar12')).html, /Album 12 \(Deluxe Edition\)/);
+				// A name that already carries it is shown as it is.
+				assert.match((await client.page('/albums/al13')).html, /<title>Album 13 \(2011 Remaster\) · Heddohon<\/title>/);
+				// An album without one is its name alone.
+				assert.match((await client.page('/albums/al14')).html, /<title>Album 14 · Heddohon<\/title>/);
+			} finally {
+				subsonic.state.albumShapes.clear();
+			}
 		});
 	});
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { albumTitle, albumVersion } from '#lib/releases.ts';
 	import { player } from '#lib/client/player.svelte.ts';
 	import { contextMenu } from '#lib/client/context-menu.svelte.ts';
 	import HeroTitle from '#lib/components/HeroTitle.svelte';
@@ -25,6 +26,16 @@
 	let { data }: { data: PageData } = $props();
 
 	const album = $derived(data.album);
+
+	/** Whether the album can be downloaded as a ZIP, streamed with the page (`downloads.ts`). */
+	let downloadable = $state(false);
+	$effect(() => {
+		const offered = data.download;
+		let current = true;
+		downloadable = false;
+		void offered.then((yes) => current && (downloadable = yes));
+		return () => (current = false);
+	});
 
 	// The heading sweeps in from the left after a navigation; see `heroSweep`.
 	const sweep = heroSweep();
@@ -88,7 +99,7 @@
 </script>
 
 <svelte:head>
-	<title>{album.name} · Heddohon</title>
+	<title>{albumTitle(album)} · Heddohon</title>
 </svelte:head>
 
 <div class="page">
@@ -109,6 +120,10 @@
 
 		<div class="details" {@attach sweep}>
 			<HeroTitle text={album.name} />
+
+			{#if albumVersion(album)}
+				<p class="version">{albumVersion(album)}</p>
+			{/if}
 
 			{#if album.artist}
 				<p class="artist">
@@ -154,6 +169,12 @@
 							<Icon name="share" size={18} />
 							<span class="share-label" aria-hidden="true">share</span>
 						</button>
+					{/if}
+					{#if downloadable}
+						<a class="share" href="/api/download/album/{encodeURIComponent(album.id)}" download aria-label="Download the album" title="Download">
+							<Icon name="download" size={18} />
+							<span class="share-label" aria-hidden="true">download</span>
+						</a>
 					{/if}
 				</div>
 
@@ -213,7 +234,8 @@
 									artist: album.artist ?? null,
 									artistId: album.artistId ?? null,
 									coverArt: album.coverArt ?? null,
-									rating: album.rating ?? null
+									rating: album.rating ?? null,
+									download: downloadable
 								}
 							}, event.detail === 0)}
 						aria-label="More"
@@ -405,6 +427,14 @@
 		margin: 0;
 		font-size: 1.05rem;
 		color: var(--text-default);
+		font-weight: 500;
+	}
+
+	/* The version on a line of its own at the artist's size (#386); cards keep it in brackets after the name. */
+	.version {
+		margin: 0;
+		font-size: 1.05rem;
+		color: var(--text-muted);
 		font-weight: 500;
 	}
 

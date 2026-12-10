@@ -31,39 +31,53 @@ export function closeAnalysisStore(): void {
 export const TARGET_LUFS = -18;
 
 /**
- * The song with a track gain from its measured loudness, where the music
- * server sent none: tags win, and so does Jellyfin's own measurement. The
- * gain brings it to -18 LUFS, so -10 LUFS is -8 dB.
+ * The song with what sound analysis measured of it: a track gain from its
+ * loudness, where the music server sent none, and its tempo and key, for the
+ * crossfade (issue #324). Tags win for the gain, and so does Jellyfin's own
+ * measurement.
  *
- * No peak: the one measured is of a 90-second excerpt and not the file, so
- * it cannot promise the rest stays under full scale. Without one the player
- * only ever lowers a song (`#gainFor` in `player.svelte.ts`), and a quiet
- * song plays as it is. No album gain either: the player reads the track
- * gain wherever there is one, so an album gain beside it would not be read.
+ * The gain brings it to -18 LUFS, so -10 LUFS is -8 dB. No peak: the one
+ * measured is of a 90-second excerpt and not the file, so it cannot promise
+ * the rest stays under full scale. Without one the player only ever lowers a
+ * song (`#gainFor` in `player.svelte.ts`), and a quiet song plays as it is.
+ * No album gain either: the player reads the track gain wherever there is
+ * one, so an album gain beside it would not be read.
  *
  * Nothing while the server does not analyse, and nothing for a radio
  * station. The song came from the music server with the asking account's own
  * login, so the account can see it (SECURITY.md, **Sound analysis**).
  */
 export function levelled(backend: string, song: Song): Song {
-	if (song.replayGain || song.live) return song;
-	let loudness: number | null;
+	if (song.live) return song;
+	let measured: ReturnType<AnalysisStore['measuredOf']>;
 	try {
 		if (!config().analysis) return song;
-		loudness = analysisStore().loudnessOf({ backend, songId: song.id, fileKey: fileKeyOf(song) });
+		measured = analysisStore().measuredOf({ backend, songId: song.id, fileKey: fileKeyOf(song) });
 	} catch {
 		// A deployment still being set up, or a file that cannot be read: as unmeasured.
 		return song;
 	}
-	if (loudness === null || loudness <= -70) return song;
-	const gain: ReplayGain = {
-		trackGain: Math.round((TARGET_LUFS - loudness) * 100) / 100,
-		albumGain: null,
-		trackPeak: null,
-		albumPeak: null,
-		measured: true
-	};
-	return { ...song, replayGain: gain };
+	if (!measured) return song;
+	// Measured as the file is now: a "Sounds like this" mix can start from it (#323).
+	let next: Song = { ...song, analysed: true };
+	const loudness = measured.loudness;
+	if (!song.replayGain && loudness !== null && loudness > -70) {
+		const gain: ReplayGain = {
+			trackGain: Math.round((TARGET_LUFS - loudness) * 100) / 100,
+			albumGain: null,
+			trackPeak: null,
+			albumPeak: null,
+			measured: true
+		};
+		next = { ...next, replayGain: gain };
+	}
+	if (measured.tempo !== null && measured.tempoConfidence !== null) {
+		next = {
+			...next,
+			sound: { tempo: Math.round(measured.tempo * 10) / 10, tempoConfidence: Math.round(measured.tempoConfidence * 10) / 10, key: measured.key }
+		};
+	}
+	return next;
 }
 
 /**

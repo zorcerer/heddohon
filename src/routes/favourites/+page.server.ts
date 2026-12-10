@@ -192,9 +192,17 @@ export const load: PageServerLoad = async (event) => {
 	// once; see `listings.ts`.
 	const { accountId, credential } = libraryContext(event.locals);
 	const held = listingHeld({ accountId, credential }, 'starred');
+	/*
+	 * Read here, before the load returns. SvelteKit reruns a load for a new tab
+	 * or page only where it saw the load read the address, and it sees only
+	 * what the load reads while it runs: read in the `then` below, on a first
+	 * read that is streamed, the tab switch that followed was not loaded at all
+	 * and the page went on showing the tracks under Albums (2026-11-28).
+	 */
+	const params = new URLSearchParams(event.url.searchParams);
 	const view = library(event, ({ backend }) =>
 		remembered({ accountId, credential }, 'starred', () => backend.getStarred(credential))
-	).then((starred) => viewOf(starred, event.url.searchParams));
+	).then((starred) => viewOf(starred, params));
 
 	/*
 	 * Read for the first time, the list is streamed: the page and its heading

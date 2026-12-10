@@ -39,6 +39,9 @@ export interface ShareRow {
 	created_at: number;
 	expires_at: number;
 	kind: string | null;
+	/** Tracks started through the link, and when the last one was; null on a link never played. */
+	plays: number | null;
+	last_played_at: number | null;
 }
 
 const SQLITE_SCHEMA = `
@@ -279,6 +282,8 @@ CREATE TABLE IF NOT EXISTS oidc_links (
 -- four slots, each null or the album as it was when picked. listed shows the
 -- page to the other accounts here; recent and top_artists add the account's
 -- history to it. link_digest is the HMAC digest of the public link's token.
+-- recent_hidden (added later) is a JSON object of the album ids taken out of
+-- "Listened to lately", each with when.
 CREATE TABLE IF NOT EXISTS profile_pages (
   account_id    TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   bio           TEXT,
@@ -327,7 +332,11 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
 	{ table: 'plays', column: 'cover_art', type: 'TEXT' },
 	{ table: 'plays', column: 'duration', type: 'INTEGER' },
 	{ table: 'plays', column: 'source', type: 'TEXT' },
-	{ table: 'plays', column: 'device', type: 'TEXT' }
+	{ table: 'plays', column: 'device', type: 'TEXT' },
+	// Epoch millis: BIGINT, past PostgreSQL's 32-bit INTEGER. SQLite reads it as an integer.
+	{ table: 'shares', column: 'plays', type: 'BIGINT' },
+	{ table: 'shares', column: 'last_played_at', type: 'BIGINT' },
+	{ table: 'profile_pages', column: 'recent_hidden', type: 'TEXT' }
 ];
 
 /**
@@ -393,7 +402,7 @@ const COPIED_TABLES = {
 	accounts: ['id', 'backend', 'username', 'remote_user_id', 'credential', 'created_at', 'last_login_at', 'device_epoch'],
 	settings: ['account_id', 'data', 'updated_at'],
 	play_state: ['account_id', 'data', 'updated_at'],
-	shares: ['id', 'token_digest', 'account_id', 'backend', 'song_id', 'created_at', 'expires_at', 'kind'],
+	shares: ['id', 'token_digest', 'account_id', 'backend', 'song_id', 'created_at', 'expires_at', 'kind', 'plays', 'last_played_at'],
 	plays: ['account_id', 'song_id', 'played_at', 'title', 'artist', 'artist_id', 'album', 'album_id', 'cover_art', 'duration', 'source', 'device'],
 	smart_playlists: ['account_id', 'playlist_id', 'rules', 'written', 'evaluated_at', 'created_at', 'updated_at'],
 	integrations: ['account_id', 'kind', 'secret', 'created_at'],
@@ -402,7 +411,7 @@ const COPIED_TABLES = {
 	recovery_codes: ['account_id', 'digest', 'created_at'],
 	passkeys: ['id', 'account_id', 'public_key', 'algorithm', 'sign_count', 'name', 'created_at', 'last_used_at'],
 	oidc_links: ['account_id', 'issuer', 'subject', 'created_at', 'last_used_at'],
-	profile_pages: ['account_id', 'bio', 'albums', 'listed', 'recent', 'top_artists', 'link_digest', 'link_made_at', 'updated_at'],
+	profile_pages: ['account_id', 'bio', 'albums', 'listed', 'recent', 'top_artists', 'link_digest', 'link_made_at', 'updated_at', 'recent_hidden'],
 	meta: ['key', 'value']
 } as const;
 

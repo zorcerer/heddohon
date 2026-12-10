@@ -30,9 +30,9 @@
 	size="sm"
 	radius={999}
 	trackColor="var(--control-face)"
-	thumbColor="var(--accent)"
+	thumbColor="var(--segment-thumb, var(--accent))"
 	textColor="var(--text-muted-through)"
-	activeTextColor="var(--accent-contrast)"
+	activeTextColor="var(--segment-thumb-text, var(--accent-contrast))"
 	aria-label={label}
 	className="hh-segment"
 />

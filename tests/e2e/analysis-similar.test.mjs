@@ -10,7 +10,7 @@ import { describe, test } from 'node:test';
 
 const typescript = Boolean(process.features.typescript);
 const skip = typescript ? false : `Node ${process.version} does not strip TypeScript types (22.18 and later do)`;
-const { SoundIndex, soundAlikeAlbums } = typescript ? await import('../../src/lib/server/analysis/similar.ts') : {};
+const { SoundIndex, soundAlikeAlbums, soundAlikeMix } = typescript ? await import('../../src/lib/server/analysis/similar.ts') : {};
 const { VECTOR_LENGTH } = typescript ? await import('../../src/lib/server/analysis/features.ts') : {};
 
 /** A seeded random number in [0, 1), so a run is the same each time. */
@@ -111,6 +111,40 @@ describe('albums folded from the nearest songs', { skip }, () => {
 		let looked = false;
 		const albums = await soundAlikeAlbums(library(), async () => ((looked = true), []), ['not-measured'], null, new Set(), 8);
 		assert.deepEqual(albums, []);
+		assert.equal(looked, false);
+	});
+});
+
+describe('a "Sounds like this" mix (#323)', { skip }, () => {
+	/** Kind 1 all on one album, so the cap has something to hold back; the rest two to an album. */
+	const songOf = (id) => {
+		const [, kind, n] = /^k(\d)-(\d+)$/.exec(id);
+		return { id, title: id, albumId: kind === '1' ? 'al-big' : `al-${kind}-${Math.floor(Number(n) / 2)}`, artistId: `ar-${kind}` };
+	};
+
+	test('starts with the song, holds only songs the account can see, and no album holds more than a third', async () => {
+		const index = library();
+		const hidden = new Set(['k1-3']);
+		const asked = [];
+		const lookup = async (ids) => {
+			asked.push(...ids);
+			return ids.filter((id) => !hidden.has(id)).map(songOf);
+		};
+		const mix = await soundAlikeMix(index, lookup, songOf('k1-0'), 9);
+		const ids = mix.map((song) => song.id);
+		assert.equal(ids[0], 'k1-0', 'the song itself first');
+		assert.equal(ids.length, 9);
+		assert.ok(asked.includes('k1-3'), 'the hidden song was never among the nearest, so the check proves nothing');
+		assert.ok(!ids.includes('k1-3'), ids.join());
+		assert.equal(new Set(ids).size, ids.length, 'no song twice');
+		const big = mix.filter((song) => song.albumId === 'al-big').length;
+		assert.equal(big, 3, `a third of 9 from the seed's own album, the nearest; ${ids.join()}`);
+	});
+
+	test('is empty for a song not measured, without looking anything up', async () => {
+		let looked = false;
+		const mix = await soundAlikeMix(library(), async () => ((looked = true), []), { id: 'not-measured', albumId: 'x' }, 9);
+		assert.deepEqual(mix, []);
 		assert.equal(looked, false);
 	});
 });

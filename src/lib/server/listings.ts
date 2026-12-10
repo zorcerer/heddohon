@@ -31,7 +31,7 @@ const MAX_LISTINGS = 64;
 
 const listings = new Memo(LISTING_TTL_MS, MAX_LISTINGS);
 
-export type ListingName = 'artists' | 'starred' | 'genres';
+export type ListingName = 'artists' | 'starred' | 'genres' | 'rights';
 
 /** The listing `name` for the account, from memory when it is fresh enough. */
 export function remembered<T>(scope: MemoScope, name: ListingName, load: () => Promise<T>): Promise<T> {

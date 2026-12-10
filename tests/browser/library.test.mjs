@@ -694,7 +694,23 @@ describe('the favourites page', () => {
 			assert.ok(Date.now() - before < 1500, `the new order took ${Date.now() - before}ms from memory`);
 			await watching;
 			assert.equal(waited, false, 'a wait was drawn for a list held in memory');
+
+			// A favourite album drops the held list, so the Albums tab reads it again,
+			// slowly: until it arrives the tracks are not shown under its address.
+			const starred = await view.request.post(`${own.url}/api/star`, { data: { id: 'al3', kind: 'album', starred: true }, headers: { origin: own.url } });
+			assert.equal(starred.status(), 200);
+			await page.reload({ waitUntil: 'commit' });
+			await page.locator('main .track').first().waitFor({ timeout: 10_000 });
+			await view.request.post(`${own.url}/api/star`, { data: { id: 'al4', kind: 'album', starred: true }, headers: { origin: own.url } });
+			await page.getByRole('radiogroup', { name: 'Favourite type' }).getByRole('radio', { name: /^Albums/ }).click();
+			await page.waitForURL(/tab=albums/, { waitUntil: 'commit' });
+			await page.getByRole('status', { name: 'Loading favourites' }).waitFor();
+			assert.equal(await page.locator('main .track').count(), 0, 'the tracks stayed under the Albums tab while it loaded');
+			await page.locator('main a[href="/albums/al3"]').first().waitFor({ timeout: 10_000 });
+			assert.equal(await page.locator('main .track').count(), 0, 'the Albums tab shows tracks');
 		} finally {
+			subsonic.state.starred.delete('al3');
+			subsonic.state.starred.delete('al4');
 			subsonic.state.delays.delete('getStarred2');
 			await view.close();
 			await own.stop();
@@ -936,5 +952,142 @@ describe('the phone dock on a wide screen', () => {
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
+	});
+});
+
+// #386: a window with no Back button of its own (the desktop app, an installed app) gets one in the wide layout.
+describe('Back in a window without one', () => {
+	test('is shown at 1440px only in such a window, only with a page behind, and goes back in place', async () => {
+		const back = (page) => page.locator('main').getByRole('link', { name: 'Back', exact: true });
+
+		// A browser tab: its own Back button, so none in the page.
+		const { page: tab, problems: tabProblems } = await watchedPage();
+		try {
+			await tab.goto(app.url + '/', { waitUntil: 'networkidle' });
+			await tab.locator('nav.rail a[href="/albums"]').click();
+			await tab.waitForURL(/\/albums$/);
+			await tab.locator('main a[href="/albums/al2"]').first().click();
+			await tab.waitForURL(/\/albums\/al2$/);
+			await tab.locator('main h1').waitFor();
+			assert.equal(await back(tab).isVisible(), false, 'a browser tab was given a Back link at 1440px');
+		} finally {
+			await tab.close();
+		}
+		assert.deepEqual(tabProblems, []);
+
+		// The desktop app's window, which alone has `heddohonPresence`.
+		const { page, problems } = await watchedPage();
+		await page.addInitScript(() => {
+			window.heddohonPresence = () => {};
+		});
+		try {
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			assert.equal(await back(page).count(), 0, 'Back with nothing of this load behind');
+			await page.locator('nav.rail a[href="/albums"]').click();
+			await page.waitForURL(/\/albums$/);
+			await back(page).waitFor();
+			await page.locator('main a[href="/albums/al2"]').first().click();
+			await page.waitForURL(/\/albums\/al2$/);
+			await back(page).click();
+			await page.waitForURL(/\/albums$/);
+			await back(page).click();
+			await page.waitForURL(new RegExp(`^${app.url}/$`));
+			// Back on the first page of the load, with nothing behind it.
+			await back(page).waitFor({ state: 'detached', timeout: 3000 });
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+
+		// Signed in through the form: the sign-in page behind the home page is not a way back.
+		const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		try {
+			const signing = await fresh.newPage();
+			await signing.addInitScript(() => {
+				window.heddohonPresence = () => {};
+			});
+			await signing.goto(app.url + '/login');
+			await signing.getByLabel('Username').fill('testuser');
+			await signing.getByLabel('Password').fill('testpass');
+			await signing.getByRole('button', { name: /sign in/i }).click();
+			await signing.waitForURL(new RegExp(`^${app.url}/$`));
+			await signing.locator('main h1, main h2').first().waitFor();
+			assert.equal(
+				await signing.evaluate(() => navigation.entries()[navigation.currentEntry.index - 1]?.sameDocument === true),
+				true,
+				'the sign-in page is no longer an entry of the same load, so this checks nothing'
+			);
+			assert.equal(await back(signing).count(), 0, 'Back led to the sign-in page');
+		} finally {
+			await fresh.close();
+		}
+	});
+});
+
+describe('an album as a ZIP', () => {
+	const signedInAs = async (username, password, viewport) => {
+		const context = await browser.newContext({ viewport, acceptDownloads: true });
+		const answer = await context.request.post(`${app.url}/login`, {
+			form: { username, password, backend: 'subsonic', next: '/' },
+			headers: { origin: app.url, accept: 'text/html' },
+			maxRedirects: 0
+		});
+		assert.equal(answer.status(), 303);
+		return context;
+	};
+
+	test('is offered to an account the music server lets download, and arrives under the album\'s name', async () => {
+		const context = await signedInAs('testuser', 'testpass', { width: 1440, height: 900 });
+		try {
+			const page = await context.newPage();
+			await page.goto(app.url + '/albums/al5', { waitUntil: 'networkidle' });
+			const link = page.getByRole('link', { name: 'Download the album' });
+			await link.waitFor();
+			assert.equal(await link.getAttribute('href'), '/api/download/album/al5');
+			const arriving = page.waitForEvent('download');
+			await link.click();
+			const download = await arriving;
+			assert.equal(download.suggestedFilename(), 'Artist 0005 - Album 5.zip');
+			assert.equal(page.url(), app.url + '/albums/al5', 'the download left the page');
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('is not offered to an account the music server does not let download', async () => {
+		// The mock's other accounts have no `downloadRole`, as Navidrome reports them with downloads switched off.
+		const context = await signedInAs('seconduser', 'secondpass', { width: 1440, height: 900 });
+		try {
+			const page = await context.newPage();
+			await page.goto(app.url + '/albums/al6', { waitUntil: 'networkidle' });
+			await page.locator('main h1').waitFor();
+			assert.equal(await page.getByRole('link', { name: 'Download the album' }).count(), 0);
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('is in the album\'s menu on a phone', async () => {
+		const context = await signedInAs('testuser', 'testpass', { width: 393, height: 852 });
+		try {
+			const page = await context.newPage();
+			await page.goto(app.url + '/albums/al7', { waitUntil: 'networkidle' });
+			// Offered once the page's streamed answer has come, which the menu reads as it opens.
+			let item = null;
+			for (let i = 0; i < 20 && !item; i++) {
+				await page.locator('main').getByRole('button', { name: 'More', exact: true }).click();
+				const found = page.getByRole('menuitem', { name: 'Download' });
+				if (await found.count()) item = found;
+				else {
+					await page.keyboard.press('Escape');
+					await page.waitForTimeout(100);
+				}
+			}
+			assert.ok(item, 'no Download in the album menu');
+			assert.equal(await item.getAttribute('href'), '/api/download/album/al7');
+			assert.equal(await item.getAttribute('download'), '');
+		} finally {
+			await context.close();
+		}
 	});
 });

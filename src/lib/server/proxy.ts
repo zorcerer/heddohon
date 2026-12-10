@@ -15,7 +15,7 @@ import type { TranscodeRequest, UpstreamResponse } from './backends/types';
 import { stableOgg } from './ogg';
 import { bytesOf, settled, transcodeFor, type Transcode } from './transcodes';
 
-export type MediaKind = 'stream' | 'cover';
+export type MediaKind = 'stream' | 'cover' | 'archive';
 
 /**
  * The only top-level content types each endpoint may serve.
@@ -24,10 +24,16 @@ export type MediaKind = 'stream' | 'cover';
  * `text/html` was served as HTML and its script ran with same-origin access to
  * the signed-in API, which takes only a file in the library the music server
  * describes that way. Anything outside the list becomes an opaque download.
+ *
+ * `archive` is an album's ZIP from the music server (`/api/download/album`),
+ * the one type that is neither audio nor an image, decided 2026-12-07 and
+ * recorded in `SECURITY.md`, **Downloads**. It is that one type exactly, and
+ * is only ever sent as an attachment.
  */
 const ALLOWED_PREFIX: Record<MediaKind, string> = {
 	stream: 'audio/',
-	cover: 'image/'
+	cover: 'image/',
+	archive: 'application/zip'
 };
 
 /**
@@ -38,13 +44,15 @@ const ALLOWED_PREFIX: Record<MediaKind, string> = {
 export const MEDIA_CSP = "default-src 'none'; sandbox";
 
 /** One media type, with nothing after it: no parameters, no second type. */
-const MEDIA_ESSENCE = /^(audio|image)\/[a-z0-9][a-z0-9.+-]{0,62}$/;
+const MEDIA_ESSENCE = /^((audio|image)\/[a-z0-9][a-z0-9.+-]{0,62}|application\/zip)$/;
 
 const CACHE_CONTROL: Record<MediaKind, string> = {
 	// Audio is private to the account: cached by the browser, never by a shared
 	// proxy.
 	stream: 'private, max-age=3600',
-	cover: 'private, max-age=86400, stale-while-revalidate=604800'
+	cover: 'private, max-age=86400, stale-while-revalidate=604800',
+	// Made again on each request, and as large as the album.
+	archive: 'private, no-store'
 };
 
 /**
@@ -107,7 +115,8 @@ export async function proxySharedMedia(
 
 const SHARED_CACHE_CONTROL: Record<MediaKind, string> = {
 	stream: 'private, no-store',
-	cover: 'private, max-age=300'
+	cover: 'private, max-age=300',
+	archive: 'private, no-store'
 };
 
 async function relay(
@@ -133,6 +142,8 @@ async function relay(
 			// The upstream's wording ("Could not reach the music server: fetch
 			// failed") is for the log, not for a shared link's visitor.
 			if (strict) error(err.status === 404 ? 404 : 502, err.status === 404 ? 'Not found' : 'Unavailable');
+			// An album the music server will not let this account download.
+			if (kind === 'archive' && err.kind === 'forbidden') error(403, 'Downloads are switched off on the music server.');
 			error(err.status === 404 ? 404 : 502, err.message);
 		}
 		throw err;
@@ -175,7 +186,8 @@ async function relay(
 		return new Response(null, { status: upstream.status, headers });
 	}
 
-	const range = parseRange(event.request.headers.get('range'));
+	// A ZIP is made as it is sent, without a length, so a range of it is not offered.
+	const range = kind === 'archive' ? null : parseRange(event.request.headers.get('range'));
 	if (upstream.status === 200 && range) {
 		return rangeIgnored(event, upstream, headers, range, options.transcode === true);
 	}
@@ -191,7 +203,7 @@ async function relay(
 }
 
 /** The first byte and, when given, the last byte of a single `bytes=` range. */
-function parseRange(value: string | null): { start: number; end: number | null } | null {
+export function parseRange(value: string | null): { start: number; end: number | null } | null {
 	const match = /^bytes=(\d+)-(\d*)$/.exec(value?.trim() ?? '');
 	if (!match) return null;
 	const start = Number(match[1]);

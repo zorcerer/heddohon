@@ -7,11 +7,13 @@ import { remembered } from '#lib/server/listings.ts';
 import { albumDetail, albumsByArtist, folderDetail } from '#lib/server/details.ts';
 import { refusedCredential, type LibraryContext } from '#lib/server/library.ts';
 import { dailyMixes } from '#lib/server/mixes.ts';
+import { soundIndex } from '#lib/server/analysis/results.ts';
+import { soundAlikeMix } from '#lib/server/analysis/similar.ts';
 import type { MixSeed, Song } from '#lib/types.ts';
 
-type Source = 'album' | 'playlist' | 'artist' | 'genre' | 'folder' | 'starred' | 'random' | 'mix' | 'daily';
+type Source = 'album' | 'playlist' | 'artist' | 'genre' | 'folder' | 'starred' | 'random' | 'mix' | 'sound' | 'daily';
 
-const SOURCES: Source[] = ['album', 'playlist', 'artist', 'genre', 'folder', 'starred', 'random', 'mix', 'daily'];
+const SOURCES: Source[] = ['album', 'playlist', 'artist', 'genre', 'folder', 'starred', 'random', 'mix', 'sound', 'daily'];
 
 /**
  * Albums one play of an artist reads, one upstream call each. Navidrome's
@@ -42,7 +44,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		error(400, `source must be one of ${SOURCES.join(', ')}`);
 	}
 	const id = typeof body?.id === 'string' && body.id.length < 256 ? body.id : null;
-	const needsId = ['album', 'playlist', 'artist', 'genre', 'mix', 'daily'].includes(source as Source);
+	const needsId = ['album', 'playlist', 'artist', 'genre', 'mix', 'sound', 'daily'].includes(source as Source);
 	if (needsId && !id) {
 		error(400, 'id is required for this source');
 	}
@@ -113,6 +115,14 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 				// 100 tracks, about five hours. A mix is ranked by likeness to its
 				// seed, so its tail is the least like it.
 				songs = await backend.getInstantMix(cred, of as MixSeed, id!, 100);
+				break;
+			}
+			// Songs that sound like this one, from sound analysis (#323). Empty
+			// where the server does not analyse or the song is not measured.
+			case 'sound': {
+				const index = config().analysis ? soundIndex(session.account.backend) : null;
+				const [seed] = index?.has(id!) ? await backend.getSongs(cred, [id!]) : [];
+				songs = index && seed?.id === id ? await soundAlikeMix(index, (ids) => backend.getSongs(cred, ids), seed) : [];
 				break;
 			}
 			// Today's daily mix by its place, 1 to 3; see `mixes.ts`.

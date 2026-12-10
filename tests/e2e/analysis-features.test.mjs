@@ -64,6 +64,26 @@ describe('sound analysis', { skip }, () => {
 		});
 	}
 
+	/*
+	 * The crossfade trusts a tempo from `TEMPO_CONFIDENCE` up (#324,
+	 * `client/transition.ts`): every clear beat has to read over it, and
+	 * sound with no beat under it, or the fades are chosen from tempos that
+	 * are not there.
+	 */
+	test('reads clear beats over the confidence the crossfade trusts, and a held chord or noise under it', async () => {
+		const { TEMPO_CONFIDENCE } = await import('../../src/lib/client/transition.ts');
+		for (const bpm of [72, 95, 120, 140, 170]) {
+			const r = analyse(clicks(bpm), RATE);
+			assert.ok(r.tempoConfidence > TEMPO_CONFIDENCE, `clicks at ${bpm}: confidence ${r.tempoConfidence}`);
+		}
+		let seed = 7;
+		const noise = Float32Array.from({ length: RATE * 30 }, () => 0.2 * (((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1));
+		for (const [name, x] of [['a held chord', tones([110, 138.59, 164.81, 220], 0.1)], ['white noise', noise]]) {
+			const r = analyse(x, RATE);
+			assert.ok(r.tempoConfidence < TEMPO_CONFIDENCE, `${name}: confidence ${r.tempoConfidence}`);
+		}
+	});
+
 	test('gives silence no tempo and no key, at -70 LUFS', () => {
 		const r = analyse(new Float32Array(RATE * 30), RATE);
 		assert.equal(r.tempo, null);

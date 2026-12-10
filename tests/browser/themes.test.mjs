@@ -37,7 +37,7 @@ describe('Terminal, the default theme', () => {
 		await settings({ theme: 'terminal' });
 		const { page, problems } = await watchedPage();
 		try {
-			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/folders/d-al1', '/history', '/screen', '/stats', '/stats/recap', '/search?q=song', '/people', '/settings']) {
+			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/folders/d-al1', '/history', '/screen', '/stats', '/stats/recap', '/stats/recap/story', '/search?q=song', '/people', '/settings']) {
 				const response = await page.goto(app.url + path, { waitUntil: 'networkidle' });
 				assert.equal(response?.status(), 200, path);
 				assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'terminal', path);
@@ -346,16 +346,17 @@ describe('Terminal, the default theme', () => {
 			dots: await select(page, 'dots').count(),
 			art: await select(page, 'playerArt').count(),
 			aurora: await select(page, 'aurora').count(),
+			backdrop: await select(page, 'backdrop').count(),
 			face: new Map(await optionsOf(select(page, 'font'))).get('manrope')
 		});
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
 			assert.equal(await page.locator('input[name=\"theme\"]').inputValue(), 'terminal');
 			assert.equal(new Map(await optionsOf(select(page, 'theme'))).get('terminal'), 'Terminal');
-			assert.deepEqual(await rows(), { scheme: 1, accent: 1, dots: 1, art: 1, aurora: 0, face: 'JetBrains Mono' });
+			assert.deepEqual(await rows(), { scheme: 1, accent: 1, dots: 1, art: 1, aurora: 0, backdrop: 0, face: 'JetBrains Mono' });
 			// The rows follow the theme picked, and it saves as it is picked.
 			await autosaved(page, () => pick(select(page, 'theme'), 'dark'));
-			assert.deepEqual(await rows(), { scheme: 0, accent: 0, dots: 0, art: 0, aurora: 1, face: 'Manrope' });
+			assert.deepEqual(await rows(), { scheme: 0, accent: 0, dots: 0, art: 0, aurora: 1, backdrop: 1, face: 'Manrope' });
 			// Saved without them on the form, the two keep their stored values:
 			// set behind the page's back, they survive the next save.
 			await settings({ accent: 'cyan', dots: 'medium' });
@@ -681,7 +682,7 @@ describe('Phosphor', () => {
 		await settings({ theme: 'phosphor' });
 		const { page, problems } = await watchedPage();
 		try {
-			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/history', '/stats', '/stats/recap', '/search?q=song', '/people', '/settings']) {
+			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/history', '/stats', '/stats/recap', '/stats/recap/story', '/search?q=song', '/people', '/settings']) {
 				const response = await page.goto(app.url + path, { waitUntil: 'networkidle' });
 				assert.equal(response?.status(), 200, path);
 				assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'phosphor', path);
@@ -853,6 +854,52 @@ describe('Phosphor', () => {
 			await page.waitForFunction(() => document.documentElement.dataset.accent === 'amber');
 		} finally {
 			await liquid();
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe("Liquid's frost", () => {
+	/*
+	 * Since 2026-11-29 a pane is one even frost: the cover's colour mixed into
+	 * it all the way down, with no grain and no fade, and what floats has a
+	 * rim lit along the top. Accounts start in Liquid.
+	 */
+	test('is glass with no grain or fade, the cover in its ground, and a lit rim on what floats', async () => {
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		subsonic.state.coverColors.set('al-37', [220, 60, 30]);
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al37', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 37a', exact: true }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			await page.goto(app.url + '/library', { waitUntil: 'networkidle' });
+			// As long as the room takes to reach the cover's colour.
+			await page.waitForTimeout(2200);
+			const seen = await page.evaluate(() => {
+				const rail = document.querySelector('nav.rail');
+				const tile = document.querySelector('main .way');
+				const wash = getComputedStyle(rail, '::after');
+				// Through a canvas, which reads `color(srgb ...)` as well as `rgb()`.
+				const canvas = document.createElement('canvas').getContext('2d');
+				canvas.fillStyle = getComputedStyle(tile).backgroundColor;
+				canvas.fillRect(0, 0, 1, 1);
+				const [r, , b] = canvas.getImageData(0, 0, 1, 1).data;
+				return {
+					images: [getComputedStyle(rail).backgroundImage, getComputedStyle(tile).backgroundImage],
+					mask: wash.maskImage || wash.webkitMaskImage,
+					warm: r - b,
+					rim: getComputedStyle(rail).boxShadow
+				};
+			});
+			assert.deepEqual(seen.images, ['none', 'none'], 'no grain and no fade on the glass');
+			assert.equal(seen.mask, 'none', "the rail's wash is even, not faded down");
+			assert.ok(seen.warm >= 4, `a tile's ground takes the red cover: ${seen.warm}`);
+			assert.match(seen.rim, /rgba\(255, 255, 255, 0\.3\) 0px 1px 0px 0px inset/, `the rail's rim: ${seen.rim}`);
+		} finally {
+			subsonic.state.audio = null;
+			subsonic.state.coverColors.delete('al-37');
 			await page.close();
 		}
 		assert.deepEqual(problems, []);

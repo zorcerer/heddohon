@@ -92,6 +92,9 @@ const GENRES = [
  * album, `al0x`. Songs `s0a` and `s1a` start starred, a day apart. `starred`
  * maps each starred id to the time of its star.
  */
+/** A ZIP with nothing in it: its end record alone. */
+const EMPTY_ZIP = Buffer.concat([Buffer.from('PK\x05\x06'), Buffer.alloc(18)]);
+
 export async function startSubsonic({ artistCount = 250 } = {}) {
 	const calls = counter();
 	const state = {
@@ -116,6 +119,8 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 		 * `d-ar2`.
 		 */
 		musicFolders: [{ id: 1, name: 'Music' }],
+		/** The libraries each listing call was narrowed to, by `musicFolderId`, as `{ method, folders }`. */
+		folderAsks: [],
 		/** Ratings by song or album id, 1 to 5, as `setRating` leaves them. */
 		ratings: new Map(),
 		/** Synced lyrics by song id, as `[{ start, value }]` in milliseconds, for `getLyricsBySongId`. */
@@ -170,6 +175,16 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 		coverPadding: 0,
 		/** What `getUser` says of the account: `adminRole`. */
 		admin: true,
+		/**
+		 * Navidrome's `ND_ENABLEDOWNLOADS`: the account's `downloadRole`, and
+		 * whether `download` sends an album's ZIP or its error 50.
+		 */
+		downloads: true,
+		/** Albums `download` was asked for, in order. */
+		downloadsAsked: [],
+		/** Set, `download` sends the start of the ZIP and holds the rest; `end()` each to finish it. */
+		holdDownloads: false,
+		heldDownloads: [],
 		/**
 		 * What `getUser` says of the other accounts, by name, over an ordinary
 		 * account's roles (`streamRole` and nothing more). `null` for a name
@@ -510,12 +525,19 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 		const expected = createHash('md5').update(`${password}${p.get('s')}`).digest('hex');
 		if (password === undefined || p.get('t') !== expected) return send(failed(40, 'Wrong username or password'));
 
+		// A listing narrowed to libraries, as Navidrome takes `musicFolderId` more
+		// than once: artist 2 is in the second library where there are two.
+		const folders = p.getAll('musicFolderId');
+		if (folders.length > 0) state.folderAsks.push({ method, folders });
+		const inFolders = (i) => folders.length === 0 || method === 'getIndexes' || folders.includes(state.musicFolders.length >= 2 && i === 2 ? '2' : '1');
+
 		switch (method) {
 			case 'ping':
 				return send(ok({}));
 			case 'getArtists': {
 				const letters = new Map();
 				for (let i = 0; i < artistCount; i++) {
+					if (!inFolders(i)) continue;
 					const key = name(i)[0];
 					if (!letters.has(key)) letters.set(key, []);
 					letters.get(key).push(artist(i));
@@ -582,11 +604,13 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 					// the artist or the album.
 					const words = (p.get('query') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
 					const hits = Array.from({ length: artistCount * 2 }, (_, k) => song(k >> 1, k % 2 ? 'b' : 'a'))
+						.filter((_, k) => inFolders(k >> 1))
 						.filter((entry) => words.every((word) => `${entry.title} ${entry.artist} ${entry.album}`.toLowerCase().includes(word)))
 						.slice(0, Number(p.get('songCount') ?? 20));
 					// And the albums whose name and artist hold every word, as Navidrome
 					// answers `albumCount`.
 					const albums = Array.from({ length: artistCount }, (_, k) => album(k))
+						.filter((_, k) => inFolders(k))
 						.filter((entry) => words.every((word) => `${entry.name} ${entry.artist}`.toLowerCase().includes(word)))
 						.slice(0, Number(p.get('albumCount') ?? 20));
 					const result = { ...(hits.length > 0 ? { song: hits } : {}), ...(albums.length > 0 ? { album: albums } : {}) };
@@ -629,14 +653,15 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 				return send(ok({ song: song(i, id.endsWith('b') ? 'b' : 'a') }));
 			}
 			case 'getStarred2': {
-				const songs = [...state.starred.keys()].map((id) => song(index(id), id.endsWith('b') ? 'b' : 'a'));
-				return send(ok({ starred2: { song: songs, album: [], artist: [] } }));
+				const songs = [...state.starred.keys()].filter((id) => !id.startsWith('al')).map((id) => song(index(id), id.endsWith('b') ? 'b' : 'a'));
+				const albums = [...state.starred.keys()].filter((id) => id.startsWith('al')).map((id) => ({ ...album(index(id)), starred: state.starred.get(id) }));
+				return send(ok({ starred2: { song: songs, album: albums, artist: [] } }));
 			}
 			case 'star':
-				for (const id of p.getAll('id')) state.starred.set(id, new Date().toISOString());
+				for (const id of [...p.getAll('id'), ...p.getAll('albumId')]) state.starred.set(id, new Date().toISOString());
 				return send(ok({}));
 			case 'unstar':
-				for (const id of p.getAll('id')) state.starred.delete(id);
+				for (const id of [...p.getAll('id'), ...p.getAll('albumId')]) state.starred.delete(id);
 				return send(ok({}));
 			case 'getLyricsBySongId': {
 				const lines = state.lyrics.get(p.get('id'));
@@ -686,7 +711,7 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 				return send(ok({}));
 			}
 			case 'getAlbumList2':
-				return send(ok({ albumList2: { album: Array.from({ length: Math.min(12, artistCount) }, (_, i) => album(i)) } }));
+				return send(ok({ albumList2: { album: Array.from({ length: Math.min(12, artistCount) }, (_, i) => album(i)).filter((_, i) => inFolders(i)) } }));
 			case 'getInternetRadioStations':
 				return send(ok({ internetRadioStations: { internetRadioStation: state.radio } }));
 			case 'getGenres':
@@ -775,15 +800,34 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 					const songs = Array.from({ length: state.alikeAlbums }, (_, k) => song((20 + k) % artistCount, 'a'));
 					return send(ok({ randomSongs: songs.length > 0 ? { song: songs } : {} }));
 				}
-				return send(ok({ randomSongs: { song: [song(1, 'a'), song(2, 'a')] } }));
+				return send(ok({ randomSongs: { song: [song(1, 'a'), song(2, 'a')].filter((_, k) => inFolders(k + 1)) } }));
 			case 'getUser':
 				{
 					const asked = p.get('username') ?? p.get('u');
-					if (asked === state.username) return send(ok({ user: { username: state.username, adminRole: state.admin, streamRole: true } }));
+					if (asked === state.username) {
+						return send(ok({ user: { username: state.username, adminRole: state.admin, streamRole: true, downloadRole: state.downloads } }));
+					}
 					const roles = state.roles.get(asked);
 					if (roles === null) return send(failed(50, 'Not authorized'));
 					return send(ok({ user: { username: asked, adminRole: false, streamRole: true, ...roles } }));
 				}
+			case 'download': {
+				// An album's ZIP as Navidrome sends it, without a length; a refusal is
+				// a 200 with the error envelope, as Navidrome answers one (0.64.2).
+				const id = p.get('id') ?? '';
+				state.downloadsAsked.push(id);
+				if (!state.downloads) return send(failed(50, 'downloads are disabled'));
+				const i = index(id);
+				if (state.missing.has(id) || !(i >= 0 && i < artistCount)) return send(failed(70, 'data not found'));
+				res.setHeader('content-type', 'application/zip');
+				res.setHeader('content-disposition', `attachment; filename="Album ${i}.zip"`);
+				if (state.holdDownloads) {
+					res.write(EMPTY_ZIP.subarray(0, 4));
+					state.heldDownloads.push({ end: () => res.end(EMPTY_ZIP.subarray(4)) });
+					return;
+				}
+				return res.end(EMPTY_ZIP);
+			}
 			case 'getCoverArt': {
 				// Navidrome names a song's cover `mf-` and the song's id. The
 				// mock's songs carry their album's cover, which is the id its

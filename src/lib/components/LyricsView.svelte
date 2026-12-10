@@ -14,6 +14,14 @@
 	import { player } from '#lib/client/player.svelte.ts';
 	import { formatDuration } from '#lib/client/format.ts';
 	import { prefersReducedMotion } from '#lib/client/sleeve-transition.svelte.ts';
+	import Icon from './Icon.svelte';
+
+	/**
+	 * Given, a close key at the end of the heading's row: on a phone, where the
+	 * artwork opens the lyrics and a tap on a line seeks to it (2026-11-28). In
+	 * the row, above its rule, so the rule does not run into the key.
+	 */
+	let { onclose = null }: { onclose?: (() => void) | null } = $props();
 
 	let scroller = $state<HTMLElement | null>(null);
 	/** Cleared a few seconds after the reader stops touching the lyrics. */
@@ -79,6 +87,11 @@
 		<span class="hh-eyebrow">Lyrics</span>
 		{#if !lyricsWindow.following}
 			<span class="hh-numeric hh-muted paused">following paused</span>
+		{/if}
+		{#if onclose}
+			<button class="close" type="button" onclick={onclose} aria-label="Close the lyrics" title="Close the lyrics">
+				<Icon name="close" size={18} />
+			</button>
 		{/if}
 	</div>
 
@@ -151,6 +164,36 @@
 		gap: var(--space-3);
 		padding-bottom: var(--space-2);
 		border-bottom: 1px solid var(--border-hairline);
+	}
+
+	/* The close key ends the row: centred on the heading's line, its 44px touch
+	   area kept by a negative margin so the row, and its rule, stay where they were. */
+	.close {
+		/* Over the sheet's handle (`.grabber`, z-index 3), which its touch area
+		   reaches under: a tap on its top edge closes the lyrics, not the sheet. */
+		position: relative;
+		z-index: 4;
+		align-self: center;
+		margin: -0.75rem -0.625rem -0.75rem auto;
+		width: 2.75rem;
+		height: 2.75rem;
+		display: grid;
+		place-items: center;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--text-muted);
+		border-radius: var(--r-sm);
+		cursor: pointer;
+	}
+
+	.close:hover {
+		color: var(--text-strong);
+	}
+
+	.close:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 
 	.paused {

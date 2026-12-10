@@ -19,7 +19,8 @@
 		title,
 		variant = 'button'
 	}: {
-		of: MixSeed;
+		/** `sound` is a song's "Sounds like this" mix, from sound analysis (#323). */
+		of: MixSeed | 'sound';
 		id: string;
 		label?: string;
 		/** The tooltip, where the label alone does not say what the mix is made from; the label otherwise. */
@@ -49,7 +50,9 @@
 		status === 'busy'
 			? 'Finding similar music…'
 			: status === 'empty'
-				? 'Nothing similar on your music server'
+				? of === 'sound'
+					? 'Nothing measured sounds like it'
+					: 'Nothing similar on your music server'
 				: status === 'failed'
 					? 'The music server did not answer'
 					: label

@@ -86,6 +86,10 @@
 		{ value: 'still', label: 'Still' },
 		{ value: 'off', label: 'Off' }
 	] as const;
+	const BACKDROPS = [
+		{ value: 'drift', label: 'Drifting light' },
+		{ value: 'aurora', label: 'Aurora' }
+	] as const;
 	const TRANSITIONS = [
 		{ value: 'off', label: 'Hard cut' },
 		{ value: 'gapless', label: 'Tight handoff' },
@@ -276,6 +280,26 @@
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ listeningOtherApps: on })
 		}).catch(() => undefined);
+	}
+	/**
+	 * The libraries this account browses (issue #365), saved as each is
+	 * switched; empty is all of them. The last one left on cannot be switched
+	 * off, and all of them on is saved as all, so a library added later is
+	 * browsed too.
+	 */
+	let chosenLibraries = $state<string[]>(untrack(() => data.settings.libraries));
+	const browsesLibrary = (id: string) => chosenLibraries.length === 0 || chosenLibraries.includes(id);
+	async function setLibrary(id: string, on: boolean, all: { id: string }[]) {
+		const current = chosenLibraries.length === 0 ? all.map((library) => library.id) : chosenLibraries;
+		const next = on ? [...new Set([...current, id])] : current.filter((other) => other !== id);
+		if (next.length === 0) return;
+		const libraries = all.every((library) => next.includes(library.id)) ? [] : next;
+		const answer = await fetch('/api/settings', {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ libraries })
+		}).catch(() => null);
+		if (answer?.ok) chosenLibraries = ((await answer.json()) as { libraries: string[] }).libraries;
 	}
 	/** Whether plays the Navidrome plugin reports from other apps are noted, saved as it is changed. */
 	let historyOtherApps = $state(untrack(() => data.settings.historyOtherApps));
@@ -922,8 +946,12 @@
 					<!-- Terminal and Phosphor have no glass and no room behind it for a glow. -->
 					{#if settings.theme !== 'terminal' && settings.theme !== 'phosphor'}
 						<label class="row">
-							<span class="label">Aurora</span>
-							<Select label="Aurora" name="aurora" bind:value={settings.aurora} options={AURORAS} />
+							<span class="label">Background</span>
+							<Select label="Background" name="backdrop" bind:value={settings.backdrop} options={BACKDROPS} />
+						</label>
+						<label class="row">
+							<span class="label">Background motion</span>
+							<Select label="Background motion" name="aurora" bind:value={settings.aurora} options={AURORAS} />
 						</label>
 					{/if}
 				</section>
@@ -1302,6 +1330,27 @@
 					<SecuritySettings serverLabel={data.serverLabel} admin={data.twoFactorAdmin} />
 				{/if}
 			</section>
+
+			<!-- Only where the music server keeps more than one library (issue #365). -->
+			{#await data.libraries then libraries}
+				{#if libraries && libraries.length > 1}
+					<section class="hh-card hh-glass group" id="libraries" hidden={shown !== 'account'}>
+						<div class="group-head">
+							<h2>Libraries</h2>
+						</div>
+						{#each libraries as library (library.id)}
+							<label class="row switch">
+								<span class="label">{library.name}</span>
+								<Switch
+									checked={browsesLibrary(library.id)}
+									disabled={browsesLibrary(library.id) && chosenLibraries.length === 1}
+									onchange={(on) => void setLibrary(library.id, on, libraries)}
+								/>
+							</label>
+						{/each}
+					</section>
+				{/if}
+			{/await}
 
 			<!-- Only where the operator has left it on; see `HEDDOHON_LISTENERS`. -->
 			{#if profile}
@@ -1775,7 +1824,13 @@
 									<span class="share-sub hh-truncate hh-muted">
 										{share.kind === 'song' ? 'Song' : share.kind === 'album' ? 'Album' : 'Playlist'} ·
 										{#if share.item?.subtitle}{share.item.subtitle} · {/if}until
-										<span class="hh-numeric">{shortDate(share.expiresAt)}</span>
+										<span class="hh-numeric">{shortDate(share.expiresAt)}</span> ·
+										{#if share.plays > 0 && share.lastPlayedAt !== null}
+											<span class="hh-numeric">{share.plays}</span>
+											{share.plays === 1 ? 'play' : 'plays'}, last <span class="hh-numeric">{shortDate(share.lastPlayedAt)}</span>
+										{:else}
+											not played
+										{/if}
 									</span>
 								</span>
 								<form

@@ -45,7 +45,14 @@ export const FAVOURITE_SLOTS = 4;
 /** Characters in a bio, counted as a reader would (code points). */
 export const MAX_BIO = 280;
 /** Albums in "Listened to lately". */
-const RECENT_COUNT = 8;
+export const RECENT_COUNT = 8;
+/**
+ * Albums the account has taken out of "Listened to lately" that are kept, the
+ * newest. One taken out longer ago and played since is shown again either
+ * way, so dropping the oldest loses nothing a reader would see but a few
+ * albums last played months back.
+ */
+const MAX_HIDDEN = 100;
 /** Artists in "Most played", over `TOP_DAYS`. */
 const TOP_COUNT = 8;
 const TOP_DAYS = 30;
@@ -117,6 +124,7 @@ interface PageRow {
 	recent: number;
 	top_artists: number;
 	link_made_at: number | null;
+	recent_hidden: string | null;
 }
 
 const EMPTY_ALBUMS = JSON.stringify(Array(FAVOURITE_SLOTS).fill(null));
@@ -130,6 +138,21 @@ function albumsOf(row: PageRow | undefined): (StoredAlbum | null)[] {
 	}
 	const list = Array.isArray(parsed) ? parsed : [];
 	return Array.from({ length: FAVOURITE_SLOTS }, (_, i) => (list[i] && typeof list[i] === 'object' ? (list[i] as StoredAlbum) : null));
+}
+
+/** The albums taken out of "Listened to lately", each with when. */
+function hiddenOf(row: PageRow | undefined): Map<string, number> {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(row?.recent_hidden ?? '{}');
+	} catch {
+		parsed = null;
+	}
+	const hidden = new Map<string, number>();
+	if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+		for (const [id, at] of Object.entries(parsed)) if (typeof at === 'number') hidden.set(id, at);
+	}
+	return hidden;
 }
 
 async function rowOf(accountId: string): Promise<PageRow | undefined> {
@@ -178,7 +201,7 @@ export type PageError = { error: 'not_found'; slot: number };
 export async function savePage(
 	account: Account,
 	credential: StoredCredential,
-	patch: { bio?: string | null; albums?: (string | null)[]; listed?: boolean; recent?: boolean; top?: boolean }
+	patch: { bio?: string | null; albums?: (string | null)[]; listed?: boolean; recent?: boolean; top?: boolean; hideRecent?: string[] }
 ): Promise<PageError | null> {
 	const current = await rowOf(account.id);
 	let albums = albumsOf(current);
@@ -214,34 +237,57 @@ export async function savePage(
 		}
 		albums = next;
 	}
+	// Only an album on the list now is taken out, so an id a request makes up is not kept.
+	const hidden = hiddenOf(current);
+	if (patch.hideRecent?.length) {
+		const shown = new Set((await recentAlbums(account.id, hidden)).map((album) => album.id));
+		const at = now();
+		for (const id of patch.hideRecent) if (shown.has(id)) hidden.set(id, at);
+	}
+	const kept = [...hidden].sort((a, b) => b[1] - a[1]).slice(0, MAX_HIDDEN);
 	const bio = patch.bio === undefined ? (current?.bio ?? null) : patch.bio;
 	const flag = (value: boolean | undefined, stored: number | undefined) => ((value ?? Number(stored ?? 0) === 1) ? 1 : 0);
 	await ensureHandle(account.id);
 	await (await store()).run(
-		`INSERT INTO profile_pages (account_id, bio, albums, listed, recent, top_artists, link_digest, link_made_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?)
+		`INSERT INTO profile_pages (account_id, bio, albums, listed, recent, top_artists, link_digest, link_made_at, updated_at, recent_hidden)
+		 VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
 		 ON CONFLICT(account_id) DO UPDATE SET bio = excluded.bio, albums = excluded.albums, listed = excluded.listed,
-		   recent = excluded.recent, top_artists = excluded.top_artists, updated_at = excluded.updated_at`,
+		   recent = excluded.recent, top_artists = excluded.top_artists, updated_at = excluded.updated_at,
+		   recent_hidden = excluded.recent_hidden`,
 		account.id,
 		bio,
 		JSON.stringify(albums),
 		flag(patch.listed, current?.listed),
 		flag(patch.recent, current?.recent),
 		flag(patch.top, current?.top_artists),
-		now()
+		now(),
+		kept.length > 0 ? JSON.stringify(Object.fromEntries(kept)) : null
 	);
 	return null;
 }
 
-/** The albums the account played last, newest first, one entry an album. */
-async function recentAlbums(accountId: string): Promise<{ id: string; title: string; artist: string | null; coverArt: string | null }[]> {
-	return (await store()).all(
-		`SELECT album_id AS id, MAX(album) AS title, MAX(artist) AS artist, MAX(cover_art) AS "coverArt" FROM plays
+/**
+ * The albums the account played last, newest first, one entry an album. An
+ * album taken out of the list stays out until it is played again after that.
+ */
+async function recentAlbums(
+	accountId: string,
+	hidden: Map<string, number>
+): Promise<{ id: string; title: string; artist: string | null; coverArt: string | null }[]> {
+	const rows = await (await store()).all<{ id: string; title: string; artist: string | null; coverArt: string | null; last_played: number }>(
+		`SELECT album_id AS id, MAX(album) AS title, MAX(artist) AS artist, MAX(cover_art) AS "coverArt", MAX(played_at) AS last_played FROM plays
 		 WHERE account_id = ? AND album_id IS NOT NULL AND album IS NOT NULL
 		 GROUP BY album_id ORDER BY MAX(played_at) DESC LIMIT ?`,
 		accountId,
-		RECENT_COUNT
+		RECENT_COUNT + hidden.size
 	);
+	return rows
+		.filter((row) => {
+			const at = hidden.get(row.id);
+			return at === undefined || Number(row.last_played) > at;
+		})
+		.slice(0, RECENT_COUNT)
+		.map(({ id, title, artist, coverArt }) => ({ id, title, artist, coverArt }));
 }
 
 async function topArtists(accountId: string): Promise<TopArtist[]> {
@@ -277,7 +323,7 @@ async function viewOf(accountId: string, viewer: PageViewer): Promise<ProfileVie
 	if (!owner?.handle) return null;
 	const row = await rowOf(accountId);
 	const [recent, top] = await Promise.all([
-		Number(row?.recent ?? 0) === 1 ? recentAlbums(accountId) : null,
+		Number(row?.recent ?? 0) === 1 ? recentAlbums(accountId, hiddenOf(row)) : null,
 		Number(row?.top_artists ?? 0) === 1 ? topArtists(accountId) : null
 	]);
 	return {
@@ -354,7 +400,7 @@ export async function coverOfSlot(accountId: string, slot: string): Promise<stri
 	const row = await rowOf(accountId);
 	if (match[1] === 'f') return index < FAVOURITE_SLOTS ? (albumsOf(row)[index]?.coverArt ?? null) : null;
 	if (Number(row?.recent ?? 0) !== 1) return null;
-	return (await recentAlbums(accountId))[index]?.coverArt ?? null;
+	return (await recentAlbums(accountId, hiddenOf(row)))[index]?.coverArt ?? null;
 }
 
 /** Makes the account's public link, replacing the one it had. The token is returned this once. */

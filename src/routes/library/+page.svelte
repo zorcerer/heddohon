@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { albumTitle } from '#lib/releases.ts';
 	import { notices } from '#lib/client/notices.svelte.ts';
 	import Icon from '#lib/components/Icon.svelte';
 	import MediaCard from '#lib/components/MediaCard.svelte';
@@ -11,7 +12,8 @@
 
 	/*
 	 * The destinations the rail lists one by one on a wider screen. On a phone
-	 * the dock has room for four, and these four are one of them.
+	 * the dock has room for four, and these four are one of them. The kinds of
+	 * thing in the library are tiles; the rest is a list under them.
 	 */
 	const WAYS = $derived([
 		{ href: '/albums', label: 'Albums', icon: 'album' as const },
@@ -21,8 +23,15 @@
 		// Unless the deployment has switched the folder view off (`HEDDOHON_FOLDERS`).
 		...(data.folders === false ? [] : [{ href: '/folders', label: 'Folders', icon: 'folder' as const }]),
 		// Where the music server keeps stations; see `radio.ts`.
-		...(data.radio ? [{ href: '/radio', label: 'Radio', icon: 'radio' as const }] : []),
-		{ href: '/history', label: 'Recently played', icon: 'history' as const }
+		...(data.radio ? [{ href: '/radio', label: 'Radio', icon: 'radio' as const }] : [])
+	]);
+
+	const MORE = $derived([
+		{ href: '/history', label: 'Recently played', icon: 'history' as const },
+		...(data.profiles ? [{ href: '/people', label: 'People', icon: 'people' as const }] : []),
+		{ href: '/stats', label: 'Your listening', icon: 'history' as const },
+		{ href: '/screen', label: 'Living-room screen', icon: 'screen' as const },
+		{ href: '/settings', label: 'Settings', icon: 'settings' as const }
 	]);
 </script>
 
@@ -39,46 +48,31 @@
 		<nav class="ways" aria-label="Library">
 			{#each WAYS as way (way.href)}
 				<a class="way hh-glass" href={way.href}>
-					<span class="glyph"><Icon name={way.icon} size={22} /></span>
+					<Icon name={way.icon} size={24} />
 					<span class="name">{way.label}</span>
-					<Icon name="chevron-right" size={16} />
 				</a>
 			{/each}
 		</nav>
 	</Rise>
 
-	{#if data.profiles}
-		<a class="settings hh-glass" href="/people">
-			<Icon name="people" size={19} />
-			<span>People</span>
-			<Icon name="chevron-right" size={16} />
-		</a>
-	{/if}
-
-	<a class="settings hh-glass" href="/stats">
-		<Icon name="history" size={19} />
-		<span>Your listening</span>
-		<Icon name="chevron-right" size={16} />
-	</a>
-
-	<a class="settings hh-glass" href="/screen">
-		<Icon name="screen" size={19} />
-		<span>Living-room screen</span>
-		<Icon name="chevron-right" size={16} />
-	</a>
-
-	<a class="settings hh-glass" href="/settings">
-		<Icon name="settings" size={19} />
-		<span>Settings{#if notices.features.length > 0}<span class="dot" role="img" aria-label=", features to look at"></span>{:else if notices.analysisStopped}<span class="dot" role="img" aria-label=", sound analysis stopped"></span>{/if}</span>
-		<Icon name="chevron-right" size={16} />
-	</a>
+	<nav class="more hh-glass" aria-label="More">
+		{#each MORE as row (row.href)}
+			<a class="row" href={row.href}>
+				<Icon name={row.icon} size={22} />
+				<span class="name"
+					>{row.label}{#if row.href === '/settings'}{#if notices.features.length > 0}<span class="dot" role="img" aria-label=", features to look at"></span>{:else if notices.analysisStopped}<span class="dot" role="img" aria-label=", sound analysis stopped"></span>{/if}{/if}</span
+				>
+				<Icon name="chevron-right" size={16} />
+			</a>
+		{/each}
+	</nav>
 
 	{#if data.recentlyAdded.length > 0}
 		<MediaShelf title="Recently added" href="/albums?sort=recentlyAdded">
 			{#each data.recentlyAdded as album (album.id)}
 				<MediaCard
 					href="/albums/{album.id}"
-					title={album.name}
+					title={albumTitle(album)}
 					subtitle={album.artist}
 					coverArt={album.coverArt}
 					transitionId={album.id}
@@ -121,9 +115,9 @@
 	}
 
 	/*
-	 * Six doors, two across on a phone and three across wider, a lone last one
-	 * taking the width. Each is a pane of the dock's glass, so the page reads as
-	 * the dock's tab opened out.
+	 * The kinds of thing in the library, as small tiles: two across on a phone
+	 * and three across wider, a lone last one taking the width. Each is a pane
+	 * of the dock's glass, the glyph in the accent beside the name.
 	 */
 	.ways {
 		display: grid;
@@ -146,64 +140,85 @@
 	}
 
 	.way {
-		position: relative;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-rows: auto 1fr;
-		align-items: end;
-		min-height: 6.25rem;
-		padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		min-height: 4rem;
+		padding: 0 var(--space-4);
 		border-radius: var(--r-lg);
-		color: var(--text-muted);
-		transition:
-			color var(--transition),
-			scale var(--dur-press) var(--ease-out);
+		color: var(--accent);
+		transition: scale var(--dur-press) var(--ease-out);
 	}
 
 	.way:active {
 		scale: 0.97;
 	}
 
-	.glyph {
-		grid-column: 1 / -1;
-		align-self: start;
+	.way .name {
+		font-family: var(--font-display);
+		font-size: 1rem;
+		font-weight: 600;
+	}
+
+	/*
+	 * The rest, as one grouped list: a glyph, the name and a chevron at the
+	 * right-hand edge, with a hairline between rows that starts under the
+	 * names, as iOS draws one.
+	 */
+	.more {
 		display: grid;
-		place-items: center;
-		width: 2.5rem;
-		height: 2.5rem;
-		border-radius: var(--r-md);
+		border-radius: var(--r-lg);
+		overflow: hidden;
+	}
+
+	.row {
+		position: relative;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		align-items: center;
+		gap: var(--space-4);
+		min-height: 3.125rem;
+		padding: 0 var(--space-4);
 		color: var(--accent);
-		background: color-mix(in srgb, var(--accent) 14%, transparent);
-		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+	}
+
+	.row:active {
+		background: var(--bg-hover);
+	}
+
+	.row + .row::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		right: 0;
+		/* The padding, the glyph and the gap. */
+		left: calc(var(--space-4) + 22px + var(--space-4));
+		height: 1px;
+		background: var(--border-hairline);
+	}
+
+	.row > :global(:last-child) {
+		color: var(--text-faint);
 	}
 
 	.name {
-		font-family: var(--font-display);
-		font-size: 1.125rem;
-		font-weight: 600;
 		color: var(--text-strong);
 		text-shadow: var(--text-shade);
 	}
 
+	.row .name {
+		font-size: 1rem;
+		font-weight: 500;
+	}
+
 	.way:hover .name,
-	.settings:hover span:first-of-type {
+	.row:hover .name {
 		color: var(--glow-color);
 		text-shadow: var(--glow-text);
 	}
 
-	.settings {
-		display: grid;
-		grid-template-columns: auto auto minmax(0, 1fr) auto;
-		align-items: center;
-		gap: var(--space-3);
-		padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-		border-radius: var(--r-lg);
-		color: var(--text-muted);
-		font-weight: 600;
-	}
-
 	/* Features off and not yet seen, for an administrator; see notices.svelte.ts. */
-	.settings .dot {
+	.dot {
 		display: inline-block;
 		margin-left: 0.5rem;
 		vertical-align: 0.15em;
@@ -211,11 +226,6 @@
 		height: 0.5rem;
 		border-radius: 50%;
 		background: var(--accent);
-	}
-
-	.settings span:first-of-type {
-		color: var(--text-strong);
-		text-shadow: var(--text-shade);
 	}
 
 </style>

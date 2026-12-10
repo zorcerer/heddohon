@@ -228,11 +228,38 @@ describe('finding things on a phone', () => {
 			assert.equal(await playing(), true, 'Back stopped the music');
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
 
-			// The sheet's row: lyrics, More, the queue and the way down; the rest labelled in More.
+			// The sheet's row: lyrics, More, the queue and the volume; the rest labelled in More.
 			await tap(page.locator('#dock-open'));
 			await page.waitForFunction(() => document.querySelector('.app').classList.contains('player-open'));
 			const tools = await page.locator('aside.panel .tools button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
-			assert.deepEqual(tools, ['Lyrics', 'More', 'Queue', 'Hide the player']);
+			assert.deepEqual(tools, ['Lyrics', 'More', 'Queue', 'Volume']);
+			// The way down is the handle, a button of that name.
+			assert.equal(await page.locator('#player-hide').getAttribute('aria-label'), 'Hide the player');
+			assert.equal(await page.locator('#player-hide').evaluate((node) => node.classList.contains('grabber')), true);
+
+			// The volume folds out its bar.
+			const volume = page.locator('aside.panel .tools').getByRole('button', { name: 'Volume' });
+			const folded = () => page.locator('aside.panel .fold:has(.volume)').evaluate((node) => !node.classList.contains('open') && node.inert);
+			assert.equal(await folded(), true, 'the volume bar is out before it was asked for');
+			await tap(volume);
+			assert.equal(await volume.getAttribute('aria-pressed'), 'true');
+			assert.equal(await folded(), false, 'the volume bar did not fold out');
+			await tap(volume);
+			assert.equal(await folded(), true);
+
+			// The artwork opens the lyrics in its place, and the key in their corner closes them.
+			// Once the sheet has risen (480ms): a tap aimed at it while it moves lands beside it.
+			await page.waitForTimeout(700);
+			await tap(page.locator('aside.panel a.art'));
+			const close = page.locator('aside.panel').getByRole('button', { name: 'Close the lyrics' });
+			await close.waitFor();
+			assert.equal(new URL(page.url()).pathname, '/albums/al1', 'the artwork opened the album');
+			// Once the lyrics have arrived (`--dur-state`).
+			await page.waitForTimeout(400);
+			await tap(close);
+			await page.locator('aside.panel a.art').waitFor();
+			// Gone once the lyrics have faded out.
+			await close.waitFor({ state: 'detached' });
 			await tap(page.locator('aside.panel').getByRole('button', { name: 'More', exact: true }));
 			const more = page.locator('aside.panel').getByRole('group', { name: 'More' });
 			await tap(more.getByRole('button', { name: 'Sleep timer' }));
@@ -368,6 +395,47 @@ describe('an artist page on a phone', () => {
 			} finally {
 				await phone.close();
 			}
+		}
+	});
+});
+
+describe('the Library page on a phone', () => {
+	/*
+	 * The kinds of thing in the library are small tiles, two across, and the
+	 * rest a list. Before, People, Your listening and Settings were rows whose
+	 * grid had four columns for three children, so the chevron sat in the wide
+	 * column straight after the name and not at the edge.
+	 */
+	test('has tiles two across, and a list whose chevrons are at the right-hand edge', async () => {
+		const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+		const signIn = await phone.request.post(`${app.url}/login`, {
+			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+			headers: { origin: app.url, accept: 'text/html' },
+			maxRedirects: 0
+		});
+		assert.equal(signIn.status(), 303);
+		const page = await phone.newPage();
+		try {
+			await page.goto(app.url + '/library', { waitUntil: 'networkidle' });
+			const seen = await page.evaluate(() => {
+				const box = (el) => el.getBoundingClientRect();
+				const tiles = ['Albums', 'Artists'].map((name) => box([...document.querySelectorAll('main a')].find((a) => a.textContent.trim() === name)));
+				const rows = ['Recently played', 'Your listening', 'Living-room screen', 'Settings'].map((name) => {
+					const link = [...document.querySelectorAll('main a')].find((a) => a.textContent.trim() === name);
+					const glyphs = link.querySelectorAll('svg');
+					return { name, gap: Math.round(box(link).right - box(glyphs[glyphs.length - 1]).right) };
+				});
+				return {
+					sameRow: Math.round(tiles[0].top) === Math.round(tiles[1].top),
+					widths: tiles.map((r) => Math.round(r.width)),
+					rows
+				};
+			});
+			assert.ok(seen.sameRow, 'Albums and Artists side by side');
+			assert.equal(seen.widths[0], seen.widths[1], `tiles of one width: ${seen.widths}`);
+			for (const row of seen.rows) assert.ok(row.gap <= 24, `${row.name}: the chevron is ${row.gap}px from the row's right-hand edge`);
+		} finally {
+			await phone.close();
 		}
 	});
 });
@@ -930,7 +998,11 @@ describe('the bars a phone paints around the page', () => {
 		const seen = () =>
 			page.evaluate(() => {
 				const hex = document.querySelector('meta[name="theme-color"]').getAttribute('content');
-				const canvas = document.createElement('canvas').getContext('2d');
+				// Read as the app reads it (`asHex` in artwork.ts), on a canvas kept in
+				// memory: the computed colour is a fractional mix, and in CI on
+				// 2026-12-08 a default canvas rounded it one step away (235, 220, 202
+				// against 235, 219, 203).
+				const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 				canvas.fillStyle = getComputedStyle(document.documentElement).backgroundColor;
 				canvas.fillRect(0, 0, 1, 1);
 				const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;

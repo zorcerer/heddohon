@@ -19,8 +19,9 @@ import type { Song } from '#lib/types.ts';
 import type { Correction } from '#lib/autoeq.ts';
 import type { UserSettings } from '#lib/server/settings.ts';
 import { AudioChain } from './audiochain';
-import { coverUrl, streamUrl } from './format';
+import { coverUrl, karaokeUrl, streamUrl } from './format';
 import { radioStreamUrl } from './radio';
+import { fadeSeconds } from './transition';
 
 type RepeatMode = 'off' | 'all' | 'one';
 
@@ -218,6 +219,12 @@ class Player {
 	error = $state<string | null>(null);
 	/** A passing message: reconnecting, a track skipped, tracks queued. */
 	notice = $state<string | null>(null);
+	/**
+	 * Whether tracks play as karaoke, their vocals turned down by the server
+	 * (`/api/karaoke`), until it is switched off. For this tab only, and not
+	 * saved: a reload plays the songs as they are.
+	 */
+	karaoke = $state(false);
 	queueOpen = $state(false);
 	/**
 	 * Whether the player panel is showing. Transient layout state, like
@@ -568,7 +575,9 @@ class Player {
 	 */
 	#srcOf(song: Song, whole = false): string {
 		if (song.live) return radioStreamUrl(song.id);
-		const src = this.#castUrls?.get(song.id) ?? streamUrl(song.id, this.deliveryMode);
+		const src = this.#castUrls?.get(song.id) ?? this.#addressOf(song.id);
+		// A WAV made by the server, in ranges from the first byte.
+		if (src === karaokeUrl(song.id)) return src;
 		if (!whole || !this.settings?.transcode) return src;
 		return `${src}${src.includes('?') ? '&' : '?'}whole=1`;
 	}
@@ -1391,7 +1400,8 @@ class Player {
 		if (incoming.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
 
 		const remaining = this.duration - this.currentTime;
-		const seconds = Math.min(settings.crossfadeSeconds, Math.max(1, this.duration / 2));
+		// Shorter where the two clash in tempo or key (#324; `transition.ts`).
+		const seconds = Math.min(fadeSeconds(settings.crossfadeSeconds, this.current, next), Math.max(1, this.duration / 2));
 		if (!Number.isFinite(remaining) || remaining > seconds || remaining <= 0) return;
 
 		// `timeupdate` is coarse, so the window is usually entered late. Ramping
@@ -1694,10 +1704,15 @@ class Player {
 	 * and a dropped stream can resume. Original files need none of this.
 	 */
 	#warmNext() {
-		if (!browser || !this.settings?.transcode) return;
+		if (!browser || (!this.settings?.transcode && !this.karaoke)) return;
 		const next = this.#following;
 		if (!next || next.id === this.current?.id || next.live) return;
-		void fetch(streamUrl(next.id, this.deliveryMode), { method: 'HEAD' }).catch(() => undefined);
+		void fetch(this.#addressOf(next.id), { method: 'HEAD' }).catch(() => undefined);
+	}
+
+	/** Where a track's audio is: the stream in the delivery mode, or its karaoke. */
+	#addressOf(songId: string): string {
+		return this.karaoke ? karaokeUrl(songId) : streamUrl(songId, this.deliveryMode);
 	}
 
 	/** Buffers the upcoming track so the handoff does not wait on the network. */
@@ -1712,7 +1727,7 @@ class Player {
 		if (this.duration > 0 && this.duration - this.currentTime > 20) return;
 
 		this.#preloadedFor = next.id;
-		this.#secondary.src = streamUrl(next.id, this.deliveryMode);
+		this.#secondary.src = this.#addressOf(next.id);
 		this.#secondary.preload = 'auto';
 		this.#secondary.load();
 	}
@@ -1893,6 +1908,17 @@ class Player {
 	 * factor, so the loudest sample stays within full scale. A file without
 	 * data plays unchanged.
 	 */
+	/**
+	 * What volume levelling does to `song`, for "What you're hearing" (issue
+	 * #370): the gain in dB the player applies, and whether it came from sound
+	 * analysis (`measured`) or the file's tags. Null where nothing is levelled.
+	 */
+	levelOf(song: Song | null): { db: number; measured: boolean } | null {
+		const factor = this.#gainFor(song);
+		if (factor === 1 || factor <= 0 || !song?.replayGain) return null;
+		return { db: Math.round(200 * Math.log10(factor)) / 10, measured: song.replayGain.measured === true };
+	}
+
 	#gainFor(song: Song | null): number {
 		if (!this.settings?.normalizeVolume || !song?.replayGain) return 1;
 		const { trackGain, albumGain, trackPeak, albumPeak } = song.replayGain;
@@ -2177,6 +2203,20 @@ class Player {
 		this.#invalidatePreload();
 
 		await this.#reopenCurrent();
+	}
+
+	/**
+	 * Plays tracks as karaoke, or as they are, from the position the current
+	 * one has reached. `reopen` false leaves the current track as it is, for a
+	 * caller about to play another.
+	 */
+	async setKaraoke(on: boolean, reopen = true): Promise<void> {
+		if (this.karaoke === on) return;
+		this.karaoke = on;
+		this.#invalidatePreload();
+		if (!reopen) return;
+		await this.#reopenCurrent();
+		this.#warmNext();
 	}
 
 	/**

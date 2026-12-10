@@ -190,6 +190,20 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 						admin: isAdmin === true ? { fromEnvironment: decidedByEnvironment().mcp } : null
 					}
 				: null,
+		/*
+		 * The music server's libraries, for the choice of which to browse (issue
+		 * #365). Streamed: one upstream call nothing else on the page waits for.
+		 * Null where the server keeps no libraries apart (Jellyfin) or did not say.
+		 */
+		libraries: (() => {
+			const backend = backendFor(session.account.backend);
+			return backend.getLibraries
+				? backend.getLibraries(session.credential).catch((err) => {
+						log.warn('libraries-failed', { detail: reason(err) });
+						return null;
+					})
+				: Promise.resolve(null);
+		})(),
 		// The Server tab's Features: each optional feature's switch, for an administrator of the music server.
 		features: isAdmin === true ? featureStates() : null,
 		// Settings, Server, Sound analysis, for an administrator: the switch, and the account it reads as.
@@ -401,8 +415,8 @@ export const actions: Actions = {
 
 		const settings = await saveSettings(session.account.id, {
 			theme: form.get('theme'),
-			// These four are on the form only in Terminal, and aurora only
-			// outside it. One left off the form keeps its stored value.
+			// These four are on the form only in Terminal, and aurora and
+			// backdrop only outside it. One left off the form keeps its stored value.
 			scheme: form.get('scheme'),
 			accent: form.get('accent'),
 			dots: form.get('dots'),
@@ -416,6 +430,7 @@ export const actions: Actions = {
 			defaultAlbumSort: form.get('defaultAlbumSort'),
 			normalizeVolume: bool('normalizeVolume'),
 			aurora: form.get('aurora'),
+			backdrop: form.get('backdrop'),
 			reportPlayback: bool('reportPlayback'),
 			showQualityBadge: bool('showQualityBadge'),
 			preloadNext: bool('preloadNext'),

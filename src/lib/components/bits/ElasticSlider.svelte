@@ -31,7 +31,8 @@
 		keyStep?: number;
 		shiftKeyStep?: number;
 		// Heddohon: whether it swells under the pointer; the stretch past an end stays.
-		swell?: boolean;
+		// 'track' swells the bar alone, by `--bits-slider-thicken`, and not the row.
+		swell?: boolean | 'track';
 		startingValue?: number;
 		maxValue?: number;
 		class?: string;
@@ -109,8 +110,9 @@
 		const cx = clientX.get();
 		const { left, width } = sliderRef.getBoundingClientRect();
 
-		const opacity = swell ? 0.7 + ((s - 1) / 0.2) * 0.3 : 1;
-		outerEl.style.transform = `scale(${s})`;
+		const whole = swell === true;
+		const opacity = whole ? 0.7 + ((s - 1) / 0.2) * 0.3 : 1;
+		outerEl.style.transform = `scale(${whole ? s : 1})`;
 		outerEl.style.opacity = String(opacity);
 
 		const sx = 1 + o / Math.max(width, 1);
@@ -120,9 +122,13 @@
 		const margin = ((s - 1) / 0.2) * -3;
 		trackWrapperEl.style.transform = `scaleX(${sx}) scaleY(${sy})`;
 		trackWrapperEl.style.transformOrigin = origin;
-		trackWrapperEl.style.height = `${height}px`;
-		trackWrapperEl.style.marginTop = `${margin}px`;
-		trackWrapperEl.style.marginBottom = `${margin}px`;
+		// Heddohon: the bar alone grows by the theme's length, from the stylesheet.
+		if (swell === 'track') trackWrapperEl.style.setProperty('--swell', String((s - 1) / 0.2));
+		else {
+			trackWrapperEl.style.height = `${height}px`;
+			trackWrapperEl.style.marginTop = `${margin}px`;
+			trackWrapperEl.style.marginBottom = `${margin}px`;
+		}
 
 		const leftX = region === 'left' ? -o / Math.max(s, 0.0001) : 0;
 		const rightX = region === 'right' ? o / Math.max(s, 0.0001) : 0;
@@ -223,7 +229,7 @@
 	<div
 		bind:this={outerEl}
 		class="slider-wrapper"
-		style:opacity={swell ? undefined : 1}
+		style:opacity={swell === true ? undefined : 1}
 		onmouseenter={onEnter}
 		onmouseleave={onLeave}
 		ontouchstart={onEnter}
@@ -318,7 +324,9 @@
 	.slider-track-wrapper {
 		display: flex;
 		flex-grow: 1;
-		height: 6px;
+		/* Heddohon: the 'track' swell; nothing unless the theme gives a length. */
+		height: calc(6px + var(--swell, 0) * var(--bits-slider-thicken, 0px));
+		margin: calc(var(--swell, 0) * var(--bits-slider-thicken, 0px) / -2) 0;
 	}
 	.slider-track {
 		position: relative;

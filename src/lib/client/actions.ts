@@ -62,10 +62,11 @@ export async function queueContainer(source: Source, id?: string) {
  * Replaces the queue with an instant mix made from a song, an album or an
  * artist, and says whether there was one. Where the music server has none (on
  * Navidrome, without an external agent configured), the queue is left as it
- * was.
+ * was. `sound` is a song's "Sounds like this" mix, from sound analysis
+ * (#323), which is empty where the song is not measured.
  */
-export async function playInstantMix(of: MixSeed, id: string): Promise<boolean> {
-	const { songs } = await requestTracks({ source: 'mix', of, id });
+export async function playInstantMix(of: MixSeed | 'sound', id: string): Promise<boolean> {
+	const { songs } = await requestTracks(of === 'sound' ? { source: 'sound', id } : { source: 'mix', of, id });
 	if (songs.length === 0) return false;
 	await player.playNow(songs);
 	return true;

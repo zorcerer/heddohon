@@ -1,7 +1,8 @@
 <script lang="ts">
 	/**
 	 * A scrub bar: Svelte Bits' ElasticSlider, which stretches like a band when
-	 * dragged past an end, and does not swell under the pointer. It reports a
+	 * dragged past an end. The row does not swell under the pointer; in Liquid
+	 * the bar alone thickens, as Apple's does. It reports a
 	 * position when it is let go, or at once from the keys, and draws the
 	 * buffered-ahead band.
 	 */
@@ -56,7 +57,7 @@
 		maxValue={Math.max(max, 0)}
 		buffered={Math.min(bufferedTicked, max)}
 		live={false}
-		swell={false}
+		swell="track"
 		keyStep={5}
 		shiftKeyStep={30}
 		oncommit={(seconds) => onseek(seconds)}
@@ -73,6 +74,19 @@
 		--bits-slider-track: var(--bg-active);
 		--bits-slider-buffered: var(--border-strong);
 		--bits-slider-range: var(--accent);
+	}
+
+	/* ── Liquid ──────────────────────────────────────────────────────────────── */
+
+	/*
+	 * Apple's: a white bar on a faint one, 6px at rest and 12px under the
+	 * pointer or a finger. The accent stays on the controls.
+	 */
+	:global([data-theme='dark']) .seek {
+		--bits-slider-track: rgb(255 255 255 / 0.2);
+		--bits-slider-buffered: rgb(255 255 255 / 0.32);
+		--bits-slider-range: rgb(255 255 255 / 0.85);
+		--bits-slider-thicken: 6px;
 	}
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */

@@ -193,6 +193,56 @@ describe('the shell', () => {
 
 			// The page cannot reach the calls the address screen has.
 			assert.equal(await page.evaluate(() => typeof window.heddohonDesktop), 'undefined');
+			// It may ask for the computer's output (issue #370), and is answered with one or, where the system says nothing, null.
+			const output = await page.evaluate(() => window.heddohonOutput.describe(''));
+			assert.ok(output === null || (typeof output.name === 'string' && output.rateHz > 0), JSON.stringify(output));
+		} finally {
+			await app.close();
+		}
+	});
+
+	// #386: the window has no Back button of its own.
+	test('Back and Forward, from the menu and a mouse\'s side buttons, step through the server\'s pages, and the page shows a Back link', { skip: standIn && 'the stand-in server has no pages to step through' }, async () => {
+		const { app, page } = await launch();
+		const view = (label) =>
+			app.evaluate(({ Menu }, label) => Menu.getApplicationMenu().items.find((item) => item.label === 'View').submenu.items.find((item) => item.label === label).click(), label);
+		const mouse = (command) => app.evaluate(({ BrowserWindow }, command) => BrowserWindow.getAllWindows()[0].emit('app-command', {}, command), command);
+		try {
+			await page.waitForURL(new RegExp(`^${server.url}/(login.*)?$`));
+			if (page.url().includes('/login')) {
+				await page.getByLabel('Username').fill('testuser');
+				await page.getByLabel('Password').fill('testpass');
+				await page.getByRole('button', { name: /sign in/i }).click();
+				await page.waitForURL(`${server.url}/`);
+			}
+			// The wide layout, where the page has no Back link of its own in a browser. The window
+			// opens at its saved size, which a headless start leaves at the 360px minimum.
+			await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 860));
+			await page.waitForFunction(() => innerWidth >= 1200);
+			// Signed in: the sign-in page behind the home page is not a way back.
+			await view('Back');
+			await page.waitForTimeout(500);
+			assert.equal(page.url(), `${server.url}/`);
+			assert.equal(await page.locator('main').getByRole('link', { name: 'Back', exact: true }).count(), 0);
+			await page.evaluate(() => {
+				const link = document.createElement('a');
+				link.href = '/albums';
+				document.body.append(link);
+				link.click();
+			});
+			await page.waitForURL(`${server.url}/albums`);
+			await page.locator('main').getByRole('link', { name: 'Back', exact: true }).waitFor();
+			await page.locator('main a[href="/albums/al1"]').first().click();
+			await page.waitForURL(`${server.url}/albums/al1`);
+
+			await view('Back');
+			await page.waitForURL(`${server.url}/albums`);
+			await mouse('browser-backward');
+			await page.waitForURL(`${server.url}/`);
+			await view('Forward');
+			await page.waitForURL(`${server.url}/albums`);
+			await mouse('browser-forward');
+			await page.waitForURL(`${server.url}/albums/al1`);
 		} finally {
 			await app.close();
 		}

@@ -589,7 +589,12 @@ come back (`soundAlikeAlbums` in `analysis/similar.ts`). An AI
 assistant's `songs_that_sound_like` looks up the song it is asked about with
 the token's account's own login first, answers one it cannot see as one that
 does not exist, and returns only the nearest songs that login gets back
-(`mcptools.ts`). The
+(`mcptools.ts`). A song's "Sounds like this" mix (`source: 'sound'` on
+`/api/tracks`) looks the song up with the account's own login first, makes
+nothing of one it does not get, and holds only the nearest songs that login
+gets back (`soundAlikeMix` in `analysis/similar.ts`). The same lookup
+carries a song's measured tempo and key to the player, for the crossfade's
+length, as it carries the gain. The
 player's Track details
 (`/api/sound/<id>`) is the first route to ask for a result on its own: a song the account's login does not get
 from the music server answers 404, and a result is given only for the file
@@ -606,6 +611,46 @@ the backup like every other sealed credential.
 server's API. ffmpeg decodes it in a child process at the lowest priority,
 fed on its standard input: nothing of the music server is on its command
 line, where `ps` would show it.
+
+## Karaoke
+
+Karaoke plays a song with its vocals turned down, made on Heddohon's own
+server when a listener asks for it (decided 2026-12-08). It is off by
+default: `HEDDOHON_KARAOKE=true`, or the first-run setup or an administrator
+under Settings, Features, turns it on. Off, `/api/karaoke/<id>` answers 404
+and the player does not offer it.
+
+It is the one place Heddohon sends audio it made rather than the music
+server's bytes. What holds it:
+
+- **The listener's own login.** The song is read with the account's own
+  credential, as `/api/stream` reads it, and never transcoded; a song the
+  account cannot read is a 404. Each result is held per account and song, so
+  one account is never answered from another's.
+- **On this server.** ffmpeg decodes the song in a child process fed through
+  a pipe, as sound analysis does, and Open-Unmix's vocal model (MIT,
+  `models/`) runs in a worker thread in ONNX Runtime's WebAssembly build. The
+  native build was not used: it opened a TLS connection to Microsoft for
+  telemetry within 20 seconds of loading a model (seen with strace on
+  2026-12-08). The WebAssembly build opened no socket in the same test.
+- **Not on disk.** The result is a 16-bit WAV in the process's memory, sent
+  as `audio/wav` with the sandbox policy and `nosniff` of all media, in
+  ranges, and tied to the session.
+- **Bounded.** It spends the server's processor and memory, so:
+
+| Bound | Value |
+| --- | --- |
+| Songs made at once, in all | 1 |
+| Songs waiting, the one being made included, per account / in all | 2 / 4 |
+| Longest song | 10 minutes (106MB as WAV) |
+| Songs held | each account's 2 most recently played; 192MB in all, the least recently played dropped first |
+| Held after the last request | 30 minutes |
+| ffmpeg on one song | 120 seconds |
+
+A request past the waiting bound answers 503, a longer song 413. The song
+is decoded in the worker thread, which ends 30 seconds after its last song:
+it uses about 95MB while it runs, and the copies of the song it made go with
+it. Everything held for an account is dropped with its sessions.
 
 ## Credentials at rest
 
@@ -1055,7 +1100,7 @@ ends any stream in progress. Rows are kept, and open again once it is `true`.
 | Property | Value |
 | --- | --- |
 | Token | 256 random bits, base64url, 43 characters |
-| Stored | `HMAC-SHA256(token)` under its own key, the kind (song, album or playlist), its id, the owner and the expiry |
+| Stored | `HMAC-SHA256(token)` under its own key, the kind (song, album or playlist), its id, the owner and the expiry; and how many tracks were started through it and when the last was, which only the owner sees under Settings. Nothing about who played them |
 | Lifetime | 1, 7 or 30 days, chosen when the link is made; anything else is refused |
 | Live links per account | 100 |
 | Withdrawal | The owner, from Settings, one link or all of them; streams in progress through the link are aborted, including one still looking its track up |
@@ -1254,6 +1299,10 @@ each on, the albums it played lately and its most played artists of the last
   title, artist, year and cover id kept are that read's. An id the account
   cannot read is refused. The bio is plain text of 280 characters with
   control and direction characters removed, shown as text.
+- **Taking an album out of the recent ones.** The editor sends album ids to
+  take out of "Listened to lately"; only an id on the list at that moment is
+  kept, with the time, for the newest 100. The album is shown again once it
+  is played after that time.
 - **Covers by place.** A cover on the page is served through the owner's
   stored credential, as a shared link's is, at
   `/api/people/<handle>/cover/<slot>` (signed in) or `/p/<token>/cover/<slot>`
@@ -1323,7 +1372,10 @@ Discord profile, over Discord's local socket on the same computer. It is off
 until switched on, per computer, in Settings, Playback, This browser, which
 shows the switch only in the app. The preload gives web pages two calls for
 it: `heddohonPresence`, which says what plays and returns nothing, and
-`heddohonDiscord`, which reads and sets that switch. The app answers both
+`heddohonDiscord`, which reads and sets that switch. A third,
+`heddohonOutput`, names the computer's audio output for the player (its
+name, rate and bit depth, read with `pactl` on Linux and PowerShell on
+Windows), and takes only the label of an output to look for. The app answers both
 only from the saved server's main frame, so the server's own page can turn
 it on and a sign-in page in front of it cannot. An account with "Report playback" off sends nothing. Discord gets
 the title, the artist, the album, the song's start and end, and a cover
@@ -1362,7 +1414,8 @@ A signed-in browser can start a live session and hand out its link,
 plays, as it plays, without an account. What it is limited to:
 
 - **It needs `HEDDOHON_SHARING` and `HEDDOHON_REMOTE_CONTROL` on.** With either
-  off, every `/together` route answers 404.
+  off, every `/together` route answers 404. Guests need
+  `HEDDOHON_TOGETHER_GUESTS` as well ([Guests](#guests)).
 - **The token is 24 random bytes.** Sessions are looked up by an HMAC digest
   of it. The token is held in the process's memory with the session, so the
   host can show the link again, and nothing is written to disk.
@@ -1409,8 +1462,14 @@ for a track a member added, the member's name.
 
 A listener signed in to this Heddohon on the host's music server can join as a
 member and add tracks to the host's queue. A visitor with no account, and an
-account on the other server of a deployment with two, listen as before and add
-nothing.
+account on the other server of a deployment with two, listen and add nothing,
+unless guests are switched on ([Guests](#guests)).
+
+The host chooses in the dialog what anyone with the link may do, and can
+change it while the party runs: **Listen only**, the default, where nothing is
+added, by members or guests; or **Listen and add tracks**. The choice reaches
+every open page at once. `POST /api/together/access` sets it, for the host's
+own party only.
 
 - **Joining is a press, and it shows a name.** The page says "Join as
   <name>" and that the name is shown. Until then the visitor's stream is a
@@ -1451,6 +1510,54 @@ nothing.
 `GET /api/search?q=` answers a signed-in account with the songs its own
 library holds for a query, 24 at most. It is what a member's search box calls;
 the search page reads the same through its loader.
+
+### Guests
+
+With `HEDDOHON_TOGETHER_GUESTS` on (off by default; Settings, Server,
+Features), a visitor without an account on the host's music server can join a
+party under a name, and, while the host lets the party add, look through the
+host's library and add from it. Off, `/together/<token>/guest`,
+`/together/<token>/guest/queue` and `/together/<token>/library` answer 404 and
+such a visitor listens, as above.
+
+- **Joining is a press with a name.** The name is the visitor's own choice:
+  control, format and direction characters are removed, spaces collapsed, and
+  it is cut to 32 characters. The host sees it, marked as a guest, and so does
+  everyone with the link on the tracks the guest added. It names no account.
+  `POST /together/<token>/guest` names a stream the visitor opened, as a
+  member's join does; the host's own stream and an account that can join as a
+  member are refused.
+- **The guest's key** is 24 random bytes, kept in the browser in a cookie
+  `hh_together_guest`: `HttpOnly`, `SameSite=Strict`, `Secure` over https,
+  scoped to `/together/<token>` and gone after 12 hours, as long as a party
+  lasts. The server holds an HMAC digest of it with the party in memory, so a
+  reload keeps the name and the additions. A guest is a convenience among
+  friends, not an identity: whoever holds the cookie is that guest, and a
+  visitor who clears it comes back as a new one.
+- **What a guest reads is the host's library, as the host's account sees
+  it,** and only while the host lets the party add: search, artists, an
+  artist's albums, albums by page, an album's tracks, genres and a genre's
+  albums (`GET /together/<token>/library`). Switched back to "Listen only",
+  every look-up is refused at once. This is the exception to "the music server
+  decides who sees what": the host chose to show the library to the people
+  with the link.
+- **What a guest is sent of it** is what the page shows: a track's id, title,
+  artist, album, their ids, track and disc number and length; an album's id,
+  name, artist and its id, year, track count, length and release types; an artist's id, name and album count; a
+  genre's id, name and album count. No covers, file paths, play counts,
+  ratings, favourites or playlists.
+- **An addition** is looked up with the host's credential alone (a guest has no
+  account to check it against) and goes through the members' pipeline and
+  limits. The host removes a guest as a member: the streams end, the additions
+  not yet in the host's queue are dropped, and the key is refused for the rest
+  of the party.
+- **The whole lists** (artists, genres) are read through `listings.ts` under
+  the host's account, so a party's guests share one read per list every 30
+  seconds.
+- **Bounds:** 50 guests a party, besides the accounts; 120 look-ups a minute
+  per guest; a search of 2 to 200 characters and 30 of each kind; 60 albums a
+  page, an offset up to 100,000; ids under 256 characters; additions as for
+  members.
 
 ## Listening now
 
@@ -1646,7 +1753,8 @@ controls prevent that:
 
 - **Constrained type.** The upstream type is reduced to one bare
   `type/subtype`, with no parameters and no second type, and that is what is
-  sent. Covers must be `image/*` and streams `audio/*`. Anything else is sent as
+  sent. Covers must be `image/*`, streams `audio/*`, and an album download
+  `application/zip` exactly (see **Downloads**). Anything else is sent as
   `application/octet-stream`, which browsers download; on a shared link it is
   refused with a 404.
 - **Sandboxed responses.** Every media response carries
@@ -1688,6 +1796,30 @@ included) are removed, it is cut to 150 characters, and the extension must be 1
 to 5 lowercase letters or digits. It is sent twice, as ASCII and as RFC 6266's
 UTF-8 form. `HEDDOHON_DOWNLOADS=false` removes the route and the link; it is
 not copy protection, since a signed-in browser is sent the file to play it.
+
+`/api/download/album/<id>` sends an album as one ZIP, on Navidrome only
+(decided 2026-12-07; Jellyfin makes no such file and the route answers 404
+there). It is the one response the proxy relays that is neither audio nor an
+image.
+
+- **Made by the music server.** Navidrome's `download` builds the ZIP of the
+  original files and decides whether the account may have it: with
+  downloads switched off there (`ND_ENABLEDOWNLOADS=false`) it answers its
+  error 50, which is a 403 here, and its error envelope is never relayed as
+  a file. The album page offers the button only to an account whose
+  `downloadRole` is set, read with `getUser` at most once in 30 seconds.
+- **One type, as an attachment.** Only `application/zip` exactly is relayed,
+  with `Content-Disposition: attachment` and a name from the album's artist
+  and title, cleaned as a song's is; anything else is a 502. The sandbox
+  policy, `nosniff` and the header allowlist apply as to all media, with
+  `Cache-Control: private, no-store` and no ranges.
+- **Not on disk, one at a time.** The ZIP is relayed as it arrives and never
+  written. An account downloads one album at a time; a second answers 429
+  until the first ends or is cancelled. It is tied to the session like any
+  stream, and ends when the session does.
+- **Read first.** The album is read through the account's own credential
+  before anything is asked of the download, so an id it cannot read is a
+  404.
 
 ### Cover cache
 
@@ -1785,6 +1917,7 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
 | Passkey answer | a credential id of 1023 bytes; client data 4 KB, attestation 16 KB, authenticator data 4 KB, signature 1 KB, user handle 64 bytes; CBOR 32 levels deep |
 | Passkey name | 64 characters, cut; the request's 300 |
 | Playlist positions per removal | 1000, deduplicated |
+| Libraries an account browses | 50 ids, each under 256 characters, deduplicated; sent to the music server as `musicFolderId`, which still decides what the account may read |
 | Star rating | a whole number from 0 to 5 |
 | Smart playlist rules | 1 to 20 rules, each a field and an operator from an allowlist (`lib/smartrules.ts`); text 1 to 200 characters; a year 0 to 9999, a rating 0 to 5, a play count to 1,000,000, a length to 86,400 s, days 1 to 36,500; 1 to 1000 songs or no limit |
 | Remote control streams per account | 20 |
@@ -1792,6 +1925,7 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
 | Remote state text (title, artist, album) | 300 characters, cut |
 | Display name | 32 characters, cut; control and direction characters removed |
 | Profile picture | a JPEG of at most 96 KB and 512 pixels a side |
+| Karaoke | one song made at a time, 2 waiting an account and 4 in all, songs up to 10 minutes, 2 songs an account and 192MB held; see [Karaoke](#karaoke) |
 | Profile handle in a path | 24 hexadecimal characters |
 | "Listening now" list | 100 accounts; sent at most once in 250 ms |
 | Cast addresses per request | 1 to 1000 track ids |
@@ -1799,6 +1933,7 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
 | Listen-together session | 12 hours, never past the host's session; 50 listeners without an account, 4 streams per account or per address; 200 sessions a process |
 | Listen-together reaction | one of five emoji, one a second per listener |
 | Listen-together addition | a track id of 1 to 255 characters; one every 2 seconds per member; 50 waiting per member, 500 per party |
+| Listen-together guest (`HEDDOHON_TOGETHER_GUESTS`) | 50 a party; a name of 32 characters, cut, with control, format and direction characters removed; a key of 64 characters at most before it is looked up; 120 library look-ups a minute; a search of 2 to 200 characters, cut, 30 of each kind; 60 albums a page, an offset up to 100,000; additions as for members |
 | Listen-together queue report | 1000 tracks; titles and artists kept for the first 50, 300 characters each, cut |
 | `/api/search` query | 2 to 200 characters, cut; 24 songs |
 | Genre id in a path | 200 characters; on Jellyfin a GUID, since `GenreIds` takes a list |
@@ -1820,7 +1955,7 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
 | Playlist import | 1000 tracks a request, each with a title; title, artist and album cut to 300 characters; a length above 0 and under 86400 s or none. Each track is up to two searches of 20 songs on the music server, 8 tracks at a time, stopped when the browser goes. Nothing is written until the playlist is created through `/api/playlists` |
 | Playlist export | `format` one of `m3u`, `m3u-titles` and `csv`; a playlist the account can read. An M3U line holds no line break; CSV fields as in the history export |
 | Now-playing link | one an account; a token of `hhnp_` and 43 characters, 64 at most before it is looked up |
-| Profile page | 4 albums, each an id of 1 to 255 characters read through the account's credential, once each; a bio of 280 characters (the request's 1120); 8 recent albums and 8 artists |
+| Profile page | 4 albums, each an id of 1 to 255 characters read through the account's credential, once each; a bio of 280 characters (the request's 1120); 8 recent albums and 8 artists; 8 albums taken out of the recent ones a request, 100 kept |
 | Profile link | one an account; a token of `hhpr_` and 43 characters, 64 at most before it is looked up; a cover slot `f0` to `f3` or `r0` to `r7` |
 | Navidrome plugin token | at least 32 characters, and not `HEDDOHON_SECRET` |
 | Navidrome plugin message | 100 plays, or a page of 2000 scrobbles; a user name and a song id of 1 to 255 characters; a time in whole seconds, at most 5 minutes ahead |

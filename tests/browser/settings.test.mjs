@@ -514,6 +514,51 @@ describe('shuffle', () => {
 	});
 });
 
+describe('the libraries an account browses', () => {
+	// Issue #365.
+	test('one switch a library under Account, saved as switched, and the last one left on stays on', async () => {
+		const { page, problems } = await watchedPage();
+		const settings = () => context.request.patch(`${app.url}/api/settings`, { data: { libraries: [] }, headers: { origin: app.url } });
+		subsonic.state.musicFolders = [
+			{ id: 1, name: 'Music' },
+			{ id: 2, name: 'Audiobooks' }
+		];
+		try {
+			await page.goto(app.url + '/settings?tab=account', { waitUntil: 'networkidle' });
+			const card = page.locator('#libraries');
+			await card.waitFor();
+			const music = card.getByRole('switch', { name: 'Music' });
+			const books = card.getByRole('switch', { name: 'Audiobooks' });
+			assert.equal(await music.getAttribute('aria-checked'), 'true');
+			assert.equal(await books.getAttribute('aria-checked'), 'true');
+
+			const saved = page.waitForResponse((response) => response.url().endsWith('/api/settings') && response.request().method() === 'PATCH');
+			await books.click();
+			assert.deepEqual((await (await saved).json()).libraries, ['1']);
+			assert.equal(await books.getAttribute('aria-checked'), 'false');
+			// Music is the one left: it cannot be switched off.
+			assert.equal(await music.isDisabled(), true);
+
+			await page.reload({ waitUntil: 'networkidle' });
+			assert.equal(await card.getByRole('switch', { name: 'Audiobooks' }).getAttribute('aria-checked'), 'false', 'the choice was not kept');
+		} finally {
+			await settings();
+			subsonic.state.musicFolders = [{ id: 1, name: 'Music' }];
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+
+		// One library: no choice to make.
+		const { page: one } = await watchedPage();
+		try {
+			await one.goto(app.url + '/settings?tab=account', { waitUntil: 'networkidle' });
+			assert.equal(await one.locator('#libraries').count(), 0);
+		} finally {
+			await one.close();
+		}
+	});
+});
+
 describe('the settings tabs', () => {
 	test('are a list down the side on a wide page and a row across a phone', async () => {
 		for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -718,7 +763,7 @@ describe("the themes' own colours", () => {
 	 */
 	test('Liquid and Paper are drawn in the colours of their files, signed out and in, and across a change of theme', async () => {
 		const TOKENS = ['bg-base', 'bg-sunken', 'bg-surface', 'bg-raised', 'bg-hover', 'bg-active', 'text-strong', 'text-default', 'text-muted', 'text-faint', 'text-muted-through', 'text-faint-through', 'border-hairline', 'border-strong', 'positive', 'danger'];
-		const LIQUID = ['#0b0c0f', '#07080a', '#111317', '#181a1f', '#202329', '#292c33', '#f7f8fa', '#e1e3e7', '#a2a6ae', '#767a84', '#b7b9bd', '#95979b', '#1f2227', '#30343c', '#7fc8a9', '#e0777f'];
+		const LIQUID = ['#0b0c0f', '#050506', '#1c1c1e', '#2c2c2e', '#3a3a3c', '#48484a', '#ffffff', '#ebebf0', '#98989f', '#808086', '#b6b6bc', '#96969c', '#242426', '#38383a', '#30d158', '#ff6961'];
 		const PAPER = ['#f0e7d5', '#e6ddcc', '#f5eee1', '#faf5eb', '#eae1cf', '#e3d9c6', '#2e241a', '#453b30', '#594f43', '#6c6256', '#4f463b', '#62584c', '#d8cfbe', '#c0b6a6', '#4f6b3a', '#9c2b1b'];
 		const view = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 		const settings = (patch) => view.request.patch(`${app.url}/api/settings`, { data: patch, headers: { origin: app.url } });

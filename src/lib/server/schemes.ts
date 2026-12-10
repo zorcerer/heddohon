@@ -181,7 +181,7 @@ function colourAt(raw: Record<string, unknown>, key: string, fallback?: string):
 
 /**
  * A tone the file states in place of the one made for it. Held to 4.5:1 on the
- * ground, where the themes' own are measured: Liquid's faint tone holds 4.55:1
+ * ground, where the themes' own are measured: Liquid's faint tone holds 4.98:1
  * there and 4.33:1 on its surface.
  */
 function toneAt(raw: Record<string, unknown>, key: string, ground: string, made: () => string, label = key): string {

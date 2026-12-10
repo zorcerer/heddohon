@@ -21,7 +21,7 @@
 import Database from 'better-sqlite3';
 import { rmSync } from 'node:fs';
 import { FEATURES_VERSION, VECTOR_LENGTH } from './features.ts';
-import type { SongFeatures } from './features.ts';
+import type { SongFeatures, SongKey } from './features.ts';
 
 /**
  * Raised when the table's shape changes. The file is disposable, so a file
@@ -156,16 +156,25 @@ export class AnalysisStore {
 	}
 
 	/**
-	 * The song's measured loudness in LUFS, as the file is now, or null: never
-	 * measured, stale, or failed. Reads one column, for every song the music
-	 * server sends (`results.ts`).
+	 * The song's measured loudness in LUFS, tempo and key, as the file is now,
+	 * or null: never measured, stale, or failed. Reads a few columns, for every
+	 * song the music server sends (`results.ts`).
 	 */
-	loudnessOf(song: SongRef): number | null {
+	measuredOf(song: SongRef): { loudness: number | null; tempo: number | null; tempoConfidence: number | null; key: SongKey | null } | null {
 		const row = this.#open()
-			.prepare('SELECT file_key, version, loudness FROM song_features WHERE backend = ? AND song_id = ? AND error IS NULL')
-			.get(song.backend, song.songId) as Pick<Row, 'file_key' | 'version' | 'loudness'> | undefined;
+			.prepare(
+				'SELECT file_key, version, loudness, tempo, tempo_confidence, key_tonic, key_minor FROM song_features WHERE backend = ? AND song_id = ? AND error IS NULL'
+			)
+			.get(song.backend, song.songId) as
+			| Pick<Row, 'file_key' | 'version' | 'loudness' | 'tempo' | 'tempo_confidence' | 'key_tonic' | 'key_minor'>
+			| undefined;
 		if (!row || row.file_key !== song.fileKey || row.version !== FEATURES_VERSION) return null;
-		return row.loudness;
+		return {
+			loudness: row.loudness,
+			tempo: row.tempo,
+			tempoConfidence: row.tempo_confidence,
+			key: row.key_tonic === null ? null : { tonic: row.key_tonic, minor: Boolean(row.key_minor) }
+		};
 	}
 
 	/**

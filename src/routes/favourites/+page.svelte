@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { albumTitle } from '#lib/releases.ts';
 	import { page as pageState } from '$app/state';
 	import Icon from '#lib/components/Icon.svelte';
 	import MediaCard from '#lib/components/MediaCard.svelte';
@@ -20,6 +21,10 @@
 	 * The favourites, or a promise of them on a first read (#344): the
 	 * heading is drawn at once and the list when it arrives. Kept once
 	 * arrived, for the play button in the heading.
+	 *
+	 * A promise clears what was shown. Kept until it arrived, the last tab's
+	 * list stayed under the new tab's address: Albums showed the tracks, and
+	 * went on showing them where the read failed or was cut short.
 	 */
 	let view = $state<FavouritesView | null>(null);
 	let failed = $state(false);
@@ -30,6 +35,7 @@
 			view = given;
 			return;
 		}
+		view = null;
 		let current = true;
 		given.then(
 			(arrived) => {
@@ -152,7 +158,7 @@
 				{#each shown.albums.items as album (album.id)}
 					<MediaCard
 						href="/albums/{album.id}"
-						title={album.name}
+						title={albumTitle(album)}
 						subtitle={album.artist}
 						coverArt={album.coverArt}
 						transitionId={album.id}

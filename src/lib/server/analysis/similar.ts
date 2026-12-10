@@ -121,6 +121,46 @@ export async function soundAlikeAlbums(
 	return [...albums.values()];
 }
 
+/** The songs a "Sounds like this" mix holds, the seed first among them (issue #323). */
+export const SOUND_MIX = 30;
+
+/**
+ * A mix of songs that sound like `seed` (issue #323): the seed, then its
+ * nearest neighbours the asking account may see, looked up with its own login
+ * (invariant 10), with no album holding more than a third of the mix, so one
+ * record of near-identical takes does not take it over. Asks for four times
+ * what it keeps: some are hidden, and the cap passes over more.
+ */
+export async function soundAlikeMix(
+	index: SoundIndex,
+	/** The songs of these ids the asking account may see, with its own login. */
+	lookup: (ids: string[]) => Promise<Song[]>,
+	seed: Song,
+	count = SOUND_MIX
+): Promise<Song[]> {
+	if (!index.has(seed.id)) return [];
+	const nearest = index.nearest([seed.id], count * 4);
+	if (nearest.length === 0) return [];
+	const seen = new Map((await lookup(nearest)).map((song) => [song.id, song]));
+	const perAlbum = Math.floor(count / 3);
+	const albums = new Map<string, number>();
+	const take = (song: Song) => {
+		const album = song.albumId ?? `song:${song.id}`;
+		if ((albums.get(album) ?? 0) >= perAlbum) return false;
+		albums.set(album, (albums.get(album) ?? 0) + 1);
+		return true;
+	};
+	const mix = [seed];
+	take(seed);
+	for (const id of nearest) {
+		const song = seen.get(id);
+		if (!song || song.live || !take(song)) continue;
+		mix.push(song);
+		if (mix.length === count) break;
+	}
+	return mix.length > 1 ? mix : [];
+}
+
 /** A card for the song's album, from what the song carries. */
 function albumOf(song: Song): Album {
 	return {

@@ -20,14 +20,43 @@
 
 	const monthName = (month: number, style: 'long' | 'short' = 'long') =>
 		new Date(Date.UTC(2024, month - 1, 1)).toLocaleDateString(undefined, { month: style, timeZone: 'UTC' });
-	const title = $derived(data.month === null ? String(data.year) : `${monthName(data.month)} ${data.year}`);
-	const than = $derived(data.month === null ? `${data.year - 1}` : monthName(data.month === 1 ? 12 : data.month - 1));
+	const DAY_MS = 24 * HOUR_MS;
+	/** The span of days asked for, both ends included, as the browser's language writes one. */
+	const span = (from: number, to: number) =>
+		new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).formatRange(from, to - DAY_MS);
+	const days = $derived(Math.round((data.to - data.from) / DAY_MS));
+	const title = $derived(
+		data.kind === 'days' ? span(data.from, data.to) : data.month === null ? String(data.year) : `${monthName(data.month)} ${data.year}`
+	);
+	const than = $derived(
+		data.kind === 'days'
+			? `the ${days === 1 ? 'day' : `${days.toLocaleString()} days`} before`
+			: data.month === null
+				? `${data.year - 1}`
+				: monthName(data.month === 1 ? 12 : data.month - 1)
+	);
+	/** What the period is called in a label: a year, a month, or these days. */
+	const unit = $derived(data.kind === 'days' ? (days === 1 ? 'day' : `${days.toLocaleString()} days`) : data.month === null ? 'year' : 'month');
+
+	/** A day of the custom span as the date fields take it. */
+	const field = (at: number) => new Date(at).toISOString().slice(0, 10);
+	let customFrom = $state('');
+	let customTo = $state('');
+	$effect.pre(() => {
+		customFrom = field(data.from);
+		customTo = field(Math.min(data.to, data.now) - (data.to > data.now ? 0 : DAY_MS));
+	});
 
 	/** The year or month before and after, as links; none past the current one. */
 	const step = $derived.by(() => {
 		const at = (year: number, month: number | null) => (month === null ? `?year=${year}` : `?year=${year}&month=${month}`);
 		const nowYear = new Date(data.now).getUTCFullYear();
 		const nowMonth = new Date(data.now).getUTCMonth() + 1;
+		if (data.kind === 'days') {
+			const length = data.to - data.from;
+			const starting = (from: number) => `?from=${field(from)}&to=${field(from + length - DAY_MS)}`;
+			return { back: starting(data.from - length), on: data.to <= data.now ? starting(data.to) : null };
+		}
 		if (data.month === null) {
 			return { back: at(data.year - 1, null), on: data.year < nowYear ? at(data.year + 1, null) : null };
 		}
@@ -135,7 +164,7 @@
 		context.textBaseline = 'alphabetic';
 		context.fillStyle = muted;
 		context.font = `500 34px ${body}`;
-		context.fillText(data.month === null ? 'My year in music' : 'My month in music', M, 130);
+		context.fillText(data.kind === 'days' ? 'My music' : data.month === null ? 'My year in music' : 'My month in music', M, 130);
 		context.fillStyle = strong;
 		context.font = `700 104px ${display}`;
 		context.fillText(fit(context, title, W - 2 * M), M, 240);
@@ -183,7 +212,11 @@
 		return canvas;
 	}
 
-	const fileName = $derived(`heddohon-recap-${data.year}${data.month === null ? '' : `-${String(data.month).padStart(2, '0')}`}.png`);
+	const fileName = $derived(
+		data.kind === 'days'
+			? `heddohon-recap-${field(data.from)}-to-${field(data.to - DAY_MS)}.png`
+			: `heddohon-recap-${data.year}${data.month === null ? '' : `-${String(data.month).padStart(2, '0')}`}.png`
+	);
 
 	async function picture(): Promise<Blob | null> {
 		await document.fonts?.ready;
@@ -230,10 +263,10 @@
 		<h1 class="hh-display">{title}</h1>
 		<ListeningTabs />
 		<nav class="periods" aria-label="Period">
-			<a class="chip" href={step.back} data-sveltekit-reset="false" aria-label="The {data.month === null ? 'year' : 'month'} before">
+			<a class="chip" href={step.back} data-sveltekit-reset="false" aria-label="The {unit} before">
 				<Icon name="chevron-left" size={14} />
 			</a>
-			{#if data.month === null}
+			{#if data.kind !== 'month'}
 				{#each data.years.slice(0, 6) as year (year)}
 					<a class="chip" class:active={year === data.year} aria-current={year === data.year ? 'page' : undefined} href="?year={year}" data-sveltekit-reset="false">{year}</a>
 				{/each}
@@ -241,11 +274,29 @@
 				<a class="chip" href="?year={data.year}" data-sveltekit-reset="false">All of {data.year}</a>
 			{/if}
 			{#if step.on}
-				<a class="chip" href={step.on} data-sveltekit-reset="false" aria-label="The {data.month === null ? 'year' : 'month'} after">
+				<a class="chip" href={step.on} data-sveltekit-reset="false" aria-label="The {unit} after">
 					<Icon name="chevron-right" size={14} />
 				</a>
 			{/if}
 		</nav>
+		<!-- Any span of days, from the first kept play to today. -->
+		<form class="custom" method="GET" data-sveltekit-reset="false">
+			<label>
+				<span>From</span>
+				<input class="hh-input" type="date" name="from" bind:value={customFrom} min={data.first === null ? undefined : field(data.first)} max={field(data.now)} required />
+			</label>
+			<label>
+				<span>To</span>
+				<input class="hh-input" type="date" name="to" bind:value={customTo} min={customFrom} max={field(data.now)} required />
+			</label>
+			<button class="hh-button" type="submit">Show</button>
+			{#if stats.plays > 0}
+				<a class="hh-button hh-button--primary story" href="/stats/recap/story{data.query}">
+					<Icon name="play" size={16} />
+					Play the story
+				</a>
+			{/if}
+		</form>
 	</header>
 
 	{#if stats.plays === 0}
@@ -372,7 +423,7 @@
 			{/if}
 		</div>
 
-		<section class="card" aria-label="A card to share">
+		<section class="card" id="card" aria-label="A card to share">
 			<h2>A card to share</h2>
 			<div class="card-actions">
 				<button class="hh-button hh-button--primary" type="button" onclick={save} disabled={!when}>
@@ -411,6 +462,28 @@
 	h2 {
 		margin: 0 0 var(--space-3);
 		font-size: 1rem;
+	}
+
+	.custom {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: var(--space-2);
+	}
+
+	.custom label {
+		display: grid;
+		gap: var(--space-1);
+		font-size: 0.75rem;
+		color: var(--text-muted);
+	}
+
+	.custom input {
+		width: auto;
+	}
+
+	.custom .story {
+		margin-left: auto;
 	}
 
 	.periods {
