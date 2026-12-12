@@ -1517,6 +1517,11 @@
 			background: rgb(38 30 22 / 0.72);
 		}
 
+		/* Terminal's light scheme the same way, smoked in its ink. */
+		:global([data-theme='terminal'][data-scheme='heddohon-light']) .app::after {
+			background: rgb(17 19 21 / 0.72);
+		}
+
 		/*
 		 * The content cell runs the length of the page here and passes behind
 		 * the dock, and a layer fading behind glass darkens it in Safari and

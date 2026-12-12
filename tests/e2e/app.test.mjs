@@ -371,6 +371,12 @@ describe('settings', () => {
 			assert.match(html, /<html[^>]* data-theme="terminal" data-scheme="tokyo-night" data-accent="green" data-dots="off" data-art="duotone"/);
 			// The bar a phone draws around the page is the scheme's ground.
 			assert.match(html, /name="theme-color" content="#1a1b26"/);
+			// Terminal's own turned light (#386), with its pale ground.
+			assert.equal((await (await user.json('/api/settings', 'PATCH', { scheme: 'heddohon-light' })).json()).scheme, 'heddohon-light');
+			const light = (await user.page('/albums')).html;
+			assert.match(light, /<html[^>]* data-scheme="heddohon-light"/);
+			assert.match(light, /name="theme-color" content="#f4f5f6"/);
+			await user.json('/api/settings', 'PATCH', { scheme: 'tokyo-night' });
 
 			const bogus = await (
 				await user.json('/api/settings', 'PATCH', { scheme: '"><script>alert(3)</script>', accent: '"><script>alert(1)</script>', dots: '#fff', playerArt: '"><script>alert(2)</script>' })
@@ -866,6 +872,46 @@ describe('the home page', () => {
 			assert.match(featured, /Album 0/, explain('the latest addition is missing'));
 			// Album 0 is from 2000 in the mock.
 			assert.doesNotMatch(featured, /2000/);
+		});
+	});
+
+	/*
+	 * #386: the shelves in an order of the account's, and some hidden, with
+	 * nothing asked for what a hidden one would show.
+	 */
+	test('the shelves come in the account\'s order, and a hidden one is neither drawn nor asked for', async () => {
+		await asFreshAccount('shelves', async (client) => {
+			const fresh = await (await client.json('/api/settings', 'PATCH', {})).json();
+			assert.deepEqual(fresh.homeShelves, ['recentlyAdded', 'onRepeat', 'rediscover', 'onThisDay', 'mixes', 'newReleases', 'favourites', 'discover']);
+			assert.deepEqual(fresh.homeHidden, []);
+			let { html } = await client.page('/');
+			assert.ok(html.indexOf('>Recently added<') > 0 && html.indexOf('>Recently added<') < html.indexOf('>On repeat<'), explain('the usual order'));
+			assert.match(html, /Song 0a/, 'the favourites are shown');
+
+			// Known names alone, each once; one left out keeps its usual place after the rest.
+			const saved = await (
+				await client.json('/api/settings', 'PATCH', {
+					homeShelves: ['onRepeat', 'favourites', '__proto__', 'onRepeat', 7],
+					homeHidden: ['favourites', 'nonsense', 'favourites']
+				})
+			).json();
+			assert.deepEqual(saved.homeShelves, ['onRepeat', 'favourites', 'recentlyAdded', 'rediscover', 'onThisDay', 'mixes', 'newReleases', 'discover']);
+			assert.deepEqual(saved.homeHidden, ['favourites']);
+			// A patch of something else keeps both.
+			const kept = await (await client.json('/api/settings', 'PATCH', { gridSize: 'compact' })).json();
+			assert.deepEqual([kept.homeShelves, kept.homeHidden], [saved.homeShelves, saved.homeHidden]);
+
+			subsonic.calls.reset();
+			({ html } = await client.page('/'));
+			assert.ok(html.indexOf('>On repeat<') > 0 && html.indexOf('>On repeat<') < html.indexOf('>Recently added<'), explain('On repeat comes first'));
+			assert.doesNotMatch(html, /Song 0a/, 'the favourites are hidden');
+			assert.equal(subsonic.calls.get('getStarred2') ?? 0, 0, 'the favourites are not read');
+
+			await client.json('/api/settings', 'PATCH', { homeHidden: ['onRepeat'] });
+			({ html } = await client.page('/'));
+			assert.doesNotMatch(html, />On repeat</);
+			assert.match(html, />Recently added</);
+			assert.match(html, /Song 0a/);
 		});
 	});
 });

@@ -3,7 +3,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { afterNavigate, refreshAll, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import Cover from '#lib/components/Cover.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -20,6 +20,7 @@
 	import { APP_KINDS, APP_RELEASES, installer, INSTALL_STEPS } from '#lib/client/install.svelte.ts';
 	import { formatBytes, formatLongDuration } from '#lib/client/format.ts';
 	import type { ReportStatus } from '#lib/server/libraryreport.ts';
+	import { HOME_SHELF_NAMES, type HomeShelf } from '#lib/homeshelves.ts';
 
 	// The choices of the selects below, as each names them.
 	const THEMES = [
@@ -30,6 +31,7 @@
 	] as const;
 	const TERMINAL_SCHEME_OPTIONS = [
 		{ value: 'heddohon', label: 'Heddohon' },
+		{ value: 'heddohon-light', label: 'Heddohon Light' },
 		{ value: 'nord', label: 'Nord' },
 		{ value: 'dracula', label: 'Dracula' },
 		{ value: 'gruvbox', label: 'Gruvbox' },
@@ -184,7 +186,7 @@
 	/** The colour schemes from files for the chosen theme, other than Terminal (`schemes.ts`). */
 	const themeSchemes = $derived(data.customSchemes.filter((scheme) => scheme.base === settings.theme));
 	/** Terminal's own schemes, written into `terminal-schemes.css`. */
-	const TERMINAL_SCHEMES = ['heddohon', 'nord', 'dracula', 'gruvbox', 'catppuccin', 'tokyo-night', 'solarized', 'one-dark', 'monokai', 'everforest'];
+	const TERMINAL_SCHEMES = ['heddohon', 'heddohon-light', 'nord', 'dracula', 'gruvbox', 'catppuccin', 'tokyo-night', 'solarized', 'one-dark', 'monokai', 'everforest'];
 	/**
 	 * A scheme colours one theme. A theme changed to one it does not colour goes
 	 * back to that theme's own colours, so the scheme menu never shows a value it
@@ -344,6 +346,41 @@
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ newReleases: on })
 		}).catch(() => undefined);
+	}
+	/*
+	 * The home page's shelves (issue #386): their order and which are hidden,
+	 * saved as each is changed. New releases is listed only where the server
+	 * offers it; a move steps over it where it is not.
+	 */
+	let homeShelves = $state<HomeShelf[]>(untrack(() => data.settings.homeShelves));
+	let homeHidden = $state<HomeShelf[]>(untrack(() => data.settings.homeHidden));
+	const listedShelf = (shelf: HomeShelf) => shelf !== 'newReleases' || data.newReleasesOffered;
+	const listedShelves = $derived(homeShelves.filter(listedShelf));
+	async function saveShelves() {
+		await fetch('/api/settings', {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ homeShelves, homeHidden })
+		}).catch(() => undefined);
+	}
+	function showShelf(shelf: HomeShelf, on: boolean) {
+		homeHidden = on ? homeHidden.filter((other) => other !== shelf) : [...homeHidden, shelf];
+		void saveShelves();
+	}
+	async function moveShelf(shelf: HomeShelf, by: -1 | 1) {
+		const order = [...homeShelves];
+		const from = order.indexOf(shelf);
+		let to = from + by;
+		while (to >= 0 && to < order.length && !listedShelf(order[to])) to += by;
+		if (to < 0 || to >= order.length) return;
+		[order[from], order[to]] = [order[to], order[from]];
+		homeShelves = order;
+		void saveShelves();
+		// The row is moved in the document, which takes the focus off its key:
+		// it goes back to the same key, or to the other one at the end of the list.
+		await tick();
+		const key = document.getElementById(`shelf-${shelf}-${by < 0 ? 'up' : 'down'}`) as HTMLButtonElement | null;
+		(key && !key.disabled ? key : document.getElementById(`shelf-${shelf}-${by < 0 ? 'down' : 'up'}`))?.focus();
 	}
 	/** The session lifetime in days where it is a whole number of them, and in hours otherwise. */
 	const sessionLifetime = $derived(
@@ -1181,6 +1218,49 @@
 			</section>
 
 			<!-- Outside the save form: nothing here is posted with it. -->
+			<section class="hh-card hh-glass group" id="home-page" hidden={shown !== 'appearance'}>
+				<div class="group-head">
+					<h2>Home page</h2>
+				</div>
+
+				<ol class="shelves">
+					{#each listedShelves as shelf, at (shelf)}
+						<li class="row switch shelf">
+							<span class="label" id="shelf-{shelf}">{HOME_SHELF_NAMES[shelf]}</span>
+							<span class="shelf-keys">
+								<button
+									class="hh-button step"
+									type="button"
+									id="shelf-{shelf}-up"
+									aria-label="Move {HOME_SHELF_NAMES[shelf]} up"
+									title="Move up"
+									disabled={at === 0}
+									onclick={() => void moveShelf(shelf, -1)}
+								>
+									<Icon name="chevron-up" size={16} />
+								</button>
+								<button
+									class="hh-button step"
+									type="button"
+									id="shelf-{shelf}-down"
+									aria-label="Move {HOME_SHELF_NAMES[shelf]} down"
+									title="Move down"
+									disabled={at === listedShelves.length - 1}
+									onclick={() => void moveShelf(shelf, 1)}
+								>
+									<Icon name="chevron-down" size={16} />
+								</button>
+								<Switch
+									label="Show {HOME_SHELF_NAMES[shelf]}"
+									checked={!homeHidden.includes(shelf)}
+									onchange={(on) => showShelf(shelf, on)}
+								/>
+							</span>
+						</li>
+					{/each}
+				</ol>
+			</section>
+
 			<section class="hh-card hh-glass group" id="install" hidden={shown !== 'appearance'}>
 				<div class="group-head">
 					<h2>Install the app</h2>
@@ -2672,6 +2752,37 @@
 		gap: var(--space-1);
 	}
 
+	.shelves {
+		display: grid;
+		gap: var(--space-3);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.shelf-keys {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+	}
+
+	/* The switch stands apart from the two keys that move the row. */
+	.shelf-keys > :last-child {
+		margin-left: var(--space-2);
+	}
+
+	.step {
+		width: 2rem;
+		height: 2rem;
+		padding: 0;
+		justify-content: center;
+		border-radius: 50%;
+	}
+
+	.step:disabled {
+		opacity: 0.35;
+	}
+
 	.install-ways {
 		display: flex;
 		flex-wrap: wrap;
@@ -3160,6 +3271,18 @@
 	}
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	/* The keys that move a shelf are glyphs alone: square, without the
+	   brackets a labelled button takes, as a shelf's own arrows are. */
+	:global([data-theme='terminal']) .step {
+		border-radius: var(--r-sm);
+		color: var(--text-muted);
+	}
+
+	:global([data-theme='terminal']) .step::before,
+	:global([data-theme='terminal']) .step::after {
+		content: none;
+	}
 
 	/* The tab that is open: the accent, on a rule of it. The other themes light
 	   the label, and this one has no glow to do it with. */

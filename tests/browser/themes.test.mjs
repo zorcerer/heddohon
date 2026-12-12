@@ -441,7 +441,7 @@ describe('Terminal, the default theme', () => {
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
 			const schemes = (await optionsOf(select(page, 'scheme'))).map(([value]) => value);
-			assert.equal(schemes.length, 10);
+			assert.equal(schemes.length, 11);
 			assert.equal(schemes[0], 'heddohon');
 			const measured = await page.evaluate((schemes) => {
 				const root = document.documentElement;
@@ -466,10 +466,12 @@ describe('Terminal, the default theme', () => {
 				};
 				const low = [];
 				const grounds = {};
+				const kinds = {};
 				for (const scheme of schemes) {
 					root.dataset.scheme = scheme;
 					root.dataset.accent = 'artwork';
 					grounds[scheme] = rgb('var(--bg-base)').join(',');
+					kinds[scheme] = getComputedStyle(root).colorScheme;
 					for (const tone of ['strong', 'default', 'muted', 'faint']) {
 						const found = ratio(`var(--text-${tone})`, 'var(--bg-surface)');
 						if (found < 4.5) low.push(`${scheme}: --text-${tone} at ${found.toFixed(2)}`);
@@ -485,11 +487,16 @@ describe('Terminal, the default theme', () => {
 					}
 				}
 				probe.remove();
-				return { low, grounds };
+				return { low, grounds, kinds };
 			}, schemes);
 			assert.deepEqual(measured.low, []);
-			// Ten grounds, so a scheme whose rules did not apply shows as a repeat.
-			assert.equal(new Set(Object.values(measured.grounds)).size, 10, JSON.stringify(measured.grounds));
+			// Eleven grounds, so a scheme whose rules did not apply shows as a repeat.
+			assert.equal(new Set(Object.values(measured.grounds)).size, 11, JSON.stringify(measured.grounds));
+			// The light one draws the browser's own parts (scrollbars, fields) light.
+			assert.deepEqual(
+				Object.entries(measured.kinds).filter(([, kind]) => kind === 'light').map(([scheme]) => scheme),
+				['heddohon-light']
+			);
 
 			// Chosen and saved, it is on the root and the bar a phone draws is its ground.
 			await page.reload({ waitUntil: 'networkidle' });

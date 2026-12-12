@@ -818,3 +818,53 @@ describe("the themes' own colours", () => {
 		}
 	});
 });
+
+/*
+ * #386: the home page's shelves are moved and hidden under Settings,
+ * Appearance, each change saved as it is made, and the home page follows.
+ */
+describe('the home page\'s shelves', () => {
+	// Waits for the save `change` sets off, then reads what was stored. The
+	// page does not read the answer, and Playwright waited on its body forever.
+	async function saved(page, change) {
+		const answered = page.waitForResponse((response) => response.url().endsWith('/api/settings') && response.request().method() === 'PATCH');
+		await change();
+		await answered;
+		return (await context.request.get(`${app.url}/api/settings`)).json();
+	}
+
+	test('a shelf moved up and one hidden in Settings are so on the home page, and the key keeps the focus', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const card = page.locator('#home-page');
+			await card.waitFor();
+			const names = () => card.locator('li .label').allTextContents();
+			assert.deepEqual((await names()).slice(0, 2), ['Recently added', 'On repeat']);
+			// At the top, it cannot go further up.
+			assert.equal(await card.getByRole('button', { name: 'Move Recently added up' }).isDisabled(), true);
+
+			const moved = await saved(page, () => card.getByRole('button', { name: 'Move On repeat up' }).click());
+			assert.deepEqual(moved.homeShelves.slice(0, 2), ['onRepeat', 'recentlyAdded']);
+			assert.deepEqual((await names()).slice(0, 2), ['On repeat', 'Recently added']);
+			// Moved to the top, its up key is off, so the focus is on its down key.
+			assert.equal(await page.evaluate(() => document.activeElement?.id), 'shelf-onRepeat-down');
+
+			const hidden = await saved(page, () => card.getByRole('switch', { name: 'Show Something different' }).click());
+			assert.deepEqual(hidden.homeHidden, ['discover']);
+
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			const headings = await page.locator('.page h2').allTextContents();
+			const at = (name) => headings.findIndex((heading) => heading.trim() === name);
+			assert.ok(at('On repeat') >= 0 && at('On repeat') < at('Recently added'), JSON.stringify(headings));
+			assert.equal(at('Something different'), -1, JSON.stringify(headings));
+		} finally {
+			await context.request.patch(`${app.url}/api/settings`, {
+				data: { homeShelves: [], homeHidden: [] },
+				headers: { origin: app.url }
+			});
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
