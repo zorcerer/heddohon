@@ -6,6 +6,7 @@ import { config } from './config';
 import { now, store } from './db';
 import { FEATURE_IDS, type FeatureId } from './features';
 import { OWN_GROUND, customSchemes } from './schemes';
+import { HOME_SHELVES, hiddenShelves, shelfOrder, type HomeShelf } from '#lib/homeshelves.ts';
 import type { AlbumSort } from '#lib/types.ts';
 
 /**
@@ -23,13 +24,15 @@ export type ThemeName = 'terminal' | 'dark' | 'light' | 'phosphor';
 const ACCENTS = ['artwork', 'green', 'amber', 'cyan', 'violet', 'rose', 'white'] as const;
 
 /**
- * Terminal's colour schemes: its own, and nine editor themes whose grounds,
- * text tones and six accents are in `terminal-schemes.css`. A fixed list for
- * the reason the accents are one: the name is written into the HTML. Those
- * an administrator adds as files (`schemes.ts`) are offered beside them.
+ * Terminal's colour schemes: its own, its own turned light, and nine editor
+ * themes, whose grounds, text tones and six accents are in
+ * `terminal-schemes.css`. A fixed list for the reason the accents are one:
+ * the name is written into the HTML. Those an administrator adds as files
+ * (`schemes.ts`) are offered beside them.
  */
 const SCHEMES = [
 	'heddohon',
+	'heddohon-light',
 	'nord',
 	'dracula',
 	'gruvbox',
@@ -121,6 +124,16 @@ export interface UserSettings {
 	 */
 	newReleases: boolean;
 	/**
+	 * The home page's shelves in the account's order, every one of them,
+	 * shown or not (`homeshelves.ts`).
+	 */
+	homeShelves: HomeShelf[];
+	/**
+	 * The shelves the account has hidden from its home page. The server does
+	 * not ask for what a hidden shelf would show.
+	 */
+	homeHidden: HomeShelf[];
+	/**
 	 * The optional features (`features.ts`) this account, as an administrator,
 	 * has been told of on its home page or has saved under Settings, Server, Features.
 	 * One that is off and not in here is told of once.
@@ -203,6 +216,7 @@ export const THEME_GROUND: Record<ThemeName, string> = {
 /** The same for Terminal under a colour scheme: `--bg-base` of each in `terminal-schemes.css`. */
 const SCHEME_GROUND: Record<(typeof SCHEMES)[number], string> = {
 	heddohon: THEME_GROUND.terminal,
+	'heddohon-light': '#f4f5f6',
 	nord: '#2e3440',
 	dracula: '#282a36',
 	gruvbox: '#282828',
@@ -241,6 +255,8 @@ const DEFAULT_SETTINGS: UserSettings = {
 	historyOtherApps: true,
 	// Off until the account turns it on: it sends what it plays to a third party.
 	newReleases: false,
+	homeShelves: [...HOME_SHELVES],
+	homeHidden: [],
 	featuresSeen: [],
 	libraries: [],
 	// Off until the account turns it on: it shows the other accounts more of it.
@@ -351,6 +367,9 @@ function sanitizeSettings(input: unknown, base: UserSettings = defaultSettings()
 			raw.historyDays === 0 || raw.historyDays === 90 || raw.historyDays === 365 ? raw.historyDays : base.historyDays,
 		historyOtherApps: flag('historyOtherApps'),
 		newReleases: flag('newReleases'),
+		// Known shelves alone, each once; an order that leaves one out has it at its usual place.
+		homeShelves: shelfOrder(Array.isArray(raw.homeShelves) ? raw.homeShelves : base.homeShelves),
+		homeHidden: Array.isArray(raw.homeHidden) ? hiddenShelves(raw.homeHidden) : base.homeHidden,
 		// Known ids alone, each once.
 		featuresSeen: Array.isArray(raw.featuresSeen)
 			? FEATURE_IDS.filter((id) => (raw.featuresSeen as unknown[]).includes(id))

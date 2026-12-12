@@ -72,6 +72,7 @@ export type SchemeBase = (typeof BASES)[keyof typeof BASES];
 /** The built-in schemes' names, which a file may not take (`SCHEMES` in `settings.ts`). */
 const RESERVED = new Set([
 	'heddohon',
+	'heddohon-light',
 	'nord',
 	'dracula',
 	'gruvbox',

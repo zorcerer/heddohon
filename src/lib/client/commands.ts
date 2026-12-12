@@ -119,6 +119,7 @@ export const EQ_WORDS = ['on', 'off', ...Object.keys(EQ_PRESETS)] as const;
 export const THEMES = ['terminal', 'liquid', 'paper', 'phosphor'] as const;
 export const SCHEMES = [
 	'heddohon',
+	'heddohon-light',
 	'nord',
 	'dracula',
 	'gruvbox',
