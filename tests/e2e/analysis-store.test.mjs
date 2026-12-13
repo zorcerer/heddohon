@@ -131,6 +131,28 @@ describe('the analysis store', { skip }, () => {
 		]);
 	});
 
+	test('a pass over a library asks about a song at a time without growing the process', () => {
+		/*
+		 * The job lists the library at every start and asks `settled` of each
+		 * song in one synchronous pass, a fully analysed one too. Asked with a
+		 * statement prepared per call, the process held every statement until
+		 * the pass ended: 50,000 calls took it from 51MB to 595MB on
+		 * 2026-12-13, and a start-up pass over a few thousand songs left it 860MB
+		 * resident. Prepared once, the same calls stay within a few MB.
+		 */
+		// A library that is measured, as the job finds it at a start after weeks
+		// of analysis, and then songs that are not.
+		for (let i = 0; i < 2_000; i++) store.put({ backend: 'jellyfin', songId: `known-${i}`, fileKey: 'k' }, measured(i + 10));
+		const before = process.memoryUsage().rss;
+		let settled = 0;
+		for (let i = 0; i < 20_000; i++) {
+			settled += store.settled({ backend: 'jellyfin', songId: i < 2_000 ? `known-${i}` : `song-${i}`, fileKey: 'k' }) ? 1 : 0;
+		}
+		const grown = process.memoryUsage().rss - before;
+		assert.equal(settled, 2_000, 'the measured songs are not reported as settled');
+		assert.ok(grown < 64 * 1024 * 1024, `the pass grew the process by ${Math.round(grown / 1048576)}MB`);
+	});
+
 	test('a reset removes the file and leaves a working, empty store', () => {
 		store.reset();
 		assert.equal(existsSync(file), false);

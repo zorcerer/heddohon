@@ -3107,13 +3107,18 @@ describe('release years', () => {
 	test('an album shows the year it first came out, not its edition\'s', async () => {
 		const { response, html } = await user.page('/albums/al29');
 		assert.equal(response.status, 200, explain('album page failed'));
-		assert.match(html, /1979/);
-		assert.ok(!html.includes('2009'), 'the edition year is still shown');
+		// The year in the album's own line. Searched over the whole document, the
+		// edition's year was found in the build's version stamp instead, whose
+		// digits change with every build (it failed on 2026-12-13).
+		const meta = /<p class="meta[^"]*">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '';
+		assert.match(meta, /1979/, explain('the album\'s year is missing'));
+		assert.doesNotMatch(meta, /2009/, 'the edition year is still shown');
 	});
 
 	test('an original date without a year leaves the edition\'s year', async () => {
 		const { html } = await user.page('/albums/al28');
-		assert.match(html, /2008/);
+		// The same line as above, so the stamp cannot make it pass either.
+		assert.match(/<p class="meta[^"]*">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '', /2008/);
 	});
 
 	// #386: the version is on a line of its own under the title, not in it.
