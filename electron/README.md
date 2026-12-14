@@ -26,13 +26,26 @@ anyway**. A browser may also warn about the download.
 
 ## Updates
 
-The app does not update itself: each of those is a file you replace with the
-newer one. It asks GitHub once per start for the latest release. A newer one
-is said once in a dialog, with **Get it** opening its page, and stays listed
-in the menu (press Alt, then Heddohon). **Check for updates…** in the same
-menu asks at once, and says what it found: a newer release, with the way to
-it, or that this is the latest. `HEDDOHON_DESKTOP_NO_UPDATE_CHECK=1` in the
-app's environment stops it asking at the start.
+An installed Windows copy and an AppImage update themselves. The app asks
+GitHub once per start for the latest release, and for the update metadata the
+release carries: the version, the file for this system and architecture, and
+the SHA-512 it must hash to. **Download and install** in the dialog downloads
+that file, shows its progress in a window of its own, and can be cancelled.
+The file is checked against its SHA-512; one that does not match is deleted
+and never run. **Restart and install** replaces the AppImage or runs the
+installer, and a downloaded update otherwise installs when the app quits, so
+the next start is the newer one.
+
+A portable `.exe` is replaced by hand: it runs from where it is, so the dialog
+says so and opens the release page. A copy run from an unpacked folder is the
+same. The newer release stays in the menu (press Alt, then Heddohon), where
+**Download Heddohon X** starts it, or **Version X is available** opens its
+page.
+
+**Check for updates…** in the same menu asks at once, and says what it found:
+a newer release and what it can do with it, or that this is the latest.
+`HEDDOHON_DESKTOP_NO_UPDATE_CHECK=1` in the app's environment stops it asking
+at the start.
 
 ## Back and Forward
 

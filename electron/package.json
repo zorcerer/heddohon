@@ -11,12 +11,19 @@
 		"email": "zorcerer@users.noreply.github.com"
 	},
 	"homepage": "https://github.com/zorcerer/heddohon",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/zorcerer/heddohon.git"
+	},
 	"main": "main.js",
 	"scripts": {
 		"start": "electron .",
 		"dist": "electron-builder --linux AppImage --x64 --arm64 --publish never",
 		"dist:win": "electron-builder --win nsis portable --x64 --publish never",
 		"test": "node --test \"test/*.test.mjs\""
+	},
+	"dependencies": {
+		"js-yaml": "^4.3.2"
 	},
 	"devDependencies": {
 		"electron": "^45.6.1",
@@ -42,6 +49,9 @@
 			"setup.js",
 			"login.html",
 			"login.js",
+			"update.html",
+			"update-page.js",
+			"update.js",
 			"build/icon.png"
 		],
 		"directories": {

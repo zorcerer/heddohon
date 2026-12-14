@@ -91,10 +91,14 @@ jobs:
           HEDDOHON_DESKTOP_BINARY: ${{ github.workspace }}/electron/dist/linux-unpacked/heddohon
         run: dbus-run-session -- xvfb-run -a npm test
 
+      # The update metadata goes with the packages: the app reads it to find
+      # this computer's file and the SHA-512 that file must hash to.
       - uses: actions/upload-artifact@v7
         with:
           name: heddohon-desktop-${{ env.VERSION }}
-          path: electron/dist/*.AppImage
+          path: |
+            electron/dist/*.AppImage
+            electron/dist/latest-linux*.yml
           if-no-files-found: error
           retention-days: 14
 
@@ -143,7 +147,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: heddohon-windows-${{ env.VERSION }}
-          path: electron/dist/*.exe
+          path: |
+            electron/dist/*.exe
+            electron/dist/latest.yml
           if-no-files-found: error
           retention-days: 14
 
@@ -170,4 +176,4 @@ jobs:
           path: packages
 
       - name: Attach to the release
-        run: gh release upload "v$VERSION" packages/*.AppImage packages/*.exe --repo "$GITHUB_REPOSITORY" --clobber
+        run: gh release upload "v$VERSION" packages/*.AppImage packages/*.exe packages/latest*.yml --repo "$GITHUB_REPOSITORY" --clobber
