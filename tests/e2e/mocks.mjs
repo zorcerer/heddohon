@@ -188,9 +188,16 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 		/**
 		 * What `getUser` says of the other accounts, by name, over an ordinary
 		 * account's roles (`streamRole` and nothing more). `null` for a name
-		 * makes `getUser` fail, as a server that will not say.
+		 * makes `getUser` fail, as a server that will not say. An account said
+		 * not to stream is refused by `stream` with error 50.
 		 */
 		roles: new Map(),
+		/**
+		 * Gonic 0.23.0: `getUser` says `streamRole: false` for every account
+		 * (the field is never set and has no `omitempty`), and `stream` plays
+		 * for all of them anyway.
+		 */
+		streamRoleUnreliable: false,
 		/** Every name a request signed in as, in order, accepted or not. */
 		seen: [],
 		/** Songs on each album from `getAlbum`, up to 26: `s1a`, `s1b`, `s1c` and on. */
@@ -805,11 +812,13 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 				{
 					const asked = p.get('username') ?? p.get('u');
 					if (asked === state.username) {
-						return send(ok({ user: { username: state.username, adminRole: state.admin, streamRole: true, downloadRole: state.downloads } }));
+						return send(
+							ok({ user: { username: state.username, adminRole: state.admin, streamRole: !state.streamRoleUnreliable, downloadRole: state.downloads } })
+						);
 					}
 					const roles = state.roles.get(asked);
 					if (roles === null) return send(failed(50, 'Not authorized'));
-					return send(ok({ user: { username: asked, adminRole: false, streamRole: true, ...roles } }));
+					return send(ok({ user: { username: asked, adminRole: false, streamRole: !state.streamRoleUnreliable, ...roles } }));
 				}
 			case 'download': {
 				// An album's ZIP as Navidrome sends it, without a length; a refusal is
@@ -844,6 +853,11 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 				return res.end(state.coverPadding ? Buffer.concat([cover, Buffer.alloc(state.coverPadding)]) : cover);
 			}
 			case 'stream': {
+				// An account `getUser` says may not stream is refused, as Navidrome
+				// does; Gonic says so of everyone and plays for everyone.
+				if (!state.streamRoleUnreliable && state.roles.get(p.get('u') ?? '')?.streamRole === false) {
+					return send(failed(50, 'User is not authorized for the given operation'));
+				}
 				// A check's own answer, for a stream that fails: true when it has answered.
 				if (state.onStream?.(p.get('id'), req, res)) return;
 				// A function is called for each request, with the song's id: a body that

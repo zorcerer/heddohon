@@ -571,6 +571,45 @@ const SUBSONIC_EXTRA_ROLES: readonly (readonly [string, string])[] = [
 	['jukeboxRole', 'use the jukebox']
 ];
 
+/**
+ * Whether the account can play audio, asked of `stream.view` when `getUser`
+ * says it may not.
+ *
+ * Gonic 0.23.0 answers `getUser` with `streamRole: false` for every account:
+ * its user struct carries the field without `omitempty` and never sets it,
+ * although every account streams (its source, checked 2026-12-14). A real
+ * refusal answers `stream.view` with error 50, or HTTP 403. Anything else,
+ * a library with no song to ask about among it, is "not known" (null), so an
+ * account is refused only when the server refuses it.
+ */
+async function streamAllowed(cred: StoredCredential): Promise<boolean | null> {
+	let songId: string | undefined;
+	try {
+		const body = await call<{ randomSongs?: { song?: unknown } }>(cred, 'getRandomSongs.view', { size: 1 });
+		const first = asArray(body.randomSongs?.song as Record<string, unknown>[] | undefined)[0];
+		songId = typeof first?.id === 'string' ? first.id : undefined;
+	} catch {
+		return null;
+	}
+	if (!songId) return null;
+	const response = await upstreamFetch(
+		endpoint(cred, 'stream.view', { id: songId, format: 'raw', maxBitRate: 0 }),
+		{ headers: { range: 'bytes=0-1' } }
+	);
+	const type = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+	if (response.ok && type === 'application/json') {
+		const payload = (await readJson(response).catch(() => null)) as SubsonicEnvelope<Record<string, unknown>> | null;
+		const body = payload?.['subsonic-response'];
+		return body?.status === 'failed' && body.error?.code === 50 ? false : null;
+	}
+	await response.body?.cancel().catch(() => undefined);
+	if (response.status === 200 || response.status === 206) {
+		const audio = type === '' || type.startsWith('audio/') || type.startsWith('video/') || type === 'application/octet-stream';
+		return audio ? true : null;
+	}
+	return response.status === 403 ? false : null;
+}
+
 const SORT_TO_LIST_TYPE: Record<AlbumQuery['sort'], string> = {
 	recentlyAdded: 'newest',
 	recentlyPlayed: 'recent',
@@ -634,9 +673,10 @@ export const subsonicBackend: MediaBackend = {
 		const body = await call<{ user?: Record<string, unknown> }>(cred, 'getUser.view', { username: cred.username });
 		const user = body.user ?? {};
 		const flag = (name: string) => (typeof user[name] === 'boolean' ? (user[name] as boolean) : null);
+		const reported = flag('streamRole');
 		return {
 			admin: flag('adminRole'),
-			stream: flag('streamRole'),
+			stream: reported === false ? await streamAllowed(cred) : reported,
 			extra: SUBSONIC_EXTRA_ROLES.filter(([role]) => user[role] === true).map(([, words]) => words)
 		};
 	},
