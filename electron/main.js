@@ -30,14 +30,17 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, net, safeStorage, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const { fileURLToPath } = require('node:url');
 const { originOf, compareVersions, parseHeaders, formatHeaders, classify } = require('./lib');
 const { Presence, stateOf, activityOf, coverArtArchive } = require('./discord');
 const { describeOutput } = require('./output');
+const { metadataName, installable, versionOf, parseMetadata, fileFor, assetFor, matches } = require('./update');
 
 const REPOSITORY = 'zorcerer/heddohon';
 const SETUP = path.join(__dirname, 'setup.html');
 const LOGIN = path.join(__dirname, 'login.html');
+const UPDATE = path.join(__dirname, 'update.html');
 /** What the server's page may ask the desktop for. `media` is not among them; see where the handlers are set. */
 const ALLOWED_PERMISSIONS = new Set(['speaker-selection', 'fullscreen', 'clipboard-sanitized-write', 'screen-wake-lock']);
 const CHECK_TIMEOUT_MS = 8000;
@@ -46,6 +49,10 @@ const UPDATE_CHECK_DELAY_MS = 5000;
 const SWITCH_NOTICE_DELAY_MS = 2000;
 /** `/healthz` is a few dozen bytes. Nothing longer is read. */
 const MAX_CHECK_BYTES = 64 * 1024;
+/** How long a download may go without an answer before it is given up. */
+const DOWNLOAD_IDLE_MS = 60 * 1000;
+/** How often the download's window hears its progress, at most. */
+const PROGRESS_MS = 200;
 
 /**
  * The Discord application the activity is shown under (issue #358), "Heddohon"
@@ -175,6 +182,15 @@ let notice = null;
 let pending = null;
 /** Origins the window was redirected to on its way to the server: the proxy's sign-in pages. */
 const signInOrigins = new Set();
+/** The newest release this start found, the file this computer takes from it, and whether it can install it. */
+let offered = null;
+/** A downloaded update that is checked and waits for the app to restart. */
+let readyUpdate = null;
+/** The download's window and its work, while one is going. */
+let updateWindow = null;
+let downloadJob = null;
+/** The version the progress window is downloading. */
+let updateVersion = null;
 
 function showSetup(message = null) {
 	notice = message;
@@ -407,16 +423,24 @@ function step(by) {
 	else history.goForward();
 }
 
-function buildMenu(update = null) {
+function buildMenu() {
+	// One line says what a newer release is, and what the menu does with it:
+	// install it when it is downloaded, download it when it can be, or open
+	// its page when this copy has to be replaced by hand.
+	const update = readyUpdate
+		? { label: `Restart to install Heddohon ${readyUpdate.version}`, click: () => void installAndRestart() }
+		: offered?.install && !offered.portable
+			? { label: `Download Heddohon ${offered.version}`, click: () => void downloadUpdate() }
+			: offered
+				? { label: `Version ${offered.version} is available`, click: () => openOutside(offered.url) }
+				: null;
 	const template = [
 		{
 			label: 'Heddohon',
 			submenu: [
 				{ label: 'Change server…', click: () => showSetup() },
 				{ type: 'separator' },
-				...(update
-					? [{ label: `Version ${update.version} is available`, click: () => openOutside(update.url) }, { type: 'separator' }]
-					: []),
+				...(update ? [update, { type: 'separator' }] : []),
 				{ label: `Version ${app.getVersion()}`, enabled: false },
 				{ label: 'Check for updates…', click: () => void checkForUpdate(true) },
 				{ type: 'separator' },
@@ -483,13 +507,16 @@ async function saySwitched() {
 /**
  * Asks GitHub for the latest release: once per start, and whenever Check for
  * updates is chosen from the menu. A newer one goes in the menu, where it
- * stays, and is said in a dialog whose Get it opens its page: once per release
- * for the check at the start, since the menu bar is hidden until Alt is
- * pressed, and every time for one that was asked for. Asked for, it also says
- * when this is the latest, or that GitHub could not be reached.
+ * stays, and is said in a dialog: once per release for the check at the start,
+ * since the menu bar is hidden until Alt is pressed, and every time for one
+ * that was asked for. Asked for, it also says when this is the latest, or that
+ * GitHub could not be reached.
  *
- * The app does not update itself: an AppImage, an installer or a portable .exe
- * is a file the person replaces.
+ * When the release carries the metadata electron-builder writes (`latest.yml`
+ * and the AppImage's `latest-linux*.yml`), the dialog offers to download and
+ * install it. The metadata names this computer's file and its SHA-512, and a
+ * file that does not match is never run. A portable .exe, and a copy run from
+ * an unpacked folder, are still replaced by hand.
  *
  * `HEDDOHON_DESKTOP_RELEASES` points the question elsewhere, for the suite.
  */
@@ -505,28 +532,377 @@ async function checkForUpdate(asked = false) {
 		});
 		if (!response.ok) return say('GitHub could not be asked', `It answered ${response.status}. The releases are at github.com/${REPOSITORY}/releases.`);
 		const latest = await response.json();
-		const version = String(latest.tag_name ?? '').replace(/^v/, '');
-		if (!/^\d+\.\d+\.\d+/.test(version)) return say('GitHub could not be asked', 'Its answer named no release.');
-		if (compareVersions(version, app.getVersion()) <= 0) return say('This is the latest release', `Heddohon ${app.getVersion()}.`);
-		const url = `https://github.com/${REPOSITORY}/releases/tag/v${version}`;
-		buildMenu({ version, url });
+		const version = versionOf(latest.tag_name);
+		if (!version) return say('GitHub could not be asked', 'Its answer named no release.');
+		if (compareVersions(version, app.getVersion()) <= 0) {
+			offered = null;
+			buildMenu();
+			return say('This is the latest release', `Heddohon ${app.getVersion()}.`);
+		}
+
+		// A portable .exe is replaced by hand even though Windows has an installer.
+		const portable = process.platform === 'win32' && Boolean(process.env.PORTABLE_EXECUTABLE_DIR || process.env.PORTABLE_EXECUTABLE_FILE);
+		offered = { version, url: `https://github.com/${REPOSITORY}/releases/tag/v${version}`, install: null, portable };
+		if (!portable && installable(process.platform, process.arch)) {
+			const metadata = assetFor(latest.assets, metadataName(process.platform, process.arch));
+			if (metadata) {
+				try {
+					const answer = await net.fetch(metadata.url, { credentials: 'omit' });
+					const parsed = answer.ok ? parseMetadata(await answer.text()) : null;
+					const file = parsed?.version === version ? fileFor(parsed, process.platform, process.arch) : null;
+					const asset = file && assetFor(latest.assets, file.url);
+					if (file && asset) offered.install = { file, asset };
+				} catch {
+					// Without its metadata the file cannot be checked: the releases page is the way.
+				}
+			}
+		}
+		buildMenu();
 		// Once per release for the check at the start; every time for one that was asked for.
 		if ((!asked && config.toldVersion === version) || !win || win.isDestroyed()) return;
 		config.toldVersion = version;
 		saveConfig();
-		const { response: choice } = await dialog.showMessageBox(win, {
-			type: 'info',
-			title: 'Heddohon',
-			message: `Heddohon ${version} is available`,
-			detail: `This is ${app.getVersion()}. The newer app is on the releases page. It stays listed in the menu (press Alt, then Heddohon).`,
-			buttons: ['Get it', 'Later'],
-			defaultId: 0,
-			cancelId: 1
-		});
-		if (choice === 0) openOutside(url);
+		await askToUpdate();
 	} catch {
 		// Offline, or GitHub not reachable: asked again at the next start.
 		say('GitHub could not be reached', 'Check the connection and try again.');
+	}
+}
+
+/** Says that a newer release is here, and starts the download when that is what was chosen. */
+async function askToUpdate() {
+	if (!offered || !win || win.isDestroyed()) return;
+	if (readyUpdate?.version === offered.version) return askToRestart();
+	const canInstall = Boolean(offered.install) && !offered.portable;
+	const detail = canInstall
+		? `This is ${app.getVersion()}. It downloads now and installs when the app restarts. The download can be cancelled.`
+		: offered.portable
+			? `This is ${app.getVersion()}. This copy runs from a portable .exe, which is replaced by hand. The newer file is on the releases page.`
+			: `This is ${app.getVersion()}. The newer app is on the releases page. It stays listed in the menu (press Alt, then Heddohon).`;
+	const { response } = await dialog.showMessageBox(win, {
+		type: 'info',
+		title: 'Heddohon',
+		message: `Heddohon ${offered.version} is available`,
+		detail,
+		buttons: canInstall ? ['Download and install', 'Later'] : ['Get it', 'Later'],
+		defaultId: 0,
+		cancelId: 1
+	});
+	if (response !== 0) return;
+	if (canInstall) void downloadUpdate();
+	else openOutside(offered.url);
+}
+
+/** Says that the file is downloaded and checked, and offers to restart into it. */
+async function askToRestart() {
+	if (!readyUpdate || !win || win.isDestroyed()) return;
+	const { response } = await dialog.showMessageBox(win, {
+		type: 'info',
+		title: 'Heddohon',
+		message: `Heddohon ${readyUpdate.version} is ready`,
+		detail: 'The update was downloaded and checked against its SHA-512. It is installed when the app restarts, or when it quits.',
+		buttons: ['Restart and install', 'Later'],
+		defaultId: 0,
+		cancelId: 1
+	});
+	if (response === 0) void installAndRestart();
+}
+
+/** Something went wrong while getting an update. The player keeps playing. */
+function reportUpdateError(message, detail) {
+	if (win && !win.isDestroyed()) void dialog.showMessageBox(win, { type: 'error', title: 'Heddohon', message, detail, buttons: ['OK'] });
+}
+
+/**
+ * Where the package is written. Beside the AppImage, so the rename at install
+ * is on the same disk; in the profile for Windows, where the installer copies
+ * it. `app` is the file an AppImage replaces.
+ */
+function downloadPath(install) {
+	if (process.platform === 'linux') {
+		const file = process.env.APPIMAGE;
+		if (!file) return null;
+		let app = file;
+		try {
+			app = fs.realpathSync(file);
+		} catch {
+			// Not there yet: the path as given is where the new one goes.
+		}
+		return { target: `${app}.update`, app };
+	}
+	if (process.platform === 'win32') {
+		const directory = path.join(app.getPath('userData'), 'updates');
+		const target = path.join(directory, path.basename(install.file.url));
+		try {
+			fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+			// An older release's installer, left from a download that was not installed, is no use now.
+			for (const name of fs.readdirSync(directory)) {
+				if (path.join(directory, name) !== target) fs.rmSync(path.join(directory, name), { recursive: true, force: true });
+			}
+		} catch {
+			return null;
+		}
+		return { target, app: null };
+	}
+	return null;
+}
+
+/** Whether the file can be written, which is not true of an AppImage in a directory its owner cannot change. */
+function canWrite(file) {
+	try {
+		fs.closeSync(fs.openSync(file, 'w', 0o600));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function createUpdateWindow() {
+	const window = new BrowserWindow({
+		parent: win ?? undefined,
+		width: 420,
+		height: 240,
+		resizable: false,
+		minimizable: false,
+		maximizable: false,
+		autoHideMenuBar: true,
+		backgroundColor: '#08090a',
+		title: 'Heddohon',
+		show: false,
+		webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+	});
+	updateWindow = window;
+	window.once('ready-to-show', () => window.showInactive());
+	window.on('closed', () => {
+		if (updateWindow !== window) return;
+		updateWindow = null;
+		// The window is the only way to see a download: closing it cancels it.
+		if (downloadJob) cancelDownload();
+	});
+	void window.loadFile(UPDATE);
+	return window;
+}
+
+/** Downloads the newer release to its place, watching it the whole way, and checks it when it is whole. */
+function downloadUpdate() {
+	if (!offered?.install) return;
+	if (downloadJob) {
+		if (updateWindow && !updateWindow.isDestroyed()) updateWindow.focus();
+		return;
+	}
+	const { version, install } = offered;
+	const where = downloadPath(install);
+	if (!where || !canWrite(where.target)) {
+		reportUpdateError(
+			'The update could not be saved',
+			process.platform === 'linux'
+				? `The app could not write beside ${where?.app ?? 'the AppImage'}. Get the new AppImage from the releases page.`
+				: 'The app could not write to its profile. Get the new app from the releases page.'
+		);
+		return;
+	}
+
+	updateVersion = version;
+	const window = createUpdateWindow();
+	const job = {
+		request: null,
+		stream: null,
+		window,
+		target: where.target,
+		app: where.app,
+		version,
+		install,
+		received: 0,
+		total: 0,
+		sent: 0,
+		idle: null,
+		done: false,
+		cancelled: false
+	};
+	downloadJob = job;
+
+	const fail = (message, detail) => {
+		if (job.done) return;
+		job.done = true;
+		clearTimeout(job.idle);
+		try {
+			job.request?.abort();
+		} catch {
+			// Already gone.
+		}
+		job.stream?.destroy();
+		try {
+			fs.unlinkSync(job.target);
+		} catch {
+			// Nothing was written.
+		}
+		if (downloadJob === job) downloadJob = null;
+		if (job.window && !job.window.isDestroyed()) job.window.destroy();
+		buildMenu();
+		reportUpdateError(message, detail);
+	};
+	const send = () => {
+		if (job.window.isDestroyed()) return;
+		job.window.webContents.send('update:progress', { received: job.received, total: job.total });
+	};
+	const resetIdle = () => {
+		clearTimeout(job.idle);
+		job.idle = setTimeout(() => fail('The update could not be downloaded', 'The connection stopped answering. Check the connection and try again.'), DOWNLOAD_IDLE_MS);
+	};
+	const finish = () => {
+		job.stream.end(async () => {
+			if (job.done) return;
+			clearTimeout(job.idle);
+			job.done = true;
+			let good = false;
+			try {
+				good = await matches(job.target, install.file.sha512);
+			} catch {
+				good = false;
+			}
+			// A cancel while the file was hashing has already removed it.
+			if (job.cancelled) return;
+			if (downloadJob === job) downloadJob = null;
+			if (!good) {
+				try {
+					fs.unlinkSync(job.target);
+				} catch {
+					// Already gone.
+				}
+				if (!job.window.isDestroyed()) job.window.destroy();
+				buildMenu();
+				reportUpdateError('The update did not match its checksum', 'The file was not installed. Get the new app from the releases page.');
+				return;
+			}
+			readyUpdate = { version: job.version, path: job.target, app: job.app, install };
+			if (!job.window.isDestroyed()) job.window.destroy();
+			buildMenu();
+			void askToRestart();
+		});
+	};
+
+	job.stream = fs.createWriteStream(where.target, { mode: 0o700 });
+	job.stream.on('error', () => fail('The update could not be saved', 'The download could not be written. Check that the disk has room.'));
+	resetIdle();
+
+	const request = net.request({ url: install.asset.url, redirect: 'follow', credentials: 'omit' });
+	job.request = request;
+	request.on('response', (response) => {
+		if (job.done) return response.resume();
+		if (response.statusCode !== 200) {
+			response.resume();
+			return fail('The update could not be downloaded', `GitHub answered ${response.statusCode}. Get the new app from the releases page.`);
+		}
+		const length = Number(Array.isArray(response.headers['content-length']) ? response.headers['content-length'][0] : response.headers['content-length']);
+		job.total = Number.isSafeInteger(length) && length > 0 ? length : install.file.size ?? 0;
+		send();
+		response.on('data', (chunk) => {
+			if (job.done) return;
+			job.received += chunk.length;
+			resetIdle();
+			if (!job.stream.write(chunk)) {
+				response.pause();
+				job.stream.once('drain', () => response.resume());
+			}
+			if (Date.now() - job.sent > PROGRESS_MS) {
+				job.sent = Date.now();
+				send();
+			}
+		});
+		response.on('end', finish);
+		response.on('error', () => fail('The update could not be downloaded', 'The connection failed. Check the connection and try again.'));
+	});
+	request.on('error', () => fail('The update could not be downloaded', 'GitHub could not be reached. Check the connection and try again.'));
+	request.end();
+}
+
+/** Stops the download and removes what it wrote. A cancel is not an error. */
+function cancelDownload() {
+	const job = downloadJob;
+	if (!job) return;
+	downloadJob = null;
+	job.done = true;
+	job.cancelled = true;
+	clearTimeout(job.idle);
+	try {
+		job.request?.abort();
+	} catch {
+		// Already gone.
+	}
+	job.stream?.destroy();
+	try {
+		fs.unlinkSync(job.target);
+	} catch {
+		// Nothing was written.
+	}
+	if (job.window && !job.window.isDestroyed()) job.window.destroy();
+	buildMenu();
+}
+
+/** Runs the Windows installer. `forceRun` starts the app again when it is done. */
+function launchInstaller(file, forceRun) {
+	return new Promise((resolve, reject) => {
+		const child = spawn(file, forceRun ? ['/S', '--force-run'] : ['/S'], { detached: true, stdio: 'ignore' });
+		child.once('spawn', () => {
+			child.unref();
+			resolve();
+		});
+		child.once('error', reject);
+	});
+}
+
+/** Installs the ready update and starts the app again. */
+async function installAndRestart() {
+	const update = readyUpdate;
+	if (!update) return;
+	readyUpdate = null;
+	if (process.platform === 'win32') {
+		try {
+			await launchInstaller(update.path, true);
+		} catch (error) {
+			readyUpdate = update;
+			buildMenu();
+			reportUpdateError('The update could not be installed', String(error?.message ?? error));
+			return;
+		}
+		buildMenu();
+		app.quit();
+		return;
+	}
+	try {
+		fs.chmodSync(update.path, 0o755);
+		fs.renameSync(update.path, update.app ?? process.env.APPIMAGE);
+	} catch (error) {
+		readyUpdate = update;
+		buildMenu();
+		reportUpdateError('The update could not be installed', String(error?.message ?? error));
+		return;
+	}
+	buildMenu();
+	restart();
+}
+
+/**
+ * Installs a ready update as the app goes, without starting it again. The
+ * next start is the newer one. A restart chosen in the dialog does not come
+ * here: `installAndRestart` has replaced the file or started the installer
+ * before the app exits.
+ */
+function installOnQuit() {
+	const update = readyUpdate;
+	if (!update) return;
+	readyUpdate = null;
+	try {
+		if (process.platform === 'win32') {
+			const child = spawn(update.path, ['/S'], { detached: true, stdio: 'ignore' });
+			child.on('error', () => undefined);
+			child.unref();
+		} else {
+			fs.chmodSync(update.path, 0o755);
+			fs.renameSync(update.path, update.app ?? process.env.APPIMAGE);
+		}
+	} catch {
+		// The app is going. The next start is the old one, and the check offers the update again.
 	}
 }
 
@@ -712,6 +1088,12 @@ ipcMain.handle('login:submit', (event, username, password) => {
 	answerLogin.submit(username === null ? null : { username: String(username), password: String(password ?? '') });
 });
 
+/* The download's window: its version, and the way out of a download. */
+ipcMain.handle('update:state', (event) => (fromOwnPage(event, UPDATE) ? { version: updateVersion } : null));
+ipcMain.handle('update:cancel', (event) => {
+	if (fromOwnPage(event, UPDATE)) cancelDownload();
+});
+
 if (!app.requestSingleInstanceLock()) {
 	app.quit();
 } else {
@@ -781,4 +1163,8 @@ if (!app.requestSingleInstanceLock()) {
 		event.preventDefault();
 		void Promise.race([presence.stop(), new Promise((resolve) => setTimeout(resolve, 1000))]).finally(() => app.quit());
 	});
+
+	// A downloaded update waits for the app to go. A restart chosen in the dialog
+	// has already replaced the file or started the installer, and left nothing here.
+	app.on('will-quit', () => installOnQuit());
 }

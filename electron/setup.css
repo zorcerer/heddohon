@@ -166,3 +166,20 @@ button.quiet {
 	color: var(--text);
 	border: 1px solid var(--edge);
 }
+
+progress {
+	width: 100%;
+	height: 6px;
+	accent-color: var(--accent);
+}
+
+progress::-webkit-progress-bar {
+	background: var(--ground);
+	border: 1px solid var(--edge);
+	border-radius: 3px;
+}
+
+progress::-webkit-progress-value {
+	background: var(--accent);
+	border-radius: 3px;
+}

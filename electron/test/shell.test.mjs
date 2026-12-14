@@ -8,7 +8,8 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -636,6 +637,217 @@ describe('a newer release', () => {
 			await second.close();
 			await same.close().catch(() => undefined);
 			rmSync(other, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('installing a newer release', { skip: process.platform === 'win32' && 'the Windows installer is not run from the suite' }, () => {
+	const choose = (app) =>
+		app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items.find((item) => item.label === 'Check for updates…').click());
+	const asked = (app) => app.evaluate(() => globalThis.__asked);
+
+	/** A release whose assets are the metadata the app reads and the AppImage it downloads. */
+	async function release(options = {}) {
+		const { createServer } = await import('node:http');
+		const version = options.version ?? '99.1.0';
+		const body = options.body ?? Buffer.from('the newer app'.repeat(40));
+		const slow = options.slow === true;
+		const chunk = options.chunk ?? 4;
+		const delay = options.delay ?? 30;
+		const checksum = options.checksum ?? createHash('sha512').update(body).digest('base64');
+		const hits = { metadata: 0, appimage: 0 };
+		let base = '';
+		const server = createServer((request, response) => {
+			const url = new URL(request.url, 'http://x');
+			if (url.pathname === '/latest') {
+				response.setHeader('content-type', 'application/json');
+				response.end(
+					JSON.stringify({
+						tag_name: `v${version}`,
+						assets: [
+							{ name: 'latest-linux.yml', browser_download_url: `${base}/latest-linux.yml` },
+							{ name: `heddohon-${version}-x86_64.AppImage`, browser_download_url: `${base}/appimage` }
+						]
+					})
+				);
+				return;
+			}
+			if (url.pathname === '/latest-linux.yml') {
+				hits.metadata++;
+				response.end(
+					[
+						`version: ${version}`,
+						'files:',
+						`  - url: heddohon-${version}-x86_64.AppImage`,
+						`    sha512: ${checksum}`,
+						`    size: ${body.length}`
+					].join('\n')
+				);
+				return;
+			}
+			if (url.pathname === '/appimage') {
+				hits.appimage++;
+				response.setHeader('content-type', 'application/octet-stream');
+				response.setHeader('content-length', body.length);
+				if (!slow) {
+					response.end(body);
+					return;
+				}
+				let at = 0;
+				let timer = null;
+				const send = () => {
+					if (response.destroyed) return;
+					if (at >= body.length) return response.end();
+					response.write(body.subarray(at, at + chunk));
+					at += chunk;
+					timer = setTimeout(send, delay);
+				};
+				request.on('close', () => clearTimeout(timer));
+				send();
+				return;
+			}
+			response.statusCode = 404;
+			response.end();
+		});
+		await new Promise((done) => server.listen(0, '127.0.0.1', done));
+		base = `http://127.0.0.1:${server.address().port}`;
+		return { url: `${base}/latest`, hits, close: () => new Promise((done) => (server.close(() => done()), server.closeAllConnections())) };
+	}
+
+	/** A start whose dialogs answer from a queue: the first 0 is Download and install, the second Restart and install. */
+	async function start(data, url, env = {}) {
+		const app = await startShell({
+			executablePath: packaged ?? executablePath,
+			args: packaged ? ['--no-sandbox'] : [shell, '--no-sandbox'],
+			env: { ...process.env, HEDDOHON_DESKTOP_DATA: data, HEDDOHON_DESKTOP_RELEASES: url, HEDDOHON_DESKTOP_NO_UPDATE_CHECK: '1', ...env },
+			timeout: 30_000
+		});
+		await app.firstWindow();
+		await app.evaluate(({ dialog, app }) => {
+			globalThis.__asked = [];
+			globalThis.__answers = [0, 0];
+			globalThis.__relaunched = 0;
+			globalThis.__exited = 0;
+			dialog.showMessageBox = async (_window, options) => {
+				globalThis.__asked.push({ message: options.message, buttons: options.buttons, type: options.type });
+				return { response: globalThis.__answers.shift() ?? 1 };
+			};
+			app.relaunch = () => void globalThis.__relaunched++;
+			app.exit = () => void globalThis.__exited++;
+		});
+		return app;
+	}
+
+	const fresh = () => {
+		const data = mkdtempSync(join(tmpdir(), 'heddohon-desktop-'));
+		const appImage = join(data, 'heddohon-test.AppImage');
+		writeFileSync(appImage, 'the old app');
+		return { data, appImage };
+	};
+
+	test('downloads the AppImage, checks its SHA-512, and replaces it when the app restarts', async () => {
+		const source = await release({ slow: true });
+		const { data, appImage } = fresh();
+		const app = await start(data, source.url, { APPIMAGE: appImage });
+		try {
+			const progress = app.waitForEvent('window');
+			await choose(app);
+			await waitFor(async () => (await asked(app)).length === 1);
+			const update = await progress;
+			await update.getByRole('progressbar').waitFor();
+			assert.match(await update.locator('#title').textContent(), /Downloading Heddohon 99\.1\.0/);
+			await waitFor(async () => (await asked(app)).length === 2);
+			assert.deepEqual(await asked(app), [
+				{ message: 'Heddohon 99.1.0 is available', buttons: ['Download and install', 'Later'], type: 'info' },
+				{ message: 'Heddohon 99.1.0 is ready', buttons: ['Restart and install', 'Later'], type: 'info' }
+			]);
+			assert.equal(source.hits.metadata, 1);
+			assert.equal(source.hits.appimage, 1);
+			assert.equal(await app.evaluate(() => globalThis.__relaunched), 1);
+			assert.equal(await app.evaluate(() => globalThis.__exited), 1);
+			assert.equal(readFileSync(appImage, 'utf8'), 'the newer app'.repeat(40));
+			assert.equal(existsSync(`${appImage}.update`), false);
+		} finally {
+			await app.close();
+			await source.close();
+			rmSync(data, { recursive: true, force: true });
+		}
+	});
+
+	test('installs a download left for later when the app quits', async () => {
+		const source = await release();
+		const { data, appImage } = fresh();
+		const app = await start(data, source.url, { APPIMAGE: appImage });
+		try {
+			// The availability dialog is answered Download and install, the ready one Later.
+			await app.evaluate((_electron, answers) => {
+				globalThis.__answers = answers;
+			}, [0, 1]);
+			await choose(app);
+			await waitFor(async () => (await asked(app)).length === 2);
+			assert.equal(readFileSync(appImage, 'utf8'), 'the old app', 'nothing replaced before a quit');
+			assert.equal(existsSync(`${appImage}.update`), true);
+			assert.equal(await app.evaluate(() => globalThis.__relaunched), 0);
+
+			const closed = app.waitForEvent('close');
+			await app.evaluate(({ app }) => app.quit());
+			await closed;
+			assert.equal(readFileSync(appImage, 'utf8'), 'the newer app'.repeat(40));
+			assert.equal(existsSync(`${appImage}.update`), false);
+		} finally {
+			await app.close();
+			await source.close();
+			rmSync(data, { recursive: true, force: true });
+		}
+	});
+
+	test('can be cancelled, which leaves no file and says no more', async () => {
+		// Slow enough that the window is there long enough to be pressed, whatever
+		// the machine: 4096 bytes, 16 at a time, 40ms apart.
+		const source = await release({ body: Buffer.from('x'.repeat(4096)), slow: true, chunk: 16, delay: 40 });
+		const { data, appImage } = fresh();
+		const app = await start(data, source.url, { APPIMAGE: appImage });
+		try {
+			const progress = app.waitForEvent('window');
+			await choose(app);
+			await waitFor(async () => (await asked(app)).length === 1);
+			const update = await progress;
+			await update.waitForFunction(() => document.getElementById('progress').value > 0);
+			// Pressed from the page: the window is small, and a click through Playwright
+			// waits for a viewport it cannot see. The click closes the window, so the
+			// answer can be gone before it arrives.
+			await update.locator('#cancel').evaluate((button) => button.click()).catch(() => undefined);
+			await waitFor(() => update.isClosed());
+			await new Promise((done) => setTimeout(done, 500));
+			assert.deepEqual(await asked(app), [
+				{ message: 'Heddohon 99.1.0 is available', buttons: ['Download and install', 'Later'], type: 'info' }
+			]);
+			assert.equal(existsSync(`${appImage}.update`), false);
+			assert.equal(readFileSync(appImage, 'utf8'), 'the old app');
+		} finally {
+			await app.close();
+			await source.close();
+			rmSync(data, { recursive: true, force: true });
+		}
+	});
+
+	test('is deleted when it does not match its checksum, and is not installed', async () => {
+		const source = await release({ checksum: createHash('sha512').update('not the body').digest('base64') });
+		const { data, appImage } = fresh();
+		const app = await start(data, source.url, { APPIMAGE: appImage });
+		try {
+			await choose(app);
+			await waitFor(async () => (await asked(app)).length === 2);
+			assert.deepEqual(await asked(app), [
+				{ message: 'Heddohon 99.1.0 is available', buttons: ['Download and install', 'Later'], type: 'info' },
+				{ message: 'The update did not match its checksum', buttons: ['OK'], type: 'error' }
+			]);
+			assert.equal(readFileSync(appImage, 'utf8'), 'the old app');
+			assert.equal(existsSync(`${appImage}.update`), false);
+		} finally {
+			await app.close();
+			await source.close();
+			rmSync(data, { recursive: true, force: true });
 		}
 	});
 });

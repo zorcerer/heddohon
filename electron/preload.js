@@ -1,7 +1,7 @@
 /**
- * The calls the app's own two screens make: the address screen and the
- * basic-auth prompt, both files in this package. The main process checks the
- * caller again (`fromOwnPage` in `main.js`).
+ * The calls the app's own screens make: the address screen, the basic-auth
+ * prompt and the download's progress, all files in this package. The main
+ * process checks the caller again (`fromOwnPage` in `main.js`).
  *
  * A web page is given two things for the Discord activity: `heddohonPresence`,
  * which says what plays and returns nothing, and `heddohonDiscord`, the switch
@@ -24,6 +24,14 @@ if (location.protocol === 'file:' && location.pathname.endsWith('/login.html')) 
 	contextBridge.exposeInMainWorld('heddohonLogin', {
 		state: () => ipcRenderer.invoke('login:state'),
 		submit: (username, password) => ipcRenderer.invoke('login:submit', username, password)
+	});
+}
+
+if (location.protocol === 'file:' && location.pathname.endsWith('/update.html')) {
+	contextBridge.exposeInMainWorld('heddohonUpdate', {
+		state: () => ipcRenderer.invoke('update:state'),
+		cancel: () => ipcRenderer.invoke('update:cancel'),
+		onProgress: (callback) => ipcRenderer.on('update:progress', (_event, progress) => callback(progress))
 	});
 }
 
