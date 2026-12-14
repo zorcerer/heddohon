@@ -1,8 +1,9 @@
 <script lang="ts">
 	/**
 	 * A scrub bar: Svelte Bits' ElasticSlider, which stretches like a band when
-	 * dragged past an end. The row does not swell under the pointer; in Liquid
-	 * the bar alone thickens, as Apple's does. It reports a
+	 * dragged past an end. Terminal's bar is a row of cells and keeps its
+	 * length there (`transform: none` below). The row does not swell under the
+	 * pointer; in Liquid the bar alone thickens, as Apple's does. It reports a
 	 * position when it is let go, or at once from the keys, and draws the
 	 * buffered-ahead band.
 	 */
@@ -119,6 +120,15 @@
 
 	:global([data-theme='terminal'] .seek .slider-range) {
 		background-image: repeating-linear-gradient(to right, var(--accent) 0 6px, transparent 6px 8px);
+	}
+
+	/*
+	 * The cells keep their length when a drag is held past either end. The
+	 * stretch is written on the wrapper as an inline transform by
+	 * ElasticSlider, and the other themes keep it.
+	 */
+	:global([data-theme='terminal'] .seek .slider-track-wrapper) {
+		transform: none !important;
 	}
 
 	/* ── Phosphor ────────────────────────────────────────────────────────────── */

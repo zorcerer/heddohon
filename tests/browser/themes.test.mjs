@@ -245,6 +245,51 @@ describe('Terminal, the default theme', () => {
 	});
 
 	/*
+	 * Terminal's bar is a row of cells: held past either end it stays its
+	 * length. Liquid's stretches there, as library.test.mjs also reads.
+	 */
+	test('the volume and seek bars keep their length when held past an end', async () => {
+		await settings({ theme: 'terminal' });
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		/** The scale ElasticSlider gives the track wrapper, 1 with no stretch. */
+		const stretch = (slider) =>
+			slider.evaluate((el) => {
+				const transform = getComputedStyle(el.querySelector('.slider-track-wrapper')).transform;
+				return transform === 'none' ? 1 : new DOMMatrix(transform).a;
+			});
+		const pullPastEnd = async (slider) => {
+			const box = await slider.boundingBox();
+			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+			await page.mouse.down();
+			await page.mouse.move(box.x + box.width + 60, box.y + box.height / 2, { steps: 6 });
+			const held = await stretch(slider);
+			await page.mouse.up();
+			return held;
+		};
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: /^(Play|Pause) Song 1a$/ }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			const volume = page.locator('[role="slider"][aria-label="Volume"]');
+			const seek = page.locator('[role="slider"][aria-label="Seek within track"]');
+			assert.equal(await pullPastEnd(volume), 1, 'the volume bar stretched past its end');
+			assert.equal(await pullPastEnd(seek), 1, 'the seek bar stretched past its end');
+
+			// The stretch is Liquid's, where the bars are bands.
+			await settings({ theme: 'dark' });
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await volume.waitFor();
+			assert.ok((await pullPastEnd(volume)) > 1.02, 'the volume bar did not stretch in Liquid');
+		} finally {
+			await liquid();
+			subsonic.state.audio = null;
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	/*
 	 * The four ways the artwork meets the panel, each drawn by the layer over
 	 * it. Chosen in Settings, the one on the page changes without a load.
 	 */
