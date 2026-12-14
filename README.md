@@ -15,51 +15,45 @@
 > The `:dev` image is built from `dev` daily and can break. Use
 > [`docker-compose.dev.yml`](docker-compose.dev.yml), which keeps its data apart.
 
-Heddohon is a web music player you host yourself, in front of the Navidrome,
-Subsonic or Jellyfin server you already run. Screenshots and a tour are on
-[heddohon.app](https://heddohon.app).
+Heddohon is a self-hosted web music player for Navidrome, Subsonic and
+Jellyfin. The browser opens Heddohon, and Heddohon connects to your music
+server. The music server can stay on a private network, and its credentials
+stay in the Heddohon server process.
 
-## What it does differently
+Screenshots and a tour are on [heddohon.app](https://heddohon.app).
 
-**Your music server stays private.** The browser only talks to Heddohon, which
-fetches every byte from the music server and keeps the credentials on the
-server. The music server needs no public address.
+## Features
 
-**Listen together, like a Spotify Jam.** Send a link, and everyone who opens it
-hears what you play, as you play it, in their own browser and without an
-account. Friends with an account on your music server can add tracks to the
-shared queue.
-
-**Share a song, an album or a playlist with anyone.** The link plays the
-original file without an account, until it expires or you withdraw it.
-
-**Your listening, kept on your server.** Every play is recorded: top artists
-and albums, the hours you listen, what you played on this day in earlier years,
-and daily mixes made from it.
-
-**One player across your devices.** The queue and settings follow the account,
-and one browser can control another.
-
-**Play anything from the keyboard.** In Terminal, Cmd+K or Ctrl+K opens a
-command line: `play` and the name of an album, an artist or a song starts the
-best match. Queueing, mixes,
-seeking and the volume work the same way. `cd` goes to a page or a section of
-Settings (`cd settings/security`), and `eq` sets the equaliser (`eq bass`).
-
-**Four themes, coloured by the artwork.** Terminal, Liquid, Paper and Phosphor, and colour schemes for any of them from files an administrator adds ([Configuration](https://github.com/zorcerer/heddohon/wiki/Configuration#colour-schemes-from-files)).
-
-## Also
-
-- Original files up to FLAC 24/192, or transcoded to MP3, Opus or AAC.
-- Crossfade, ReplayGain, a sleep timer and an equaliser with AutoEq headphone corrections.
-- Synced lyrics, instant mixes, internet radio, and casting to Chromecast and AirPlay.
-- Karaoke: a song played with its vocals turned down, separated on your own server (off unless switched on).
-- Scrobbling to Last.fm and ListenBrainz.
-- Two-step sign-in with an authenticator app or passkeys, and single sign-on through an OpenID Connect provider (Authelia, Authentik, Keycloak, Pocket ID).
-- Desktop apps for Linux and Windows, and an experimental Android app (Android 13 and later).
-- AI assistants that speak MCP, such as Claude Code.
+- Plays original files up to FLAC 24/192, or asks the music server to transcode
+  to MP3, Opus or AAC.
+- Crossfade, ReplayGain, a sleep timer, and an equaliser with AutoEq headphone
+  corrections.
+- Synced lyrics, internet radio, instant mixes, and casting to Chromecast and
+  AirPlay.
+- Karaoke when enabled: vocals are turned down to a tenth on the server with
+  Open-Unmix. It is off unless switched on.
+- Listening history, statistics, recaps of any period, daily mixes, playlists
+  and smart playlists.
+- Share links for a song, album or playlist. A link plays without an account
+  until it expires or is withdrawn.
+- Listen-together links. Listeners join without an account. Adding tracks needs
+  an account on the music server and the host's permission.
+- The queue and settings follow the account across browsers, and one browser
+  can control another.
+- A command line in the Terminal theme: Cmd+K or Ctrl+K opens `play`, `queue`,
+  `mix`, `seek`, `vol`, `cd`, `eq`, `theme` and other commands.
+- Four themes (Terminal, Liquid, Paper and Phosphor) coloured from the current
+  cover, with colour scheme files an administrator can add.
+- Two-step sign-in with an authenticator app or passkeys, and single sign-on
+  through an OpenID Connect provider.
+- Scrobbling to Last.fm and ListenBrainz, Discord Rich Presence in the desktop
+  app, and MCP access for AI assistants.
+- A web app, desktop apps for Linux and Windows, and an experimental Android
+  app.
 
 ## Quick start
+
+Start it with Docker:
 
 ```bash
 curl -LO https://github.com/zorcerer/heddohon/releases/latest/download/docker-compose.yml
@@ -70,93 +64,45 @@ docker compose logs heddohon
 The log shows a setup code. Open `http://<server>:3000`, enter the code and
 the address of your music server, and sign in with your account on it.
 
-[SETUP.md](SETUP.md) has the rest in order: moving the secret out of the data
-directory, and putting Heddohon on the internet behind a reverse proxy.
-
-Configuration by environment variables, Unraid, running without Docker, and the
-image tags are in [Configuration](https://github.com/zorcerer/heddohon/wiki/Configuration).
-The Android app is on each [release](https://github.com/zorcerer/heddohon/releases/latest),
-and [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/zorcerer/heddohon)
-keeps it updated.
+[SETUP.md](SETUP.md) covers moving the secret out of the data directory and
+putting Heddohon behind a reverse proxy. Environment variables, PostgreSQL,
+Unraid, running without Docker and the image tags are in
+[Configuration](https://github.com/zorcerer/heddohon/wiki/Configuration).
 
 <a href="https://ca.unraid.net/apps/heddohon-0bp7lm80vkr69w"><img src="https://img.shields.io/badge/Install%20on-Unraid-F15A2C?style=for-the-badge&logo=unraid&logoColor=white" alt="Install on Unraid from Community Applications"></a>
 
-## FAQ
+## Apps
 
-<details>
-<summary><b>Does Heddohon replace Navidrome or Jellyfin?</b></summary>
+Linux and Windows desktop apps and an experimental Android app for Android 13
+and later are attached to each
+[release](https://github.com/zorcerer/heddohon/releases/latest).
+[Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/zorcerer/heddohon)
+can install the Android app from the releases page and keep it updated.
 
-No. It is a player in front of the music server you already run, which keeps
-the library: scanning, tags, users and what each user may see. Heddohon adds
-the player, sharing, listening together and the history around it.
+The desktop app adds system media controls, Discord Rich Presence, request
+headers for a sign-in proxy, a basic-auth prompt and audio output information
+to the player. On iPhone and iPad, add Heddohon to the home screen from Safari.
+On macOS, add it to the Dock from Safari 17 or later.
 
-</details>
+[Apps](https://github.com/zorcerer/heddohon/wiki/Apps) has the details for
+each app.
 
-<details>
-<summary><b>Will it change my music files or my library?</b></summary>
+## Music server and security
 
-No. It reads music through the music server's API, as any player does, and
-never writes tags, file names or ReplayGain values back. What it keeps (your
-settings, queue and listening history) is in its own database.
+Heddohon is a player in front of the music server, which keeps the library:
+scanning, tags, users and what each account may see. Heddohon reads through the
+music server's API as a player does and does not write tags, file names or
+ReplayGain values.
 
-</details>
+The browser receives a server label and never the music server's address or
+credential. The credential is sealed with AES-256-GCM under a key derived from
+`HEDDOHON_SECRET`. A copy of the database alone opens no account. Only
+Heddohon needs to be reachable from outside your network.
 
-<details>
-<summary><b>Does my music server have to be on the internet?</b></summary>
+Navidrome and Jellyfin can be configured at the same time. The sign-in page
+asks which one to use.
 
-No. The browser only talks to Heddohon, which fetches every byte from the music
-server itself, so the music server can stay on your home network. Only
-Heddohon needs an address you can reach, and only if you listen away from
-home. [SETUP.md](SETUP.md) covers putting it behind a reverse proxy.
-
-</details>
-
-<details>
-<summary><b>Is my music server password safe?</b></summary>
-
-It is kept on the Heddohon server, never in the browser, sealed with
-AES-256-GCM under a key derived from your secret. A copy of the database alone
-opens no account. [SECURITY.md](SECURITY.md) has the threat model and the
-audits.
-
-</details>
-
-<details>
-<summary><b>Can I use Navidrome and Jellyfin at the same time?</b></summary>
-
-Yes. Give Heddohon the address of each, and the sign-in page asks which one to
-sign in to. Each account uses its own server.
-
-</details>
-
-<details>
-<summary><b>Is there an app for my phone?</b></summary>
-
-On iPhone and iPad, open Heddohon in Safari and add it to the home screen: it
-runs full screen, as an app. On Android there is an
-experimental app for Android 13 and later on each
-[release](https://github.com/zorcerer/heddohon/releases/latest), and desktop
-apps for Linux and Windows. See [Apps](https://github.com/zorcerer/heddohon/wiki/Apps).
-
-</details>
-
-<details>
-<summary><b>Does it transcode?</b></summary>
-
-It plays the original file by default, up to FLAC 24/192. You can ask the music
-server to transcode to MP3, Opus or AAC instead, to save data on a slow
-connection; the music server does the transcoding, not Heddohon.
-
-</details>
-
-<details>
-<summary><b>Do the people I share with need an account?</b></summary>
-
-No. A shared link plays in any browser until it expires or you withdraw it,
-and anyone with a listen-together link hears what you play without signing in.
-Adding songs to a shared queue needs an account on your music server.
-
-</details>
+[SECURITY.md](SECURITY.md) has the threat model, controls and audit history.
 
 ## Documentation
 
@@ -168,12 +114,14 @@ Adding songs to a shared queue needs an account on your music server.
 | [Security](SECURITY.md) | Threat model, known gaps, reporting a vulnerability |
 | [Contributing](CONTRIBUTING.md) | Reporting bugs, suggesting features, and sending pull requests |
 
-More in the [wiki](https://github.com/zorcerer/heddohon/wiki): audio, architecture and design notes.
+More in the [wiki](https://github.com/zorcerer/heddohon/wiki): audio,
+architecture and design notes.
 
 ## AI disclosure
 
-Written with agentic assistance from Claude. The code and security posture have been
-reviewed by me and by multiple AI-assisted audits, documented in [SECURITY.md](SECURITY.md).
+Written with agentic assistance from Claude. The code and security posture have
+been reviewed by me and by AI-assisted audits, documented in
+[SECURITY.md](SECURITY.md).
 
 ## License
 
