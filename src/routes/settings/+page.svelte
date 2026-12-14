@@ -539,6 +539,53 @@
 		tabRow?.querySelector<HTMLElement>('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	});
 
+	/*
+	 * The open tab's block slides from one tab to the next, as the rail's
+	 * marker slides between its icons (`Sidebar.svelte`). The tabs are a row
+	 * across a phone and a list down the side on a wide page, so the marker
+	 * takes its box as well as its place. Until it has a position, the open
+	 * tab draws the block itself, which is also what a page without
+	 * JavaScript keeps.
+	 */
+	let tabAnchors = $state<Array<HTMLAnchorElement | null>>([]);
+	let tabMarker = $state<{ x: number; y: number; width: number; height: number } | null>(null);
+	let tabMeasured = $state(false);
+	let tabSettled = $state(false);
+
+	function placeTab() {
+		const index = groups.findIndex((entry) => entry.id === group?.id);
+		const anchor = index >= 0 ? tabAnchors[index] : null;
+		if (!anchor || !tabRow || anchor.offsetWidth === 0) {
+			tabMarker = null;
+			return;
+		}
+		const box = anchor.getBoundingClientRect();
+		const base = tabRow.getBoundingClientRect();
+		tabMarker = {
+			x: box.left - base.left + tabRow.scrollLeft,
+			y: box.top - base.top + tabRow.scrollTop,
+			width: box.width,
+			height: box.height
+		};
+		if (!tabMeasured) {
+			tabMeasured = true;
+			// Travel only from the second position on.
+			requestAnimationFrame(() => requestAnimationFrame(() => (tabSettled = true)));
+		}
+	}
+
+	$effect(() => {
+		void group;
+		placeTab();
+	});
+
+	$effect(() => {
+		if (!tabRow) return;
+		const observer = new ResizeObserver(() => placeTab());
+		observer.observe(tabRow);
+		return () => observer.disconnect();
+	});
+
 	function selectTab(event: MouseEvent, next: Tab) {
 		// A modified click opens the tab's link as a link would.
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
@@ -813,11 +860,22 @@
 
 	<div class="layout">
 		<div class="side">
-			<nav class="tabs" aria-label="Settings" bind:this={tabRow}>
-				{#each groups as entry (entry.id)}
+			<nav class="tabs" class:measured={tabMeasured} aria-label="Settings" bind:this={tabRow}>
+				<span
+					class="marker"
+					class:settled={tabSettled}
+					class:gone={tabMarker === null}
+					aria-hidden="true"
+					style:--marker-x="{tabMarker?.x ?? 0}px"
+					style:--marker-y="{tabMarker?.y ?? 0}px"
+					style:--marker-w="{tabMarker?.width ?? 0}px"
+					style:--marker-h="{tabMarker?.height ?? 0}px"
+				></span>
+				{#each groups as entry, index (entry.id)}
 					<a
 						class="tab"
 						class:active={entry.id === group.id}
+						bind:this={tabAnchors[index]}
 						href="?tab={entry.sections[0].id}"
 						aria-current={entry.id === group.id ? 'page' : undefined}
 						data-sveltekit-reset="false"
@@ -2572,6 +2630,9 @@
 
 	/* Under the side list only; on a narrow page the chips hold the sections. */
 	.sub {
+		position: relative;
+		/* Over the marker, which travels past it where the open group has sections. */
+		z-index: 1;
 		display: none;
 	}
 
@@ -2582,6 +2643,7 @@
 
 	/* The same tabs as the favourites page. */
 	.tabs {
+		position: relative;
 		display: flex;
 		gap: var(--space-1);
 		border-bottom: 1px solid var(--border-hairline);
@@ -2642,21 +2704,57 @@
 	}
 
 	.tab {
+		position: relative;
+		/* Over the marker, which is earlier in the row. */
+		z-index: 1;
 		padding: 0.35rem 0.8rem;
 		border-radius: var(--r-pill);
 		color: var(--text-muted);
 		font-size: 0.875rem;
 		font-weight: 500;
 		white-space: nowrap;
-		transition:
-			background var(--transition),
-			color var(--transition);
+		transition: color var(--transition);
 	}
 
 	.tab:hover,
 	.tab.active {
 		color: var(--glow-color);
 		text-shadow: var(--glow-text);
+	}
+
+	/*
+	 * The open tab's block. It is placed by `placeTab`: a `translate` to the
+	 * tab's corner and its width and height, so it travels the same way the
+	 * rail's marker does.
+	 */
+	.marker {
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: var(--marker-w);
+		height: var(--marker-h);
+		translate: var(--marker-x) var(--marker-y);
+		border-radius: var(--r-pill);
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+		pointer-events: none;
+		opacity: 0;
+	}
+
+	.measured .marker:not(.gone) {
+		opacity: 1;
+	}
+
+	.marker.settled {
+		transition:
+			translate var(--dur-travel) var(--ease-out),
+			width var(--dur-travel) var(--ease-out),
+			height var(--dur-travel) var(--ease-out),
+			opacity var(--dur-hover) var(--ease-out);
+	}
+
+	/* Until the marker has a position, the open tab draws the block itself. */
+	.tabs:not(.measured) .tab.active {
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
 	}
 
 	/* `.group` and `form` set `display`, which the `hidden` attribute alone does not win against. */
@@ -3243,8 +3341,8 @@
 			border-radius: var(--r-md);
 		}
 
-		.tab.active {
-			background: color-mix(in srgb, var(--accent) 14%, transparent);
+		.marker {
+			border-radius: var(--r-md);
 		}
 
 		.sub {
@@ -3297,13 +3395,26 @@
 
 	:global([data-theme='terminal']) .tab.active {
 		color: var(--accent);
+	}
+
+	:global([data-theme='terminal']) .marker,
+	:global([data-theme='terminal']) .tabs:not(.measured) .tab.active {
 		box-shadow: inset 0 -2px 0 var(--accent);
+	}
+
+	:global([data-theme='terminal']) .marker.settled {
+		transition:
+			translate var(--dur-state) var(--ease-out),
+			width var(--dur-state) var(--ease-out),
+			height var(--dur-state) var(--ease-out),
+			opacity var(--dur-hover) var(--ease-out);
 	}
 
 	/* In the side list the open tab is a rounded block of the accent, as the
 	   buttons are, with the rule along its left edge. */
 	@container (min-width: 50rem) {
-		:global([data-theme='terminal']) .tab.active {
+		:global([data-theme='terminal']) .marker,
+		:global([data-theme='terminal']) .tabs:not(.measured) .tab.active {
 			box-shadow: inset 2px 0 0 var(--accent);
 		}
 

@@ -596,6 +596,55 @@ describe('the settings tabs', () => {
 		}
 	});
 
+	test('the open tab\'s block slides from one tab to the next', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const tabs = page.getByRole('navigation', { name: 'Settings' });
+			// The group's tab, by its first section: the section under it has the
+			// same name and href, but is a `.sub`.
+			const lookTab = tabs.locator('a.tab[href="?tab=appearance"]');
+			const serverTab = tabs.locator('a.tab[href="?tab=storage"]');
+			await page.waitForFunction(() => document.querySelector('nav[aria-label="Settings"]')?.classList.contains('measured'));
+			const marker = page.locator('nav[aria-label="Settings"] .marker');
+			const centreOf = (locator) =>
+				locator.evaluate((el) => {
+					const r = el.getBoundingClientRect();
+					return r.top + r.height / 2;
+				});
+			const look = await centreOf(lookTab);
+			assert.ok(Math.abs((await centreOf(marker)) - look) < 1.5, 'the marker starts on the open tab');
+
+			// Sampled every frame for 1.5s from the click, three times the 480ms
+			// move, as the rail's marker is (`library.test.mjs`).
+			await page.evaluate(() => {
+				const el = document.querySelector('nav[aria-label="Settings"] .marker');
+				const seen = (window.__tabMarker = []);
+				window.__tabMarkerDone = false;
+				let first = 0;
+				const sample = (now) => {
+					first ||= now;
+					const r = el.getBoundingClientRect();
+					seen.push(r.top + r.height / 2);
+					if (now - first < 1500) requestAnimationFrame(sample);
+					else window.__tabMarkerDone = true;
+				};
+				requestAnimationFrame(sample);
+			});
+			await serverTab.click();
+			await page.waitForFunction(() => window.__tabMarkerDone, null, { timeout: 2900 });
+			const path = await page.evaluate(() => window.__tabMarker);
+			const server = await centreOf(serverTab);
+
+			assert.ok(Math.abs(path.at(-1) - server) < 1.5, `the marker ended at ${path.at(-1)}, not on Server at ${server}`);
+			const between = path.filter((y) => y > look + 4 && y < server - 4);
+			assert.ok(between.length >= 1, `the marker jumped rather than travelled: ${path.map(Math.round).join(' ')}`);
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('show one group at a time, switch without reloading, and save the fields on other tabs', async () => {
 		await context.request.patch(`${app.url}/api/settings`, {
 			headers: { origin: app.url },
