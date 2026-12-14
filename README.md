@@ -119,9 +119,8 @@ architecture and design notes.
 
 ## AI disclosure
 
-Written with agentic assistance from Claude. The code and security posture have
-been reviewed by me and by AI-assisted audits, documented in
-[SECURITY.md](SECURITY.md).
+The app is developed with agentic coding assistance. Any direction or decision
+is made consciously by me.
 
 ## License
 
