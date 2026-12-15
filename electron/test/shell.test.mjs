@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -88,11 +88,53 @@ async function launch(data = profile, flags = []) {
 	});
 	await app.evaluate(({ shell }) => {
 		globalThis.__opened = [];
+		globalThis.__openedPaths = [];
+		globalThis.__shown = [];
 		shell.openExternal = async (url) => void globalThis.__opened.push(url);
+		shell.openPath = async (folder) => {
+			globalThis.__openedPaths.push(folder);
+			return '';
+		};
+		shell.showItemInFolder = (file) => void globalThis.__shown.push(file);
 	});
 	return { app, page: await app.firstWindow() };
 }
 const opened = (app) => app.evaluate(() => globalThis.__opened);
+const openedPaths = (app) => app.evaluate(() => globalThis.__openedPaths);
+const shownFiles = (app) => app.evaluate(() => globalThis.__shown);
+/** The item with this label in the application menu, by any submenu. */
+const menuItem = (app, label) =>
+	app.evaluate(({ Menu }, label) => {
+		const walk = (items) => {
+			for (const item of items) {
+				if (item.label === label) return item;
+				if (item.submenu) {
+					const found = walk(item.submenu.items);
+					if (found) return found;
+				}
+			}
+			return null;
+		};
+		const found = walk(Menu.getApplicationMenu().items);
+		return found ? { found: true, enabled: found.enabled } : { found: false, enabled: false };
+	}, label);
+const clickMenuItem = (app, label) =>
+	app.evaluate(({ Menu }, label) => {
+		const walk = (items) => {
+			for (const item of items) {
+				if (item.label === label) return item;
+				if (item.submenu) {
+					const found = walk(item.submenu.items);
+					if (found) return found;
+				}
+			}
+			return null;
+		};
+		const item = walk(Menu.getApplicationMenu().items);
+		if (!item || item.enabled === false) return false;
+		item.click();
+		return true;
+	}, label);
 
 before(async () => {
 	subsonic = await startSubsonic({ artistCount: 5 });
@@ -199,6 +241,155 @@ describe('the shell', () => {
 			assert.ok(output === null || (typeof output.name === 'string' && output.rateHz > 0), JSON.stringify(output));
 		} finally {
 			await app.close();
+		}
+	});
+
+	test('Open in browser opens the server page the window is on, and Show config folder opens the profile', async () => {
+		const data = mkdtempSync(join(tmpdir(), 'heddohon-desktop-'));
+		try {
+			const { app, page } = await launch(data);
+			try {
+				await page.getByLabel('Server address').waitFor();
+				assert.deepEqual(await menuItem(app, 'Open in browser'), { found: true, enabled: false });
+				await page.getByLabel('Server address').fill(server.url);
+				await page.getByRole('button', { name: 'Connect' }).click();
+				await page.waitForURL(`${server.url}/login**`);
+				await page.getByLabel('Username').fill('testuser');
+				await page.getByLabel('Password').fill('testpass');
+				await page.getByRole('button', { name: /sign in/i }).click();
+				await page.waitForURL(`${server.url}/`);
+				await page.goto(`${server.url}/albums`).catch(() => undefined);
+				await page.waitForURL(`${server.url}/albums`);
+
+				assert.deepEqual(await menuItem(app, 'Open in browser'), { found: true, enabled: true });
+				assert.equal(await clickMenuItem(app, 'Open in browser'), true);
+				await new Promise((done) => setTimeout(done, 200));
+				assert.equal((await opened(app)).at(-1), `${server.url}/albums`);
+
+				assert.equal(await clickMenuItem(app, 'Show config folder'), true);
+				await new Promise((done) => setTimeout(done, 100));
+				assert.deepEqual(await openedPaths(app), [data]);
+			} finally {
+				await app.close();
+			}
+		} finally {
+			rmSync(data, { recursive: true, force: true });
+		}
+	});
+
+	test('downloads keep the first save folder, save later files there, and offer Show in folder after completion', async () => {
+		const data = mkdtempSync(join(tmpdir(), 'heddohon-desktop-'));
+		const folder = join(data, 'saved');
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(join(data, 'config.json'), JSON.stringify({ server: server.url }));
+		const { app } = await launch(data);
+		const first = join(folder, 'Song 1a.flac');
+		const second = join(folder, 'Song 1a (1).flac');
+		const emit = (options) =>
+			app.evaluate(({ session }, options) => {
+				const item = {
+					savePath: '',
+					cancelled: false,
+					done: null,
+					getFilename: () => options.filename,
+					setSavePath: (path) => {
+						item.savePath = path;
+					},
+					cancel: () => {
+						item.cancelled = true;
+					},
+					once: (event, callback) => {
+						if (event === 'done') item.done = callback;
+					},
+					getSavePath: () => item.savePath
+				};
+				const webContents = { getURL: () => options.webUrl };
+				const frame = options.frameUrl === undefined ? null : { url: options.frameUrl };
+				session.defaultSession.emit('will-download', {}, item, webContents, frame);
+				const beforeDone = { savePath: item.savePath, cancelled: item.cancelled };
+				if (options.complete && item.done) item.done({}, 'completed');
+				return beforeDone;
+			}, options);
+		const setSaveDialog = (answer) =>
+			app.evaluate(({ dialog }, answer) => {
+				globalThis.__saveDialogCalls = [];
+				dialog.showSaveDialogSync = (...args) => {
+					globalThis.__saveDialogCalls.push(args.length === 1 ? args[0] : args[1]);
+					return answer;
+				};
+			}, answer);
+		const dialogCalls = () => app.evaluate(() => globalThis.__saveDialogCalls);
+		try {
+			await app.firstWindow();
+
+			// Cancelling the first Save As leaves no folder remembered.
+			await setSaveDialog(undefined);
+			const cancelled = await emit({ filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1', complete: true });
+			assert.deepEqual(cancelled, { savePath: '', cancelled: true });
+			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder, undefined);
+			assert.deepEqual(await menuItem(app, 'Show in folder'), { found: false, enabled: false });
+
+			// The first completed save asks where to put the file and remembers its folder.
+			await setSaveDialog(first);
+			const saved = await emit({ filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1', complete: true });
+			assert.equal(saved.savePath, first);
+			const calls = await dialogCalls();
+			assert.equal(calls.length, 1);
+			assert.equal(calls[0].defaultPath.endsWith('Song 1a.flac'), true);
+			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder, folder);
+			assert.deepEqual(await menuItem(app, 'Show in folder'), { found: true, enabled: true });
+
+			writeFileSync(first, 'first');
+			assert.equal(await clickMenuItem(app, 'Show in folder'), true);
+			assert.deepEqual(await shownFiles(app), [first]);
+
+			// The next download of the same name goes beside it without a dialog.
+			await setSaveDialog(undefined);
+			const next = await emit({ filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1', complete: true });
+			assert.equal(next.savePath, second);
+			assert.equal((await dialogCalls()).length, 0);
+			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder, folder);
+
+			// A page that is not the saved server keeps Electron's own download path.
+			await setSaveDialog(join(folder, 'evil.flac'));
+			const other = await emit({ filename: 'evil.flac', webUrl: 'https://example.com/', frameUrl: 'https://example.com/', complete: true });
+			assert.deepEqual(other, { savePath: '', cancelled: false });
+			assert.equal((await dialogCalls()).length, 0, 'a non-server page was not offered the saved folder');
+		} finally {
+			await app.close();
+			rmSync(data, { recursive: true, force: true });
+		}
+	});
+
+	test('a download started by the server page saves the file in the chosen folder', async () => {
+		const data = mkdtempSync(join(tmpdir(), 'heddohon-desktop-'));
+		const folder = join(data, 'downloads');
+		const target = join(folder, 'hello.txt');
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(join(data, 'config.json'), JSON.stringify({ server: server.url }));
+		const { app, page } = await launch(data);
+		try {
+			await app.evaluate(({ dialog }, target) => {
+				dialog.showSaveDialogSync = () => target;
+			}, target);
+			await page.waitForURL((url) => url.origin === server.url);
+			await page.evaluate(() => {
+				const link = document.createElement('a');
+				link.href = 'data:text/plain,hello-download';
+				link.download = 'hello.txt';
+				document.body.append(link);
+				link.click();
+			});
+			await waitFor(() => existsSync(target));
+			assert.equal(readFileSync(target, 'utf8'), 'hello-download');
+			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder, folder);
+			await waitFor(async () => (await menuItem(app, 'Show in folder')).found);
+			assert.equal(await clickMenuItem(app, 'Show in folder'), true);
+			await new Promise((done) => setTimeout(done, 100));
+			assert.deepEqual(await shownFiles(app), [target]);
+		} finally {
+			await app.close();
+			rmSync(data, { recursive: true, force: true });
 		}
 	});
 

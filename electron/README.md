@@ -54,6 +54,20 @@ The window has no Back button of its own. **View, Back** (Alt+Left) and
 and forward buttons, and the page shows a Back link at the top once there is
 a page to go back to. Each stays on the server and skips its sign-in page.
 
+## Downloads and the profile
+
+**View, Open in browser** opens the server page the window is on in the
+default browser. **Heddohon, Show config folder** opens the app's profile
+folder, with `config.json` and the saved headers.
+
+A download started from the saved server's page asks once where to save the
+file, in the computer's native Save As dialog. The folder chosen is kept in
+`config.json` for this computer; later downloads save there directly, with a
+numbered name beside a file already there. Once a download completes,
+**View, Show in folder** opens its folder and selects the file. Downloads
+from other pages keep Electron's own handling, and the server's response
+headers and attachment handling are unchanged.
+
 ## Running it from here
 
 ```

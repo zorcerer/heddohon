@@ -32,7 +32,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { fileURLToPath } = require('node:url');
-const { originOf, compareVersions, parseHeaders, formatHeaders, classify } = require('./lib');
+const { originOf, compareVersions, parseHeaders, formatHeaders, classify, safeFilename, freePath } = require('./lib');
 const { Presence, stateOf, activityOf, coverArtArchive } = require('./discord');
 const { describeOutput } = require('./output');
 const { metadataName, installable, versionOf, parseMetadata, fileFor, assetFor, matches } = require('./update');
@@ -191,6 +191,8 @@ let updateWindow = null;
 let downloadJob = null;
 /** The version the progress window is downloading. */
 let updateVersion = null;
+/** The file of the last finished download from the server's page, for "Show in folder". */
+let lastDownload = null;
 
 function showSetup(message = null) {
 	notice = message;
@@ -232,6 +234,95 @@ function openOutside(url) {
 		if (protocol === 'http:' || protocol === 'https:') void shell.openExternal(url);
 	} catch {
 		// Not an address.
+	}
+}
+
+/** The saved server page the window is on, or null when it is the address screen or a sign-in page. */
+function currentServerPage() {
+	if (!win || win.isDestroyed()) return null;
+	const current = win.webContents.getURL();
+	return isSavedServer(current) ? current : null;
+}
+
+function openCurrentInBrowser() {
+	const current = currentServerPage();
+	if (current) openOutside(current);
+}
+
+/** The profile folder, with `config.json` and the headers it keeps. */
+function showConfigFolder() {
+	const folder = path.dirname(configPath());
+	try {
+		fs.mkdirSync(folder, { recursive: true });
+	} catch {
+		// Already there, or the profile cannot be written: the folder still opens.
+	}
+	void Promise.resolve(shell.openPath(folder)).catch(() => undefined);
+}
+
+/** The remembered download folder, if it still exists and can be written to. */
+function savedDownloadFolder() {
+	const folder = config.downloadFolder;
+	if (typeof folder !== 'string' || !folder) return null;
+	try {
+		if (!fs.statSync(folder).isDirectory()) return null;
+		fs.accessSync(folder, fs.constants.W_OK);
+		return folder;
+	} catch {
+		return null;
+	}
+}
+
+/** Where the first download's Save As dialog starts: the Downloads folder under the server's file name. */
+function firstDownloadPath(name) {
+	try {
+		fs.mkdirSync(app.getPath('downloads'), { recursive: true });
+		return path.join(app.getPath('downloads'), name);
+	} catch {
+		return path.join(app.getPath('home'), name);
+	}
+}
+
+/**
+ * Downloads started by the saved server's page use the remembered folder, or
+ * ask once where to save the first one. Electron's save dialog is used on the
+ * first save, and its path is kept per computer in config.json; later files
+ * go there without a dialog unless the folder has gone. Any other page keeps
+ * Electron's own download behaviour.
+ */
+function handleDownload(_event, item, webContents, frame) {
+	const from = frame?.url ?? webContents?.getURL() ?? '';
+	if (!isSavedServer(from)) return;
+	const name = safeFilename(item.getFilename());
+	const folder = savedDownloadFolder();
+	const target = folder ? freePath(folder, name, fs.existsSync) : null;
+	item.once('done', (_done, state) => {
+		if (state !== 'completed') return;
+		const saved = item.getSavePath() || target;
+		if (!saved) return;
+		const parent = path.dirname(saved);
+		if (parent && parent !== config.downloadFolder) {
+			config.downloadFolder = parent;
+			saveConfig();
+		}
+		lastDownload = saved;
+		buildMenu();
+	});
+	if (target) {
+		item.setSavePath(target);
+		return;
+	}
+	const options = { title: 'Save download', defaultPath: firstDownloadPath(name) };
+	const chosen = win && !win.isDestroyed() ? dialog.showSaveDialogSync(win, options) : dialog.showSaveDialogSync(options);
+	if (!chosen) {
+		item.cancel();
+		return;
+	}
+	item.setSavePath(chosen);
+	const parent = path.dirname(chosen);
+	if (parent && parent !== config.downloadFolder) {
+		config.downloadFolder = parent;
+		saveConfig();
 	}
 }
 
@@ -390,6 +481,8 @@ function createWindow() {
 	});
 	// An address behind a sign-in: when the window is on it, ask it what it is.
 	contents.on('did-navigate', (_event, url, status) => {
+		// "Open in browser" is for a page of the saved server alone.
+		buildMenu();
 		if (!pending || !isServer(url)) return;
 		// The proxy turned the window away with nothing to sign in to.
 		if (status === 401 || status === 403) showSetup(REFUSED(pending));
@@ -439,6 +532,7 @@ function buildMenu() {
 			label: 'Heddohon',
 			submenu: [
 				{ label: 'Change server…', click: () => showSetup() },
+				{ label: 'Show config folder', click: () => showConfigFolder() },
 				{ type: 'separator' },
 				...(update ? [update, { type: 'separator' }] : []),
 				{ label: `Version ${app.getVersion()}`, enabled: false },
@@ -464,12 +558,14 @@ function buildMenu() {
 		{
 			label: 'View',
 			submenu: [
+				{ label: 'Open in browser', enabled: currentServerPage() !== null, click: () => openCurrentInBrowser() },
 				// The way back from a sign-in page that led somewhere else.
 				{ label: 'Go to the server', accelerator: 'Alt+Home', click: () => config.server && void win?.loadURL(config.server) },
 				{ label: 'Back', accelerator: 'Alt+Left', click: () => step(-1) },
 				{ label: 'Forward', accelerator: 'Alt+Right', click: () => step(1) },
 				{ role: 'reload' },
 				{ type: 'separator' },
+				...(lastDownload ? [{ label: 'Show in folder', click: () => shell.showItemInFolder(lastDownload) }, { type: 'separator' }] : []),
 				{ role: 'resetZoom' },
 				{ role: 'zoomIn' },
 				{ role: 'zoomOut' },
@@ -1132,6 +1228,9 @@ if (!app.requestSingleInstanceLock()) {
 		session.defaultSession.setPermissionCheckHandler(
 			(contents, permission) => (permission === 'media' || ALLOWED_PERMISSIONS.has(permission)) && onServer(contents)
 		);
+
+		// Only downloads the saved server's own page starts use the remembered folder.
+		session.defaultSession.on('will-download', handleDownload);
 
 		// The headers go to the server's origin and nowhere else: not to a sign-in page, and not to a site a page loads from.
 		session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
