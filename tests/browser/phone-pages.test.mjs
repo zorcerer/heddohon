@@ -232,7 +232,7 @@ describe('finding things on a phone', () => {
 			await tap(page.locator('#dock-open'));
 			await page.waitForFunction(() => document.querySelector('.app').classList.contains('player-open'));
 			const tools = await page.locator('aside.panel .tools button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
-			assert.deepEqual(tools, ['Lyrics', 'More', 'Queue', 'Volume']);
+			assert.deepEqual(tools, ['Lyrics', 'More', 'Queue, 2 tracks', 'Volume']);
 			// The way down is the handle, a button of that name.
 			assert.equal(await page.locator('#player-hide').getAttribute('aria-label'), 'Hide the player');
 			assert.equal(await page.locator('#player-hide').evaluate((node) => node.classList.contains('grabber')), true);

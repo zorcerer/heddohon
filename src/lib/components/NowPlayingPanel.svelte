@@ -1014,7 +1014,7 @@
 							class:on={moreOpen || player.sleep !== null}
 							onclick={() => (moreOpen = !moreOpen)}
 							aria-expanded={moreOpen}
-							aria-label="More"
+							aria-label={sleepMinutesLeft !== null ? `More, sleep timer ${sleepMinutesLeft} minutes left` : 'More'}
 						>
 							<Icon name="more" size={18} />
 							{#if sleepMinutesLeft !== null}
@@ -1105,7 +1105,9 @@
 						class:on={player.queueOpen}
 						onclick={showQueue}
 						aria-pressed={player.queueOpen}
-						aria-label="Queue"
+						aria-label={player.queue.length > 0
+							? `Queue, ${player.queue.length} ${player.queue.length === 1 ? 'track' : 'tracks'}`
+							: 'Queue'}
 					>
 						<Icon name="queue" size={18} />
 						<!-- Keyed, so a track added from anywhere pops the count as it changes. -->

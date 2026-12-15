@@ -681,7 +681,7 @@ describe('playback on another browser', () => {
 			// Nothing is added until the host lets the party add.
 			await hostPage.getByRole('radio', { name: /Listen and add tracks/ }).check();
 			await hostPage.locator('dialog.together').getByRole('button', { name: 'Close' }).click();
-			await hostPage.locator('aside.panel').getByRole('button', { name: 'Queue', exact: true }).click();
+			await hostPage.locator('aside.panel').getByRole('button', { name: /^Queue/ }).click();
 			await settles(hostQueue, ['Song 17a', 'Song 17b'], "the host's queue before anyone joins");
 
 			// The visitor sees the queue, and joins as a guest under a name.

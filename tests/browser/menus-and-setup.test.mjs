@@ -257,7 +257,7 @@ describe('picking several songs', () => {
 			await row(page, 'Song 27d').locator('.title').click({ modifiers: ['ControlOrMeta'] });
 			await bar(page).getByRole('button', { name: 'Play', exact: true }).click();
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.getAttribute('data-text') === 'Song 27b');
-			assert.equal(await page.evaluate(() => document.querySelector('aside.panel button[aria-label="Queue"] .count')?.textContent), '2');
+			assert.equal(await page.evaluate(() => document.querySelector('aside.panel button[aria-label^="Queue"] .count')?.textContent), '2');
 
 			// A plain click lets go, and so does Escape.
 			await row(page, 'Song 27a').locator('.title').click({ modifiers: ['ControlOrMeta'] });
@@ -329,7 +329,7 @@ describe('picking several songs', () => {
 			await page.goto(app.url + '/albums/al29', { waitUntil: 'networkidle' });
 			await page.getByRole('button', { name: 'Play Song 29a', exact: true }).click();
 			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
-			await page.locator('aside.panel button[aria-label="Queue"]').click();
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
 			const entry = (title) => page.locator('aside.panel .queue-list .row', { hasText: title });
 			await entry('Song 29a').locator('.row-text').click({ modifiers: ['ControlOrMeta'] });
 			await entry('Song 29c').locator('.row-text').click({ modifiers: ['ControlOrMeta'] });

@@ -229,11 +229,17 @@
 				class:dragged={drag?.from === index}
 				style:translate={rowShift(index)}
 			>
+				<!--
+					The row is a focus stop for Shift+arrow picking and the menu key.
+					Its play, link and action controls keep their own keys.
+				-->
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 				<div
 					class="track"
 					class:current={isCurrent}
 					class:selected={isSelected}
-					role="button"
+					role="group"
+					aria-label={song.title}
 					tabindex="0"
 					onclickcapture={(event) => selectable.click(event, index)}
 					onmousedown={(event) => selectable.mousedown(event)}
@@ -314,7 +320,8 @@
 									{:else if isSelected}
 										<Icon name="check" size={14} />
 									{:else}
-										{song.track ?? index + 1}
+										<!-- Drawn by CSS so the number does not become text in the play button's name. -->
+										<span class="number" data-number={song.track ?? index + 1}></span>
 									{/if}
 								</span>
 							</button>
@@ -712,6 +719,10 @@
 			color var(--dur-state) var(--ease-out),
 			text-shadow var(--dur-state) var(--ease-out),
 			filter var(--dur-state) var(--ease-out);
+	}
+
+	.index .number::before {
+		content: attr(data-number);
 	}
 
 	.track:hover .index .resting,
