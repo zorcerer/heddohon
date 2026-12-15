@@ -492,7 +492,7 @@ describe('shuffle', () => {
 		try {
 			await page.goto(`${app.url}/albums/al36`, { waitUntil: 'networkidle' });
 			await page.getByRole('button', { name: 'Play Song 36c', exact: true }).click();
-			await page.locator('aside.panel button[aria-label="Queue"]').click();
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
 			const inOrder = [...'abcdefghij'].map((side) => `Song 36${side}`);
 			await page.waitForFunction((n) => document.querySelectorAll('aside.panel .queue-list .row-title').length === n, 10);
 			assert.deepEqual(await titles(), inOrder);

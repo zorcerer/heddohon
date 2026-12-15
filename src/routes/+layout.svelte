@@ -814,10 +814,11 @@
 
 	function onKeydown(event: KeyboardEvent) {
 		// The living-room screen takes these keys itself, with more of its own.
-		if (!signedIn || data.isScreenPage) return;
-		const target = event.target as HTMLElement | null;
-		// Never steal keys from a field the user is typing into.
-		if (target?.matches('input, textarea, select, [contenteditable="true"]')) return;
+		if (!signedIn || data.isScreenPage || event.defaultPrevented) return;
+		const target = event.target instanceof Element ? event.target : null;
+		// Never steal keys from a field or control that has its own use for them:
+		// Space on a button activates it and Space on the selection picks rows.
+		if (target?.closest('input, textarea, select, button, a, summary, [contenteditable="true"], [role="button"], [role="link"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="tab"], [role="combobox"], [role="dialog"], [role="listbox"]')) return;
 
 		if (event.code === 'Space') {
 			event.preventDefault();
@@ -896,7 +897,8 @@
 			model scrollable regions.
 		-->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-		<main class="content" class:rising tabindex="0" bind:this={content}>
+		<!-- Inert under the open phone sheet, which covers the page and holds the focus. -->
+		<main class="content" class:rising tabindex="0" inert={player.sheetLayout && player.panelOpen} bind:this={content}>
 			<PathStrip />
 			<BackLink />
 			<EdgeSwipe target={content} />

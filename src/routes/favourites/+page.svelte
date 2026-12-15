@@ -106,7 +106,7 @@
 </svelte:head>
 
 <div class="page">
-	<SectionHeader title="Favourites">
+	<SectionHeader title="Favourites" level={1}>
 		{#snippet actions()}
 			{#if pageSongs.length > 0}
 				<button class="hh-button hh-button--primary" onclick={() => player.playNow(pageSongs)}>

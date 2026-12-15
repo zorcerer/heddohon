@@ -441,73 +441,77 @@
 </script>
 
 {#if subject && heading}
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<div
-		bind:this={menu}
-		class="menu hh-glass"
-		role="menu"
-		tabindex="-1"
-		aria-label="{heading.kind}: {heading.name}"
-		style:left="{left}px"
-		style:top="{top}px"
-		onkeydown={step}
-		oncontextmenu={(event) => event.preventDefault()}
-		onpointerover={(event) => glideTo(itemOf(event.target))}
-		onfocusin={(event) => glideTo(itemOf(event.target))}
-		onpointerleave={() => glideTo(itemOf(document.activeElement))}
-	>
-		<span class="glide" bind:this={glide} aria-hidden="true"></span>
-		<div class="head">
-			<span class="name hh-truncate" aria-hidden="true">{heading.name}</span>
-			{#if heading.by}<span class="by hh-truncate" aria-hidden="true">{heading.by}</span>{/if}
-			{#if rating}
-				{@const { kind, id, current } = rating}
-				<span class="stars" role="group" aria-label="Rating">
-					{#each [1, 2, 3, 4, 5] as stars (stars)}
-						<button
-							class="star"
-							class:lit={stars <= current}
-							role="menuitemradio"
-							tabindex="-1"
-							type="button"
-							aria-checked={stars === current}
-							aria-label={stars === current ? `${stars} of 5, press to clear` : `Rate ${stars} of 5`}
-							data-stop={stars === Math.max(1, current) ? '' : undefined}
-							onclick={() => rate(kind, id, stars, current)}
-							onkeydown={starKey}
-						>
-							<Icon name={stars <= current ? 'star-filled' : 'star'} size={16} />
-						</button>
-					{/each}
-				</span>
-			{/if}
+	<!-- A landmark for the content the fixed menu puts over the page; display
+	     contents keeps the wrapper out of the layout's grid. -->
+	<div role="region" aria-label="Context menu" style="display: contents">
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<div
+			bind:this={menu}
+			class="menu hh-glass"
+			role="menu"
+			tabindex="-1"
+			aria-label="{heading.kind}: {heading.name}"
+			style:left="{left}px"
+			style:top="{top}px"
+			onkeydown={step}
+			oncontextmenu={(event) => event.preventDefault()}
+			onpointerover={(event) => glideTo(itemOf(event.target))}
+			onfocusin={(event) => glideTo(itemOf(event.target))}
+			onpointerleave={() => glideTo(itemOf(document.activeElement))}
+		>
+			<span class="glide" bind:this={glide} aria-hidden="true"></span>
+			<div class="head">
+				<span class="name hh-truncate" aria-hidden="true">{heading.name}</span>
+				{#if heading.by}<span class="by hh-truncate" aria-hidden="true">{heading.by}</span>{/if}
+				{#if rating}
+					{@const { kind, id, current } = rating}
+					<span class="stars" role="group" aria-label="Rating">
+						{#each [1, 2, 3, 4, 5] as stars (stars)}
+							<button
+								class="star"
+								class:lit={stars <= current}
+								role="menuitemradio"
+								tabindex="-1"
+								type="button"
+								aria-checked={stars === current}
+								aria-label={stars === current ? `${stars} of 5, press to clear` : `Rate ${stars} of 5`}
+								data-stop={stars === Math.max(1, current) ? '' : undefined}
+								onclick={() => rate(kind, id, stars, current)}
+								onkeydown={starKey}
+							>
+								<Icon name={stars <= current ? 'star-filled' : 'star'} size={16} />
+							</button>
+						{/each}
+					</span>
+				{/if}
+			</div>
+			{#each items as item, index (index)}
+				{#if item.kind === 'rule'}
+					<div class="rule" role="separator"></div>
+				{:else if item.kind === 'link'}
+					<!-- `download` also keeps SvelteKit from taking the link as a page to open. -->
+					<a class="item" role="menuitem" tabindex="-1" href={item.href} download={item.download ? '' : undefined} style:--i={index} onclick={() => contextMenu.close()}>
+						<Icon name={item.icon} size={16} />
+						<span class="label">{item.label}</span>
+					</a>
+				{:else}
+					<button
+						class="item"
+						class:danger={item.danger}
+						class:quiet={item.stays && (mix === 'empty' || mix === 'failed')}
+						role="menuitem"
+						tabindex="-1"
+						type="button"
+						aria-busy={item.stays ? mix === 'busy' : undefined}
+						style:--i={index}
+						onclick={() => choose(item)}
+					>
+						<Icon name={item.icon} size={16} />
+						<span class="label" aria-live={item.stays ? 'polite' : undefined}>{item.label}</span>
+					</button>
+				{/if}
+			{/each}
 		</div>
-		{#each items as item, index (index)}
-			{#if item.kind === 'rule'}
-				<div class="rule" role="separator"></div>
-			{:else if item.kind === 'link'}
-				<!-- `download` also keeps SvelteKit from taking the link as a page to open. -->
-				<a class="item" role="menuitem" tabindex="-1" href={item.href} download={item.download ? '' : undefined} style:--i={index} onclick={() => contextMenu.close()}>
-					<Icon name={item.icon} size={16} />
-					<span class="label">{item.label}</span>
-				</a>
-			{:else}
-				<button
-					class="item"
-					class:danger={item.danger}
-					class:quiet={item.stays && (mix === 'empty' || mix === 'failed')}
-					role="menuitem"
-					tabindex="-1"
-					type="button"
-					aria-busy={item.stays ? mix === 'busy' : undefined}
-					style:--i={index}
-					onclick={() => choose(item)}
-				>
-					<Icon name={item.icon} size={16} />
-					<span class="label" aria-live={item.stays ? 'polite' : undefined}>{item.label}</span>
-				</button>
-			{/if}
-		{/each}
 	</div>
 {/if}
 

@@ -57,6 +57,7 @@
 </svelte:head>
 
 <div class="page">
+	<h1 class="hh-visually-hidden">Search</h1>
 	<div class="searchbox">
 		<Icon name="search" size={19} />
 		<input
