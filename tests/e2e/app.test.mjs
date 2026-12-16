@@ -3389,6 +3389,38 @@ describe('playing things', () => {
 		assert.equal((await response.arrayBuffer()).byteLength, 100);
 	});
 
+	test('offline audio is the original file, or the validated transcode quality that download chose', async () => {
+		const original = await user.request('/api/offline/s1a');
+		assert.equal(original.status, 200);
+		assert.equal(original.headers.get('content-type'), 'audio/flac');
+		assert.equal((await original.arrayBuffer()).byteLength, 1000);
+
+		for (const query of ['?codec=ogg&bitrate=128', '?codec=mp3&bitrate=64', '?codec=mp3', '?bitrate=128']) {
+			assert.equal((await user.request(`/api/offline/s1a${query}`)).status, 400, query);
+		}
+
+		const previousAudio = subsonic.state.audio;
+		const previousStream = subsonic.state.onStream;
+		let asked = null;
+		subsonic.state.audio = { type: 'audio/mpeg', body: Buffer.alloc(320, 3) };
+		subsonic.state.onStream = (_id, request) => {
+			asked = new URL(request.url, 'http://x').searchParams;
+			return false;
+		};
+		try {
+			const transcoded = await user.request('/api/offline/s1a?codec=mp3&bitrate=128');
+			assert.equal(transcoded.status, 200);
+			assert.equal(transcoded.headers.get('content-type'), 'audio/mpeg');
+			assert.equal((await transcoded.arrayBuffer()).byteLength, 320);
+			assert.equal(asked?.get('format'), 'mp3');
+			assert.equal(asked?.get('maxBitRate'), '128');
+			assert.equal(asked?.get('estimateContentLength'), 'false');
+		} finally {
+			subsonic.state.audio = previousAudio;
+			subsonic.state.onStream = previousStream;
+		}
+	});
+
 	/*
 	 * Navidrome ignores `Range` while a transcode is running and sends the song
 	 * from byte 0. Relayed with range support claimed, iOS Safari played the

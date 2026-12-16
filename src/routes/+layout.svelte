@@ -43,6 +43,7 @@
 	import ContextMenu from '#lib/components/ContextMenu.svelte';
 	import SelectionBar from '#lib/components/SelectionBar.svelte';
 	import PlaylistPicker from '#lib/components/PlaylistPicker.svelte';
+	import OfflineDownloadDialog from '#lib/components/OfflineDownloadDialog.svelte';
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
 	import BackLink from '#lib/components/BackLink.svelte';
 	import EdgeSwipe from '#lib/components/EdgeSwipe.svelte';
@@ -963,6 +964,9 @@
 
 		<ContextMenu />
 		<PlaylistPicker />
+		{#if offline.available}
+			<OfflineDownloadDialog />
+		{/if}
 		<DevicesDialog />
 		{#if data.together}
 			<TogetherDialog />

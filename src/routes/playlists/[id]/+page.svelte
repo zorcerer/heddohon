@@ -288,7 +288,7 @@
 						<button
 							class="hh-button"
 							disabled={playlist.songs.length === 0 || offlineStatus === 'downloaded' || offlineStatus === 'downloading'}
-							onclick={() => void offline.downloadPlaylist(playlist)}
+							onclick={() => offline.promptPlaylist(playlist)}
 							title={offlineStatus === 'error' ? 'Download failed, try again' : undefined}
 						>
 							<Icon name={offlineStatus === 'downloaded' ? 'check' : 'download'} size={16} />

@@ -79,11 +79,16 @@ response headers and attachment handling are unchanged.
 ## Offline music
 
 In the desktop app, an album or playlist page has **Download for offline**
-(and the right-click menu has it for albums and songs). The app asks the saved
-server for the tracks' streams and covers, stores them in the profile under
-`offline/<account>`, and lists them under **Downloaded music** in the
-Downloads window. Album and playlist buttons show when the download is
-running, and a failed job is reported in the Downloads window.
+(and the right-click menu has it for albums and songs). It opens a small
+quality popup for that download: **Original file**, or **MP3**, **AAC** or
+**Opus** at 96, 128, 192, 256 or 320 kbps. The chosen quality belongs to that
+collection and does not change streaming playback. The app asks the saved
+server for the tracks at that quality and for the covers, stores them in the
+profile under `offline/<account>`, and lists them under **Downloaded music** in
+the Downloads window with the quality shown. Album and playlist buttons show
+when the download is running, and a failed job is reported in the Downloads
+window. Downloading a collection again at another quality replaces its tracks
+and removes the old ones when no other collection uses them.
 
 The Downloads window plays downloaded collections and tracks offline through
 the app's local media scheme: play/pause, previous/next, seeking and picking a

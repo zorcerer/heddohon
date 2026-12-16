@@ -1420,17 +1420,25 @@ is unreachable. The web app, PWA and Android app have no offline audio store.
   origin gets null, an error or false. The Downloads window's library calls
   answer only the package's own `downloads.html`.
 - **The page supplies bounded metadata only.** Track and collection ids,
-  titles, artists, album fields, durations and cover ids are cut to 300
-  characters (256 for ids), and at most 1,000 tracks are accepted for one
-  collection. The main process never takes a URL, file path or command from
-  the page. It fetches streams only from `<saved server>/api/stream/<id>?mode=raw`
-  and covers only from `<saved server>/api/cover/<id>?size=256`, using the
-  session's cookie and the saved proxy headers. A response must be `audio/*`
-  or `image/*`; covers are capped at 5 MB.
+  titles, artists, album fields, durations, cover ids and one quality choice
+  are accepted; text is cut to 300 characters (256 for ids), at most 1,000
+  tracks are accepted for one collection, and the codec and bitrate must be
+  one of `mp3`, `opus`, `aac` and 96, 128, 192, 256 or 320 kbps. The main
+  process never takes a URL, file path or command from the page. It fetches
+  audio only from `<saved server>/api/offline/<id>` with those validated
+  quality parameters (or none for the original), and covers only from
+  `<saved server>/api/cover/<id>?size=256`, using the session's cookie and
+  the saved proxy headers. The route holds the same allowlist as the
+  Playback transcode settings and is independent of the account's streaming
+  transcode setting. A response must be `audio/*` or `image/*`; covers are
+  capped at 5 MB.
 - **Stored per account, with hashed file names.** `library.json` holds the
-  account label and bounded track metadata, with files named by a SHA-256 of
-  the song or cover id. No credential or upstream address is stored. The
-  manifest is written `0600`, beside and renamed, like `config.json`.
+  account label, each collection's quality and bounded track metadata, with
+  files named by a SHA-256 of the song id and quality (or of the cover id).
+  A song downloaded at another quality has its own file; replacing a
+  collection removes files no collection uses. No credential or upstream
+  address is stored. The manifest is written `0600`, beside and renamed,
+  like `config.json`.
 - **Removed with the account.** The profile remembers the active account's
   id, backend, username and label in `offlineAccount`. Signing out, a
   different account signing in or changing the saved server deletes that
