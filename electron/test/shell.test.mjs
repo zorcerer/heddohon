@@ -670,6 +670,8 @@ describe('the shell', () => {
 			await page.getByRole('heading', { name: 'Downloaded music' }).waitFor();
 			await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
 			await page.waitForURL((url) => url.origin === server.url && url.pathname === '/');
+			await page.waitForFunction(() => window.heddohonOffline);
+			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state()))?.account?.username === 'testuser');
 			assert.equal(readdirSync(join(data, 'offline')).length, 1);
 			assert.equal((await page.evaluate(() => window.heddohonOffline.identify(null))).account, null);
 			assert.equal(readdirSync(join(data, 'offline')).length, 0);
