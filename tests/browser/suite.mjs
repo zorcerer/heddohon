@@ -1,15 +1,18 @@
 /**
  * What the browser test files share: the mock servers, the built app run
- * against them, one Chromium and a signed-in context, and the helpers the
- * tests drive the page with. Each file calls `setUpSuite()` and gets its own
- * of each, so the files run in parallel (`node --test` runs a file a process).
+ * against them, one browser and a signed-in context, and the helpers the tests
+ * drive the page with. Each file calls `setUpSuite()` and gets its own of
+ * each, so the files run in parallel (`node --test` runs a file a process).
+ *
+ * `HH_BROWSER` picks the engine: `chromium` (the default full suite),
+ * `webkit` or `firefox` (the smoke subset, issue #405).
  *
  * The bindings are live: `app`, `context` and the rest are set by the
  * `before` hook `setUpSuite` adds, and read by the tests after it.
  */
 import assert from 'node:assert/strict';
 import { after, before } from 'node:test';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import { startApp } from '../e2e/harness.mjs';
 import { silentWav, startJellyfin, startSubsonic } from '../e2e/mocks.mjs';
 
@@ -18,6 +21,10 @@ export let jellyfin;
 export let app;
 export let browser;
 export let context;
+
+const engines = { chromium, firefox, webkit };
+export const browserName = process.env.HH_BROWSER ?? 'chromium';
+if (!Object.hasOwn(engines, browserName)) throw new Error(`HH_BROWSER must be chromium, firefox or webkit, not ${browserName}`);
 
 /**
  * Starts the mock servers, the app and a signed-in browser for the file that
@@ -31,8 +38,12 @@ export function setUpSuite() {
 		// most tests here wait for; the remote control has its own app below.
 		app = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_REMOTE_CONTROL: 'false' } });
 		// Fake capture devices, so the output control's microphone request (Chrome
-		// names outputs only once it is granted) resolves without a real one.
-		browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+		// names outputs only once it is granted) resolves without a real one. The
+		// other engines have no such flags and the smoke subset asks for no
+		// microphone.
+		browser = await engines[browserName].launch(
+			browserName === 'chromium' ? { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } : {}
+		);
 		context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 		const signIn = await context.request.post(`${app.url}/login`, {
 			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
