@@ -7,7 +7,6 @@ main.downloads {
 	width: 100%;
 	max-width: none;
 	min-height: 100vh;
-	height: 100vh;
 	align-content: start;
 	overflow-y: auto;
 	padding: 1.25rem;
@@ -16,7 +15,8 @@ main.downloads {
 	background: var(--ground);
 }
 
-header {
+header,
+.section-head {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -28,21 +28,37 @@ h1 {
 	font-size: 1.35rem;
 }
 
+h2 {
+	margin: 0;
+	font-size: 1rem;
+	letter-spacing: -0.01em;
+}
+
+section {
+	display: grid;
+	gap: 0.65rem;
+	width: 100%;
+}
+
 button {
 	padding: 0.4rem 0.65rem;
 	font-size: 0.8rem;
 }
 
-#list {
+#list,
+#music-list,
+#jobs {
 	width: 100%;
 	list-style: none;
 	margin: 0;
 	padding: 0;
 	display: grid;
-	gap: 0.75rem;
+	gap: 0.65rem;
 }
 
-.download {
+.download,
+.collection,
+.job {
 	display: grid;
 	gap: 0.5rem;
 	padding: 0.75rem;
@@ -51,35 +67,142 @@ button {
 	border-radius: 6px;
 }
 
-.download .head {
+.download .head,
+.collection .head,
+.job .head {
 	display: flex;
 	justify-content: space-between;
 	gap: 1rem;
+	align-items: flex-start;
 }
 
-.download .name {
+.download .name,
+.collection .name,
+.job .name {
 	color: var(--text);
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
 
-.download .status {
+.download .status,
+.collection .meta,
+.job .status {
 	color: var(--muted);
 	white-space: nowrap;
 }
 
-.download .status.failed {
+.download .status.failed,
+.job .status.failed {
 	color: var(--danger);
 }
 
-.download .actions {
+.download .actions,
+.collection .actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.5rem;
 }
 
-.download progress {
+.download progress,
+.job progress {
 	width: 100%;
 	height: 6px;
 	accent-color: var(--accent);
+}
+
+.collection .top {
+	display: grid;
+	grid-template-columns: 4rem minmax(0, 1fr) auto;
+	gap: 0.75rem;
+	align-items: center;
+}
+
+.collection .cover {
+	width: 4rem;
+	height: 4rem;
+	border-radius: 4px;
+	background: var(--edge);
+	object-fit: cover;
+}
+
+.collection .tracks {
+	margin: 0;
+	padding-left: 1.25rem;
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.collection .tracks button {
+	padding: 0.15rem 0;
+	border: 0;
+	background: none;
+	color: var(--text);
+	text-align: left;
+	font-size: inherit;
+	cursor: pointer;
+}
+
+.collection .tracks button:hover,
+.collection .tracks button:focus-visible {
+	color: var(--accent);
+	outline: none;
+}
+
+.player {
+	position: sticky;
+	bottom: 0;
+	padding: 0.75rem;
+	background: var(--panel);
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	gap: 0.5rem;
+	z-index: 1;
+}
+
+.player .now {
+	display: flex;
+	align-items: center;
+	gap: 0.65rem;
+	min-width: 0;
+}
+
+.player .now img {
+	width: 2.5rem;
+	height: 2.5rem;
+	border-radius: 4px;
+	object-fit: cover;
+	background: var(--edge);
+}
+
+.player .now .text {
+	display: grid;
+	min-width: 0;
+}
+
+.player .now .name,
+.player .now .small {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.player .controls {
+	display: flex;
+	gap: 0.5rem;
+}
+
+.seek-row {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.seek-row input {
+	width: 100%;
+	accent-color: var(--accent);
+}
+
+.player audio {
+	display: none;
 }

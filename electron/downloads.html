@@ -2,7 +2,10 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; style-src 'self'; script-src 'self'; media-src heddohon-media:; img-src heddohon-media:"
+		/>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Downloads · Heddohon</title>
 		<link rel="stylesheet" href="setup.css" />
@@ -15,8 +18,45 @@
 				<button type="button" class="quiet" id="folder">Change folder…</button>
 			</header>
 			<p id="problem" role="alert" hidden></p>
-			<p class="small" id="empty">No downloads yet.</p>
-			<ul id="list" aria-live="polite"></ul>
+
+			<section class="music" aria-labelledby="music-title">
+				<div class="section-head">
+					<h2 id="music-title">Downloaded music</h2>
+					<span id="music-size" class="small"></span>
+				</div>
+				<p class="small" id="music-empty">No downloaded music yet.</p>
+				<ul id="jobs"></ul>
+				<ul id="music-list"></ul>
+			</section>
+
+			<section class="player" id="player" aria-label="Offline player" hidden>
+				<div class="now">
+					<img id="cover" alt="" hidden />
+					<div class="text">
+						<span id="now-title" class="name"></span>
+						<span id="now-artist" class="small"></span>
+					</div>
+				</div>
+				<div class="controls">
+					<button type="button" id="previous" aria-label="Previous track">Previous</button>
+					<button type="button" id="play" aria-label="Play">Play</button>
+					<button type="button" id="next" aria-label="Next track">Next</button>
+				</div>
+				<div class="seek-row">
+					<span id="time" class="small">0:00</span>
+					<input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek" />
+					<span id="duration" class="small">0:00</span>
+				</div>
+				<audio id="audio" preload="metadata"></audio>
+			</section>
+
+			<section class="files" aria-labelledby="files-title">
+				<div class="section-head">
+					<h2 id="files-title">Files</h2>
+				</div>
+				<p class="small" id="empty">No downloads yet.</p>
+				<ul id="list" aria-live="polite"></ul>
+			</section>
 		</main>
 		<script src="downloads-page.js"></script>
 	</body>

@@ -41,6 +41,7 @@
 		"files": [
 			"main.js",
 			"lib.js",
+			"offline.js",
 			"discord.js",
 			"output.js",
 			"preload.js",

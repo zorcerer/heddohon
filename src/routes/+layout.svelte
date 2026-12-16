@@ -14,6 +14,7 @@
 	import { remote } from '#lib/client/remote.svelte.ts';
 	import { settleStarred } from '#lib/client/favourites.svelte.ts';
 	import { together } from '#lib/client/together.svelte.ts';
+	import { offline } from '#lib/client/offline.svelte.ts';
 	import { followCanvas, tintFrom } from '#lib/client/artwork.ts';
 	import { ambience } from '#lib/client/ambience.svelte.ts';
 	import {
@@ -146,6 +147,16 @@
 		if (!signedIn || !data.together) return;
 		untrack(() => void together.resume());
 		return () => together.stop();
+	});
+
+	// The desktop app's offline Downloads belong to the signed-in account.
+	$effect(() => {
+		const account = data.account;
+		void offline.identify(
+			account
+				? { id: account.id, backend: account.backend, username: account.username, label: data.serverLabel || null }
+				: null
+		);
 	});
 
 	// What this browser plays, for the others: the track, whether it is meant to

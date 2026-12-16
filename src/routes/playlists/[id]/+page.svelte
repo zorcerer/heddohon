@@ -19,6 +19,7 @@
 		setPlaylistRules
 	} from '#lib/client/playlists.svelte.ts';
 	import { describeRules, type SmartRules } from '#lib/smartrules.ts';
+	import { offline } from '#lib/client/offline.svelte.ts';
 	import { heroSweep } from '#lib/client/motion.ts';
 	import type { Song } from '#lib/types.ts';
 	import type { PageData } from './$types';
@@ -29,6 +30,9 @@
 	const sweep = heroSweep();
 
 	const playlist = $derived(data.playlist);
+	const offlineId = $derived(`playlist:${playlist.id}`);
+	const offlineStatus = $derived(offline.statusFor(offlineId));
+	const offlineJob = $derived(offline.jobFor(offlineId));
 	const totalDuration = $derived(
 		playlist.duration ?? playlist.songs.reduce((sum, song) => sum + song.duration, 0)
 	);
@@ -280,6 +284,23 @@
 						<Icon name="queue" size={16} />
 						Queue
 					</button>
+					{#if offline.available}
+						<button
+							class="hh-button"
+							disabled={playlist.songs.length === 0 || offlineStatus === 'downloaded' || offlineStatus === 'downloading'}
+							onclick={() => void offline.downloadPlaylist(playlist)}
+							title={offlineStatus === 'error' ? 'Download failed, try again' : undefined}
+						>
+							<Icon name={offlineStatus === 'downloaded' ? 'check' : 'download'} size={16} />
+							{offlineStatus === 'downloaded'
+								? 'Downloaded'
+								: offlineStatus === 'downloading'
+									? `Downloading ${offlineJob?.done ?? 0}/${offlineJob?.total ?? 0}`
+									: offlineStatus === 'error'
+										? 'Retry download'
+										: 'Download for offline'}
+						</button>
+					{/if}
 					<!-- A link plays through the sharer's account, so only the owner's own can be shared. -->
 					{#if page.data.sharing && playlist.editable}
 						<button

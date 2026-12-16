@@ -10,7 +10,19 @@
 	const INTERVAL_MS = 5000;
 	const status = document.getElementById('status');
 	const retry = document.getElementById('retry');
+	const downloads = document.getElementById('downloads');
 	let checking = false;
+
+	// In the desktop app the offline Downloads library can be opened here while
+	// the server is unreachable.
+	const desktop = window.heddohonOffline;
+	if (desktop && typeof desktop.openLibrary === 'function' && typeof desktop.state === 'function') {
+		desktop.state().then((state) => {
+			if (!state || !Array.isArray(state.collections) || state.collections.length === 0) return;
+			downloads.hidden = false;
+			downloads.addEventListener('click', () => void desktop.openLibrary());
+		});
+	}
 
 	async function answers() {
 		try {

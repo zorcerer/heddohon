@@ -76,6 +76,30 @@ downloads. The **View** menu also has **Open file**, **Show in folder** and
 Downloads from other pages keep Electron's own handling, and the server's
 response headers and attachment handling are unchanged.
 
+## Offline music
+
+In the desktop app, an album or playlist page has **Download for offline**
+(and the right-click menu has it for albums and songs). The app asks the saved
+server for the tracks' streams and covers, stores them in the profile under
+`offline/<account>`, and lists them under **Downloaded music** in the
+Downloads window. Album and playlist buttons show when the download is
+running, and a failed job is reported in the Downloads window.
+
+The Downloads window plays downloaded collections and tracks offline through
+the app's local media scheme: play/pause, previous/next, seeking and picking a
+track from a collection work without the server. **Remove** deletes a
+collection and any audio and covers no other collection uses. The total size
+is shown in the window; downloads are kept until removed, or until the
+account signs out, another account signs in or the saved server changes. A
+collection re-downloaded reuses tracks already stored.
+
+When a page load fails and the app shows its offline page, **Open downloads**
+appears there if the active account has downloaded music. Its playback is
+local: scrobbles, remote control and queue sync stay off until the server
+answers again. Downloads store the stream the account's server settings
+send, with the saved proxy headers, and leave the server's response headers
+and attachment handling unchanged.
+
 ## Running it from here
 
 ```
@@ -124,6 +148,12 @@ against the packaged app, after `npm run dist`. On Windows that is
 - The downloads window's calls answer only the package's own
   `downloads.html`. Download handling itself applies only to downloads
   started by the saved server's main frame.
+- Offline downloads are kept per account under the profile's `offline/`
+  folder and removed when that account signs out, another account signs in
+  or the saved server changes. The `heddohonOffline` calls answer only the
+  saved server's main frame, and store only bounded track metadata from it,
+  never a credential or upstream address. Files and covers use SHA-256 names,
+  so no server-supplied string becomes a path.
 
 ## What you're hearing
 

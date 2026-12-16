@@ -27,12 +27,14 @@
  *  - A basic-auth challenge from the server's origin is answered from a
  *    prompt.
  */
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 const { spawn } = require('node:child_process');
 const { fileURLToPath } = require('node:url');
 const { originOf, compareVersions, parseHeaders, formatHeaders, classify, safeFilename, freePath } = require('./lib');
+const { OfflineLibrary } = require('./offline');
 const { Presence, stateOf, activityOf, coverArtArchive } = require('./discord');
 const { describeOutput } = require('./output');
 const { metadataName, installable, versionOf, parseMetadata, fileFor, assetFor, matches } = require('./update');
@@ -71,6 +73,11 @@ const REFUSED = (origin) =>
 
 // Tests point this at a directory of their own.
 if (process.env.HEDDOHON_DESKTOP_DATA) app.setPath('userData', process.env.HEDDOHON_DESKTOP_DATA);
+
+// The Downloads window's player reads the offline files through this scheme.
+protocol.registerSchemesAsPrivileged([
+	{ scheme: 'heddohon-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+]);
 
 // The id Windows groups the window, its taskbar button and its notifications under; the installer's shortcut carries the same.
 if (process.platform === 'win32') app.setAppUserModelId('app.heddohon.desktop');
@@ -198,6 +205,8 @@ let lastDownload = null;
 const downloads = new Map();
 let nextDownloadId = 1;
 let downloadsWindow = null;
+/** Offline downloads kept in the app profile for the active account. */
+let offline = null;
 
 function showSetup(message = null) {
 	notice = message;
@@ -347,6 +356,64 @@ function sendDownloads() {
 	downloadsWindow.webContents.send('downloads:changed', downloadsPayload());
 }
 
+function broadcastOfflineState(state = offline?.state() ?? null) {
+	if (!state) return;
+	if (win && !win.isDestroyed() && isSavedServer(win.webContents.getURL())) win.webContents.send('offline:changed', state);
+	if (downloadsWindow && !downloadsWindow.isDestroyed()) downloadsWindow.webContents.send('offline:changed', state);
+}
+
+/** One byte range of an offline file, or null for no range and false when it cannot be served. */
+function parseByteRange(value, size) {
+	if (!value) return null;
+	const match = /^bytes=(\d*)-(\d*)$/.exec(String(value).trim());
+	if (!match || (match[1] === '' && match[2] === '')) return false;
+	let start;
+	let end;
+	if (match[1] === '') {
+		const suffix = Number(match[2]);
+		if (!Number.isSafeInteger(suffix) || suffix <= 0) return false;
+		start = Math.max(0, size - suffix);
+		end = size - 1;
+	} else {
+		start = Number(match[1]);
+		end = match[2] === '' ? size - 1 : Number(match[2]);
+		if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) return false;
+		end = Math.min(end, size - 1);
+	}
+	return { start, end };
+}
+
+async function handleOfflineMedia(request) {
+	const url = new URL(request.url);
+	const kind = url.hostname;
+	const [key, file] = url.pathname.split('/').filter(Boolean);
+	if ((kind !== 'audio' && kind !== 'cover') || !key || !file || !offline) return new Response('Not found', { status: 404 });
+	const info = offline.mediaInfo(key, kind, file);
+	if (!info) return new Response('Not found', { status: 404 });
+	let stat;
+	try {
+		stat = await fs.promises.stat(info.path);
+	} catch {
+		return new Response('Not found', { status: 404 });
+	}
+	if (!stat.isFile()) return new Response('Not found', { status: 404 });
+	const headers = new Headers({
+		'content-type': info.mime,
+		'accept-ranges': 'bytes',
+		'cache-control': 'private, max-age=31536000',
+		'content-security-policy': "default-src 'none'; sandbox",
+		'x-content-type-options': 'nosniff'
+	});
+	const range = parseByteRange(request.headers.get('range'), stat.size);
+	if (range === false) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${stat.size}` } });
+	const start = range ? range.start : 0;
+	const end = range ? range.end : stat.size - 1;
+	if (range) headers.set('content-range', `bytes ${start}-${end}/${stat.size}`);
+	headers.set('content-length', String(Math.max(0, end - start + 1)));
+	const body = request.method === 'HEAD' || stat.size === 0 ? null : Readable.toWeb(fs.createReadStream(info.path, { start, end }));
+	return new Response(body, { status: range ? 206 : 200, headers });
+}
+
 function createDownloadsWindow() {
 	if (downloadsWindow && !downloadsWindow.isDestroyed()) return downloadsWindow;
 	const window = new BrowserWindow({
@@ -365,7 +432,10 @@ function createDownloadsWindow() {
 	window.once('ready-to-show', () => {
 		if (!window.isDestroyed()) window.show();
 	});
-	window.webContents.on('did-finish-load', () => sendDownloads());
+	window.webContents.on('did-finish-load', () => {
+		sendDownloads();
+		if (offline) window.webContents.send('offline:changed', offline.state());
+	});
 	window.on('closed', () => {
 		if (downloadsWindow === window) downloadsWindow = null;
 	});
@@ -1277,6 +1347,10 @@ ipcMain.handle('setup:connect', async (event, raw, headerText) => {
 	storeHeaders(parsed.headers);
 	notice = null;
 	signInOrigins.clear();
+	if (config.server !== origin && offline?.account) {
+		offline.setAccount(null);
+		delete config.offlineAccount;
+	}
 	if (answer === 'heddohon') {
 		config.server = origin;
 		pending = null;
@@ -1471,6 +1545,36 @@ ipcMain.handle('downloads:saveAs', (event, id) => {
 });
 ipcMain.handle('downloads:chooseFolder', (event) => (fromDownloadsPage(event) ? chooseDownloadFolder() : false));
 
+/* Offline downloads, answered only to the saved server's main frame or the Downloads window. */
+ipcMain.handle('offline:identify', (event, raw) => {
+	if (!fromSavedServer(event) || !offline) return null;
+	const state = offline.setAccount(raw);
+	if (state.account) {
+		config.offlineAccount = state.account;
+		saveConfig();
+	} else if (config.offlineAccount) {
+		delete config.offlineAccount;
+		saveConfig();
+	}
+	return state;
+});
+ipcMain.handle('offline:state', (event) => (fromSavedServer(event) && offline ? offline.state() : null));
+ipcMain.handle('offline:download', (event, raw) => (fromSavedServer(event) && offline ? offline.download(raw) : { error: 'Not allowed.' }));
+ipcMain.handle('offline:remove', (event, id) =>
+	fromSavedServer(event) && offline ? offline.remove(typeof id === 'string' ? id : '') : { error: 'Not allowed.' }
+);
+ipcMain.handle('offline:cancel', (event, id) => (fromSavedServer(event) && offline ? offline.cancel(typeof id === 'string' ? id : '') : false));
+ipcMain.handle('offline:openLibrary', (event) => {
+	if (!fromSavedServer(event)) return false;
+	showDownloads();
+	return true;
+});
+ipcMain.handle('offline:pageState', (event) => (fromDownloadsPage(event) && offline ? offline.state() : null));
+ipcMain.handle('offline:pageRemove', (event, id) =>
+	fromDownloadsPage(event) && offline ? offline.remove(typeof id === 'string' ? id : '') : { error: 'Not allowed.' }
+);
+ipcMain.handle('offline:pageCancel', (event, id) => (fromDownloadsPage(event) && offline ? offline.cancel(typeof id === 'string' ? id : '') : false));
+
 if (!app.requestSingleInstanceLock()) {
 	app.quit();
 } else {
@@ -1495,6 +1599,15 @@ if (!app.requestSingleInstanceLock()) {
 		// A stored address that is no longer one is asked for again.
 		if (config.server && originOf(config.server) !== config.server) delete config.server;
 		headers = loadHeaders();
+		offline = new OfflineLibrary({
+			root: path.join(app.getPath('userData'), 'offline'),
+			getBaseUrl: () => config.server ?? null,
+			fetch: (url, init) => session.defaultSession.fetch(url, init),
+			getHeaders: () => headers,
+			onChange: (state) => broadcastOfflineState(state)
+		});
+		if (config.offlineAccount) offline.setAccount(config.offlineAccount);
+		protocol.handle('heddohon-media', handleOfflineMedia);
 
 		/*
 		 * Electron has no prompt of its own: what is granted here is granted

@@ -20,12 +20,16 @@
 	import { ALBUM_HERO_COVER_SIZE, formatLongDuration } from '#lib/client/format.ts';
 	import { ambience } from '#lib/client/ambience.svelte.ts';
 	import { addSongsToPlaylist } from '#lib/client/playlists.svelte.ts';
+	import { offline } from '#lib/client/offline.svelte.ts';
 	import { heroSweep, motion } from '#lib/client/motion.ts';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
 	const album = $derived(data.album);
+	const offlineId = $derived(`album:${album.id}`);
+	const offlineStatus = $derived(offline.statusFor(offlineId));
+	const offlineJob = $derived(offline.jobFor(offlineId));
 
 	/** Whether the album can be downloaded as a ZIP, streamed with the page (`downloads.ts`). */
 	let downloadable = $state(false);
@@ -175,6 +179,30 @@
 							<Icon name="download" size={18} />
 							<span class="share-label" aria-hidden="true">download</span>
 						</a>
+					{/if}
+					{#if offline.available}
+						<button
+							class="share"
+							disabled={offlineStatus === 'downloaded' || offlineStatus === 'downloading'}
+							onclick={() => void offline.downloadAlbum(album)}
+							aria-label={offlineStatus === 'downloaded'
+								? 'Downloaded for offline'
+								: offlineStatus === 'downloading'
+									? `Downloading for offline, ${offlineJob?.done ?? 0} of ${offlineJob?.total ?? 0} tracks`
+									: offlineStatus === 'error'
+										? 'Download for offline failed, try again'
+										: 'Download for offline'}
+							title={offlineStatus === 'downloaded'
+								? 'Downloaded for offline'
+								: offlineStatus === 'downloading'
+									? 'Downloading for offline'
+									: offlineStatus === 'error'
+										? 'Download failed, try again'
+										: 'Download for offline'}
+						>
+							<Icon name={offlineStatus === 'downloaded' ? 'check' : 'download'} size={18} />
+							<span class="share-label" aria-hidden="true">{offlineStatus === 'downloading' ? 'downloading' : 'offline'}</span>
+						</button>
 					{/if}
 				</div>
 
@@ -475,9 +503,14 @@
 		transition: color var(--transition);
 	}
 
-	.share:hover {
+	.share:hover:not(:disabled) {
 		color: var(--text-default);
 		filter: var(--glow-icon);
+	}
+
+	.share:disabled {
+		opacity: 0.5;
+		cursor: default;
 	}
 
 	.share-label {
