@@ -596,6 +596,22 @@
 
 	// A browser signs out only sessions that began before it did.
 	const endableSessions = $derived(data.sessions.filter((entry) => entry.endable).length);
+	/*
+	 * How many signed-in browsers the account card lists before "Show all".
+	 * An account keeps up to 50 sessions, and listing them all pushed the rest
+	 * of the Account tab out of sight (issue #386). The browser in use stays in
+	 * the list even if it is not among the five most recently used.
+	 */
+	const SESSIONS_SHOWN = 5;
+	let showAllSessions = $state(false);
+	const listedSessions = $derived.by(() => {
+		const all = data.sessions;
+		if (showAllSessions || all.length <= SESSIONS_SHOWN) return all;
+		const shown = all.slice(0, SESSIONS_SHOWN);
+		const current = all.find((entry) => entry.current);
+		if (current && !shown.includes(current)) shown[shown.length - 1] = current;
+		return shown;
+	});
 
 	const shortDate = (at: number) =>
 		new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -1382,8 +1398,8 @@
 					<p class="hh-muted note-inline" role="alert">{form.sessionError}</p>
 				{/if}
 
-				<ul class="shares sessions">
-					{#each data.sessions as entry (entry.handle)}
+				<ul class="shares sessions" id="sessions-list">
+					{#each listedSessions as entry (entry.handle)}
 						<li class="session">
 							<span class="share-text">
 								<span class="share-title hh-truncate">
@@ -1429,6 +1445,17 @@
 				</ul>
 
 				<div class="session-actions">
+					{#if data.sessions.length > SESSIONS_SHOWN}
+						<button
+							class="hh-button"
+							type="button"
+							aria-expanded={showAllSessions}
+							aria-controls="sessions-list"
+							onclick={() => (showAllSessions = !showAllSessions)}
+						>
+							{showAllSessions ? 'Show fewer' : `Show all ${data.sessions.length}`}
+						</button>
+					{/if}
 					<form method="POST" action="/logout">
 						<button class="hh-button danger" type="submit">
 							<Icon name="logout" size={16} />

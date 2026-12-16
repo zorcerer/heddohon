@@ -4533,6 +4533,22 @@ describe('signed in on', () => {
 		await phone.request('/logout', { method: 'POST' });
 	});
 
+	test('a long list of signed-in browsers shows five, with the rest behind Show all', async () => {
+		const browsers = [];
+		for (let i = 0; i < 7; i++) browsers.push(await signedIn(i % 2 ? SAFARI_IPHONE : FIREFOX_ANDROID));
+		try {
+			const { html } = await browsers[0].page('/settings?tab=account');
+			assert.equal([...html.matchAll(/<li class="session\b/g)].length, 5, 'the list is not shortened to five');
+			const all = /Show all (\d+)</.exec(html);
+			assert.ok(all, 'no Show all button for the rest of the list');
+			assert.ok(Number(all[1]) >= 7, `Show all ${all[1]} counts fewer than the sessions signed in`);
+			assert.match(html, /<ul class="shares sessions[^"]*" id="sessions-list">/);
+			assert.match(html, /This browser/);
+		} finally {
+			for (const client of browsers) await client.request('/logout', { method: 'POST' });
+		}
+	});
+
 	test('an older browser can be signed out, and only that one', async () => {
 		const phone = await signedIn(FIREFOX_ANDROID);
 		const iphone = await signedIn(SAFARI_IPHONE);
@@ -5199,8 +5215,9 @@ describe('the security review of 2026-09-28', () => {
 				assert.equal((await last.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' })).status, 303);
 			}
 			const { html } = await last.page('/settings');
+			assert.match(html, /Show all 50</, separate.output());
 			const count = html.match(/<li class="session[\s"]/g)?.length;
-			assert.equal(count, 50, separate.output());
+			assert.equal(count, 5, separate.output());
 		} finally {
 			await separate.stop();
 		}

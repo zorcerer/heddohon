@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { Client } from '../e2e/harness.mjs';
 import { silentWav } from '../e2e/mocks.mjs';
 import { subsonic, app, browser, context, select, pick, autosaved, optionsOf, shown, watchedPage, playable, setUpSuite } from './suite.mjs';
 
@@ -695,6 +696,47 @@ describe('the settings tabs', () => {
 				data: { theme: 'dark', transcode: false, transcodeBitrateKbps: 192 }
 			});
 			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe('the signed-in browsers list', () => {
+	test('shows five browsers and the rest on a press, with this browser always listed', async () => {
+		const phones = [];
+		const UA = [
+			'Mozilla/5.0 (Android 15; Mobile; rv:143.0) Gecko/143.0 Firefox/143.0',
+			'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
+		];
+		for (let i = 0; i < 6; i++) {
+			const phone = new Client(app.url);
+			const response = await phone.request('/login', {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html', 'user-agent': UA[i % 2] },
+				body: new URLSearchParams({ username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' }).toString()
+			});
+			assert.equal(response.status, 303);
+			phones.push(phone);
+		}
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings?tab=account', { waitUntil: 'networkidle' });
+			const rows = page.locator('#sessions-list .session');
+			assert.equal(await rows.count(), 5, 'more than five browsers are listed');
+			assert.match(await page.locator('#sessions-list').innerText(), /This browser/);
+			const more = page.locator('.session-actions button[aria-expanded]');
+			const total = Number(/^Show all (\d+)$/.exec((await more.textContent()).trim())?.[1]);
+			assert.ok(total >= 7, `Show all says "${await more.textContent()}"`);
+			assert.equal(await more.getAttribute('aria-expanded'), 'false');
+			await more.click();
+			assert.equal(await rows.count(), total, 'Show all did not list the rest');
+			assert.equal(await more.getAttribute('aria-expanded'), 'true');
+			assert.equal((await more.textContent()).trim(), 'Show fewer');
+			await more.click();
+			assert.equal(await rows.count(), 5, 'Show fewer did not shorten the list again');
+		} finally {
+			await page.close();
+			for (const phone of phones) await phone.request('/logout', { method: 'POST' });
 		}
 		assert.deepEqual(problems, []);
 	});
