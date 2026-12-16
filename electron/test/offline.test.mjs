@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { OfflineLibrary, sanitizeAccount, sanitizeCollection, accountKey } = require('../offline.js');
+const { OfflineLibrary, sanitizeAccount, sanitizeCollection, sanitizeQuality, accountKey } = require('../offline.js');
 
 const ACCOUNT = { id: 'account-1', backend: 'subsonic', username: 'ada', label: 'Mock Navidrome' };
 const ALBUM = {
@@ -50,6 +50,12 @@ describe('offline download metadata', () => {
 		assert.equal(collection.songs[0].duration, 12);
 		assert.throws(() => sanitizeCollection({ kind: 'other', sourceId: 'x', songs: [{ id: 'a' }] }));
 		assert.throws(() => sanitizeCollection({ kind: 'album', sourceId: 'x', songs: [] }));
+		assert.equal(sanitizeQuality(null), null);
+		assert.equal(sanitizeQuality('original'), null);
+		assert.deepEqual(sanitizeQuality({ codec: 'opus', bitrateKbps: 128 }), { codec: 'opus', bitrateKbps: 128 });
+		for (const invalid of [{ codec: 'ogg', bitrateKbps: 128 }, { codec: 'mp3', bitrateKbps: 64 }, 'high']) {
+			assert.throws(() => sanitizeQuality(invalid));
+		}
 	});
 });
 
@@ -78,9 +84,10 @@ describe('the offline library', () => {
 					failNext = null;
 					return new Response('no', { status });
 				}
-				if (url.includes('/api/stream/')) {
-					const id = decodeURIComponent(url.split('/api/stream/')[1].split('?')[0]);
-					return new Response(new TextEncoder().encode(`audio-${id}`), { headers: { 'content-type': 'audio/wav' } });
+				if (url.includes('/api/offline/')) {
+					const id = decodeURIComponent(url.split('/api/offline/')[1].split('?')[0]);
+					const kind = url.includes('codec=') ? 'audio/mpeg' : 'audio/wav';
+					return new Response(new TextEncoder().encode(`audio-${url}`), { headers: { 'content-type': kind } });
 				}
 				if (url.includes('/api/cover/')) return new Response('cover-bytes', { headers: { 'content-type': 'image/png' } });
 				return new Response('missing', { status: 404 });
@@ -107,6 +114,7 @@ describe('the offline library', () => {
 		await until(() => active.state().collections.length === 1);
 		const state = active.state();
 		assert.equal(state.collections[0].title, 'First Album');
+		assert.equal(state.collections[0].quality, null);
 		assert.deepEqual(
 			state.collections[0].songs.map((song) => song.title),
 			['Song 1a', 'Song 1b']
@@ -153,6 +161,34 @@ describe('the offline library', () => {
 		assert.equal(active.state().collections.length, 0);
 		assert.equal(existsSync(join(folder, 'songs', albumTrackFile)), false);
 		assert.equal(existsSync(join(folder, 'covers', coverFile)), false);
+	});
+
+	test('keeps a quality per download, requests the chosen transcode and replaces old tracks', async () => {
+		active.setAccount(ACCOUNT);
+		active.download(ALBUM);
+		await until(() => active.state().collections.length === 1);
+		const folder = join(root, accountKey(ACCOUNT.id));
+		const originalManifest = JSON.parse(readFileSync(join(folder, 'library.json'), 'utf8'));
+		const originalFile = originalManifest.tracks.s1a.file;
+		requests = [];
+		const started = active.download({ ...ALBUM, quality: { codec: 'opus', bitrateKbps: 128 } });
+		assert.equal(started.started, true);
+		await until(() => active.state().collections[0]?.quality?.codec === 'opus');
+		assert.deepEqual(active.state().collections[0].quality, { codec: 'opus', bitrateKbps: 128 });
+		const transcoded = requests.filter((entry) => entry.url.includes('/api/offline/')).map((entry) => new URL(entry.url).pathname + new URL(entry.url).search);
+		assert.deepEqual(transcoded, ['/api/offline/s1a?codec=opus&bitrate=128', '/api/offline/s1b?codec=opus&bitrate=128']);
+		const manifest = JSON.parse(readFileSync(join(folder, 'library.json'), 'utf8'));
+		const transcodedTrack = Object.values(manifest.tracks).find((track) => track.id === 's1a');
+		assert.notEqual(transcodedTrack.file, originalFile, 'the transcoded track has its own file');
+		assert.equal(existsSync(join(folder, 'songs', originalFile)), false, 'the replaced original was removed');
+		assert.deepEqual(active.download({ ...ALBUM, quality: { codec: 'ogg', bitrateKbps: 128 } }), { error: 'Unknown download quality.' });
+
+		// Another collection of the same song keeps its own quality and file.
+		const playlist = { kind: 'playlist', sourceId: 'pl1', title: 'Original mix', songs: [ALBUM.songs[0]] };
+		active.download(playlist);
+		await until(() => active.state().collections.length === 2);
+		assert.equal(active.state().collections.find((entry) => entry.id === 'playlist:pl1').quality, null);
+		assert.equal(requests.some((entry) => entry.url.endsWith('/api/offline/s1a')), true);
 	});
 
 	test('reports a failed or cancelled download and leaves nothing behind', async () => {

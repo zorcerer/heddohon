@@ -497,7 +497,7 @@ describe('the shell', () => {
 				response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html lang="en"><body><h1>Saved server</h1></body></html>');
 				return;
 			}
-			if (url.pathname.startsWith('/api/stream/')) {
+			if (url.pathname.startsWith('/api/offline/') || url.pathname.startsWith('/api/stream/')) {
 				seen.push({ path: url.pathname + url.search, headers: request.headers });
 				if (url.pathname.endsWith('/missing')) {
 					response.writeHead(404, { 'content-type': 'text/plain' }).end('not here');
@@ -523,6 +523,7 @@ describe('the shell', () => {
 			title: 'First Album',
 			subtitle: 'Artist One',
 			coverArt: 'offline-cover',
+			quality: { codec: 'opus', bitrateKbps: 128 },
 			songs: [
 				{ id: 's1a', title: 'Song A', artist: 'Artist One', album: 'First Album', duration: 5, track: 1 },
 				{ id: 's1b', title: 'Song B', artist: 'Artist One', album: 'First Album', duration: 5, track: 2 }
@@ -542,9 +543,10 @@ describe('the shell', () => {
 			assert.deepEqual(state.collections[0].songs.map((song) => song.title), ['Song A', 'Song B']);
 			assert.match(state.collections[0].songs[0].src, /^heddohon-media:\/\/audio\//);
 			assert.match(state.collections[0].cover, /^heddohon-media:\/\/cover\//);
+			assert.deepEqual(state.collections[0].quality, { codec: 'opus', bitrateKbps: 128 });
 			assert.deepEqual(
 				seen.map((entry) => entry.path).sort(),
-				['/api/cover/offline-cover?size=256', '/api/stream/s1a?mode=raw', '/api/stream/s1b?mode=raw']
+				['/api/cover/offline-cover?size=256', '/api/offline/s1a?codec=opus&bitrate=128', '/api/offline/s1b?codec=opus&bitrate=128']
 			);
 			assert.ok(seen.every((entry) => entry.headers['x-front-token'] === 'letmein'), 'the saved proxy header was sent');
 
@@ -553,7 +555,7 @@ describe('the shell', () => {
 			const window = await windowPromise;
 			await window.getByRole('heading', { name: 'Downloaded music' }).waitFor();
 			const row = window.locator('li.collection', { hasText: 'First Album' });
-			await row.getByText('2 tracks').waitFor();
+			await row.getByText(/2 tracks.*OPUS 128 kbps/).waitFor();
 			await waitFor(() => row.locator('img.cover').evaluate((image) => image.complete && image.naturalWidth > 0));
 
 			await row.getByRole('button', { name: 'Play', exact: true }).click();
@@ -615,10 +617,16 @@ describe('the shell', () => {
 			const button = page.getByRole('button', { name: 'Download for offline', exact: true });
 			await button.waitFor();
 			await button.click();
+			const dialog = page.getByRole('dialog', { name: 'Download for offline' });
+			await dialog.waitFor();
+			await dialog.getByLabel('Format').selectOption('mp3');
+			await dialog.getByLabel('Bitrate').selectOption('128');
+			await dialog.getByRole('button', { name: 'Download', exact: true }).click();
 			await page.getByRole('button', { name: 'Downloaded for offline', exact: true }).waitFor({ timeout: 15_000 });
 			const state = await page.evaluate(() => window.heddohonOffline.state());
 			assert.equal(state.collections.length, 1);
 			assert.equal(state.collections[0].sourceId, 'al1');
+			assert.deepEqual(state.collections[0].quality, { codec: 'mp3', bitrateKbps: 128 });
 			assert.ok(state.collections[0].songs.length >= 2);
 
 			// The offline page offers the library in the desktop app.

@@ -184,7 +184,7 @@
 						<button
 							class="share"
 							disabled={offlineStatus === 'downloaded' || offlineStatus === 'downloading'}
-							onclick={() => void offline.downloadAlbum(album)}
+							onclick={() => offline.promptAlbum(album)}
 							aria-label={offlineStatus === 'downloaded'
 								? 'Downloaded for offline'
 								: offlineStatus === 'downloading'

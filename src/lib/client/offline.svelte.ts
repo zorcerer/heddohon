@@ -13,12 +13,29 @@ export interface OfflineAccount {
 	label: string | null;
 }
 
+export interface OfflineQuality {
+	codec: 'mp3' | 'opus' | 'aac';
+	bitrateKbps: number;
+}
+
+export type OfflineFormat = 'original' | OfflineQuality['codec'];
+
+export const OFFLINE_FORMATS: ReadonlyArray<{ value: OfflineFormat; label: string }> = [
+	{ value: 'original', label: 'Original file' },
+	{ value: 'mp3', label: 'MP3' },
+	{ value: 'aac', label: 'AAC' },
+	{ value: 'opus', label: 'Opus' }
+];
+
+export const OFFLINE_BITRATES = [96, 128, 192, 256, 320] as const;
+
 export interface OfflineCollection {
 	id: string;
 	kind: 'album' | 'playlist' | 'track';
 	sourceId: string;
 	title: string;
 	subtitle: string | null;
+	quality: OfflineQuality | null;
 	cover: string | null;
 	addedAt: number;
 	size: number;
@@ -51,6 +68,20 @@ export interface OfflineState {
 	collections: OfflineCollection[];
 	jobs: OfflineJob[];
 	totalBytes: number;
+}
+
+export interface OfflineCollectionInput {
+	kind: 'album' | 'playlist' | 'track';
+	sourceId: string;
+	title: string;
+	subtitle?: string | null;
+	coverArt?: string | null;
+	songs: Song[];
+}
+
+interface OfflinePending extends OfflineCollectionInput {
+	key: string;
+	defaultQuality: OfflineQuality | null;
 }
 
 interface OfflineBridge {
@@ -86,6 +117,7 @@ class DesktopOffline {
 		: null;
 	#identified: string | null | undefined = undefined;
 	state = $state<OfflineState>(EMPTY);
+	pending = $state<OfflinePending | null>(null);
 
 	constructor() {
 		if (!this.#bridge) return;
@@ -126,27 +158,24 @@ class DesktopOffline {
 		return this.state.jobs.find((entry) => entry.id === id) ?? null;
 	}
 
-	async download(collection: {
-		kind: 'album' | 'playlist' | 'track';
-		sourceId: string;
-		title: string;
-		subtitle?: string | null;
-		coverArt?: string | null;
-		songs: Song[];
-	}): Promise<{ id?: string; started?: boolean; error?: string }> {
-		if (!this.#bridge) return { error: 'Offline downloads need the desktop app.' };
-		return this.#bridge.download({
-			kind: collection.kind,
-			sourceId: collection.sourceId,
-			title: collection.title,
-			subtitle: collection.subtitle ?? null,
-			coverArt: collection.coverArt ?? null,
-			songs: collection.songs.map(payloadSong)
-		});
+	collectionFor(id: string): OfflineCollection | null {
+		return this.state.collections.find((collection) => collection.id === id) ?? null;
 	}
 
-	downloadAlbum(album: AlbumDetail) {
-		return this.download({
+	/** Opens the quality popup for a collection before it is downloaded. */
+	prompt(collection: OfflineCollectionInput) {
+		if (!this.#bridge) return;
+		const key = `${collection.kind}:${collection.sourceId}`;
+		const existing = this.collectionFor(key);
+		this.pending = {
+			...collection,
+			key,
+			defaultQuality: existing?.quality ?? null
+		};
+	}
+
+	promptAlbum(album: AlbumDetail) {
+		this.prompt({
 			kind: 'album',
 			sourceId: album.id,
 			title: album.name,
@@ -156,8 +185,8 @@ class DesktopOffline {
 		});
 	}
 
-	downloadPlaylist(playlist: PlaylistDetail) {
-		return this.download({
+	promptPlaylist(playlist: PlaylistDetail) {
+		this.prompt({
 			kind: 'playlist',
 			sourceId: playlist.id,
 			title: playlist.name,
@@ -167,14 +196,52 @@ class DesktopOffline {
 		});
 	}
 
-	downloadSong(song: Song) {
-		return this.download({
+	promptSong(song: Song) {
+		this.prompt({
 			kind: 'track',
 			sourceId: song.id,
 			title: song.title,
 			subtitle: song.artist,
 			coverArt: song.coverArt,
 			songs: [song]
+		});
+	}
+
+	/** Starts the pending download at the chosen quality and closes the popup. */
+	async confirm(quality: OfflineQuality | null): Promise<{ id?: string; started?: boolean; error?: string }> {
+		const pending = this.pending;
+		this.pending = null;
+		if (!pending) return { error: 'Nothing to download.' };
+		return this.download(
+			{
+				kind: pending.kind,
+				sourceId: pending.sourceId,
+				title: pending.title,
+				subtitle: pending.subtitle ?? null,
+				coverArt: pending.coverArt ?? null,
+				songs: pending.songs
+			},
+			quality
+		);
+	}
+
+	cancelPrompt() {
+		this.pending = null;
+	}
+
+	async download(
+		collection: OfflineCollectionInput,
+		quality: OfflineQuality | null = null
+	): Promise<{ id?: string; started?: boolean; error?: string }> {
+		if (!this.#bridge) return { error: 'Offline downloads need the desktop app.' };
+		return this.#bridge.download({
+			kind: collection.kind,
+			sourceId: collection.sourceId,
+			title: collection.title,
+			subtitle: collection.subtitle ?? null,
+			coverArt: collection.coverArt ?? null,
+			quality: quality ? { codec: quality.codec, bitrateKbps: quality.bitrateKbps } : null,
+			songs: collection.songs.map(payloadSong)
 		});
 	}
 

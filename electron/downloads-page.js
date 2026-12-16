@@ -67,6 +67,11 @@ function statusOf(item) {
 	return item.error || 'Failed';
 }
 
+function qualityLabel(quality) {
+	if (!quality) return 'Original';
+	return `${String(quality.codec).toUpperCase()} ${quality.bitrateKbps} kbps`;
+}
+
 function renderFiles(state) {
 	if (!state) return;
 	const items = Array.isArray(state.downloads) ? state.downloads : [];
@@ -266,7 +271,11 @@ function renderMusic(state) {
 			);
 			top.append(actions);
 			row.append(top);
-			const meta = element('span', 'meta small', `${collection.songs.length} track${collection.songs.length === 1 ? '' : 's'} · ${size(collection.size)}`);
+			const meta = element(
+				'span',
+				'meta small',
+				`${collection.songs.length} track${collection.songs.length === 1 ? '' : 's'} · ${size(collection.size)} · ${qualityLabel(collection.quality)}`
+			);
 			row.append(meta);
 			if (collection.songs.length > 1) {
 				const details = element('details');

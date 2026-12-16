@@ -196,7 +196,7 @@
 					{ kind: 'rule' },
 					{ kind: 'action', label: 'Add to playlist…', icon: 'plus', run: () => addSongsToPlaylist([song], song.title) },
 					...(offline.available
-						? [{ kind: 'action' as const, label: 'Download for offline', icon: 'download' as const, run: () => void offline.downloadSong(song) }]
+						? [{ kind: 'action' as const, label: 'Download for offline', icon: 'download' as const, run: () => offline.promptSong(song) }]
 						: []),
 					{
 						kind: 'action',
@@ -246,7 +246,7 @@
 							icon: 'download' as const,
 							run: () =>
 								withTracks(album.id, (songs) =>
-									offline.download({
+									offline.prompt({
 										kind: 'album',
 										sourceId: album.id,
 										title: album.name,

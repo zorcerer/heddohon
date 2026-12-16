@@ -21,6 +21,8 @@ const MAX_ID = 256;
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
 const KINDS = new Set(['album', 'playlist', 'track']);
 const BACKENDS = new Set(['subsonic', 'jellyfin']);
+const QUALITY_CODECS = new Set(['mp3', 'opus', 'aac']);
+const QUALITY_BITRATES = new Set([96, 128, 192, 256, 320]);
 const HEX_FILE = /^[a-f0-9]{64}$/;
 
 const hash = (text) => createHash('sha256').update(String(text)).digest('hex');
@@ -72,6 +74,15 @@ function sanitizeSong(raw) {
 	};
 }
 
+function sanitizeQuality(raw) {
+	if (raw === null || raw === undefined || raw === '' || raw === 'original') return null;
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Unknown download quality.');
+	const codec = typeof raw.codec === 'string' && QUALITY_CODECS.has(raw.codec) ? raw.codec : null;
+	const bitrateKbps = Number(raw.bitrateKbps ?? raw.bitrate);
+	if (!codec || !QUALITY_BITRATES.has(bitrateKbps)) throw new Error('Unknown download quality.');
+	return { codec, bitrateKbps };
+}
+
 function sanitizeCollection(raw) {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Nothing to download.');
 	const kind = typeof raw.kind === 'string' && KINDS.has(raw.kind) ? raw.kind : null;
@@ -89,9 +100,15 @@ function sanitizeCollection(raw) {
 		title: cleanText(raw.title) || fallback,
 		subtitle: optionalText(raw.subtitle),
 		coverArt: optionalText(raw.coverArt, MAX_ID),
+		quality: sanitizeQuality(raw.quality),
 		songs
 	};
 }
+
+const qualityKey = (quality) => (quality ? `${quality.codec}-${quality.bitrateKbps}` : '');
+/** Original tracks keep the song id as their key; transcodes keep the song and quality. */
+const trackKey = (songId, quality) => (quality ? `${songId}\u0000${qualityKey(quality)}` : songId);
+const trackFile = (songId, quality) => hash(quality ? `transcode\n${songId}\n${qualityKey(quality)}` : songId);
 
 const accountKey = (accountId) => hash(`account\n${accountId}`);
 
@@ -216,6 +233,7 @@ class OfflineLibrary {
 					sourceId: collection.sourceId,
 					title: collection.title,
 					subtitle: collection.subtitle ?? null,
+					quality: collection.quality ?? null,
 					cover: collection.cover && HEX_FILE.test(collection.cover.file ?? '') ? `${this.#mediaBase}cover/${key}/${collection.cover.file}` : null,
 					addedAt: collection.addedAt ?? 0,
 					size: songs.reduce((sum, song) => sum + song.size, 0),
@@ -427,18 +445,22 @@ class OfflineLibrary {
 		};
 		const cancelled = () => job.cancelled || this.#account !== account || this.#library !== library;
 		try {
+			const quality = collection.quality ?? null;
 			for (let index = 0; index < collection.songs.length; index++) {
 				if (cancelled()) throw new Error('cancelled');
 				const song = collection.songs[index];
-				const existing = library.tracks[song.id];
+				const keyForTrack = trackKey(song.id, quality);
+				const existing = library.tracks[keyForTrack];
 				let stored = null;
 				if (existing && HEX_FILE.test(existing.file ?? '') && fs.existsSync(path.join(songsDir, existing.file))) {
 					stored = { file: existing.file, mime: existing.mime, size: existing.size ?? 0 };
 				} else {
-					const { response, mime } = await request(`${baseUrl}/api/stream/${encodeURIComponent(song.id)}?mode=raw`, 'audio');
+					const streamUrl = `${baseUrl}/api/offline/${encodeURIComponent(song.id)}`;
+					const query = quality ? `?codec=${encodeURIComponent(quality.codec)}&bitrate=${encodeURIComponent(quality.bitrateKbps)}` : '';
+					const { response, mime } = await request(`${streamUrl}${query}`, 'audio');
 					if (!mime.startsWith('audio/')) throw new Error('The server did not send audio.');
 					if (!response.body) throw new Error('The server sent no audio.');
-					const file = hash(song.id);
+					const file = trackFile(song.id, quality);
 					const temporary = path.join(songsDir, `${file}.part-${randomBytes(4).toString('hex')}`);
 					const handle = await fsp.open(temporary, 'w');
 					let size = 0;
@@ -463,7 +485,7 @@ class OfflineLibrary {
 					createdSongs.push(file);
 					stored = { file, mime, size };
 				}
-				pendingTracks.set(song.id, { ...song, ...stored });
+				pendingTracks.set(keyForTrack, { ...song, ...stored });
 				job.done = index + 1;
 				this.#notify();
 			}
@@ -497,9 +519,10 @@ class OfflineLibrary {
 				title: collection.title,
 				subtitle: collection.subtitle,
 				coverArt: collection.coverArt,
+				quality,
 				cover: coverRecord,
 				addedAt: Date.now(),
-				songs: collection.songs.map((song) => song.id)
+				songs: collection.songs.map((song) => trackKey(song.id, quality))
 			};
 			this.#prune();
 			this.#save();
@@ -515,4 +538,4 @@ class OfflineLibrary {
 	}
 }
 
-module.exports = { OfflineLibrary, sanitizeAccount, sanitizeCollection, accountKey };
+module.exports = { OfflineLibrary, sanitizeAccount, sanitizeCollection, sanitizeQuality, accountKey };
