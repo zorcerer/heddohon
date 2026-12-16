@@ -21,6 +21,7 @@
 	import { selection, selectionActions } from '#lib/client/selection.svelte.ts';
 	import { shareComposer } from '#lib/client/share.svelte.ts';
 	import { together } from '#lib/client/together.svelte.ts';
+	import { offline } from '#lib/client/offline.svelte.ts';
 	import Icon from './Icon.svelte';
 
 	type IconName = ComponentProps<typeof Icon>['name'];
@@ -194,6 +195,9 @@
 				list.push(
 					{ kind: 'rule' },
 					{ kind: 'action', label: 'Add to playlist…', icon: 'plus', run: () => addSongsToPlaylist([song], song.title) },
+					...(offline.available
+						? [{ kind: 'action' as const, label: 'Download for offline', icon: 'download' as const, run: () => void offline.downloadSong(song) }]
+						: []),
 					{
 						kind: 'action',
 						label: starred ? 'Remove from favourites' : 'Add to favourites',
@@ -234,6 +238,26 @@
 				icon: 'plus',
 				run: () => withTracks(album.id, (songs) => addSongsToPlaylist(songs, album.name))
 			},
+			...(offline.available
+				? [
+						{
+							kind: 'action' as const,
+							label: 'Download for offline',
+							icon: 'download' as const,
+							run: () =>
+								withTracks(album.id, (songs) =>
+									offline.download({
+										kind: 'album',
+										sourceId: album.id,
+										title: album.name,
+										subtitle: album.artist,
+										coverArt: album.coverArt,
+										songs
+									})
+								)
+						}
+					]
+				: []),
 			...(starred === null
 				? []
 				: [

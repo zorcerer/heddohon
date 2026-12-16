@@ -9,7 +9,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -481,6 +482,150 @@ describe('the shell', () => {
 			assert.deepEqual(await menuItem(app, 'Show in folder'), { found: false, enabled: false });
 			assert.equal(await window.getByRole('alert').textContent(), 'That file is no longer there.');
 		} finally {
+			await app.close();
+			rmSync(data, { recursive: true, force: true });
+		}
+	});
+
+	test('offline downloads store audio in the profile, play it in the Downloads window and go on sign-out', async () => {
+		const seen = [];
+		const audio = silentWav(5);
+		const cover = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>');
+		const testServer = createServer((request, response) => {
+			const url = new URL(request.url, 'http://x');
+			if (url.pathname === '/') {
+				response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html lang="en"><body><h1>Saved server</h1></body></html>');
+				return;
+			}
+			if (url.pathname.startsWith('/api/stream/')) {
+				seen.push({ path: url.pathname + url.search, headers: request.headers });
+				if (url.pathname.endsWith('/missing')) {
+					response.writeHead(404, { 'content-type': 'text/plain' }).end('not here');
+					return;
+				}
+				response.writeHead(200, { 'content-type': 'audio/wav', 'content-length': audio.length }).end(audio);
+				return;
+			}
+			if (url.pathname.startsWith('/api/cover/')) {
+				seen.push({ path: url.pathname + url.search, headers: request.headers });
+				response.writeHead(200, { 'content-type': 'image/svg+xml', 'content-length': cover.length }).end(cover);
+				return;
+			}
+			response.writeHead(404).end();
+		});
+		await new Promise((done) => testServer.listen(0, '127.0.0.1', done));
+		const base = `http://127.0.0.1:${testServer.address().port}`;
+		const data = mkdtempSync(join(tmpdir(), 'heddohon-desktop-'));
+		writeFileSync(join(data, 'config.json'), JSON.stringify({ server: base, headersPlain: 'X-Front-Token: letmein' }));
+		const album = {
+			kind: 'album',
+			sourceId: 'offline-album',
+			title: 'First Album',
+			subtitle: 'Artist One',
+			coverArt: 'offline-cover',
+			songs: [
+				{ id: 's1a', title: 'Song A', artist: 'Artist One', album: 'First Album', duration: 5, track: 1 },
+				{ id: 's1b', title: 'Song B', artist: 'Artist One', album: 'First Album', duration: 5, track: 2 }
+			]
+		};
+		const { app, page } = await launch(data);
+		try {
+			await page.waitForURL(`${base}/`);
+			await page.waitForFunction(() => typeof window.heddohonOffline?.download === 'function');
+			const account = { id: 'offline-account', backend: 'subsonic', username: 'ada', label: 'Offline Test' };
+			assert.equal((await page.evaluate((account) => window.heddohonOffline.identify(account), account)).account.id, account.id);
+			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).offlineAccount.id, account.id);
+
+			assert.deepEqual(await page.evaluate((album) => window.heddohonOffline.download(album), album), { id: 'album:offline-album', started: true });
+			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).collections.length === 1);
+			const state = await page.evaluate(() => window.heddohonOffline.state());
+			assert.deepEqual(state.collections[0].songs.map((song) => song.title), ['Song A', 'Song B']);
+			assert.match(state.collections[0].songs[0].src, /^heddohon-media:\/\/audio\//);
+			assert.match(state.collections[0].cover, /^heddohon-media:\/\/cover\//);
+			assert.deepEqual(
+				seen.map((entry) => entry.path).sort(),
+				['/api/cover/offline-cover?size=256', '/api/stream/s1a?mode=raw', '/api/stream/s1b?mode=raw']
+			);
+			assert.ok(seen.every((entry) => entry.headers['x-front-token'] === 'letmein'), 'the saved proxy header was sent');
+
+			const windowPromise = app.waitForEvent('window');
+			assert.equal(await page.evaluate(() => window.heddohonOffline.openLibrary()), true);
+			const window = await windowPromise;
+			await window.getByRole('heading', { name: 'Downloaded music' }).waitFor();
+			const row = window.locator('li.collection', { hasText: 'First Album' });
+			await row.getByText('2 tracks').waitFor();
+			await waitFor(() => row.locator('img.cover').evaluate((image) => image.complete && image.naturalWidth > 0));
+
+			await row.getByRole('button', { name: 'Play', exact: true }).click();
+			await window.waitForFunction(() => {
+				const element = document.getElementById('audio');
+				return element && !element.paused && element.currentTime > 0.05;
+			});
+			assert.equal(await window.locator('#now-title').textContent(), 'Song A');
+			await window.getByRole('button', { name: 'Next track' }).click();
+			await window.waitForFunction(() => document.getElementById('now-title')?.textContent === 'Song B');
+			await window.waitForFunction(() => {
+				const element = document.getElementById('audio');
+				return element && !element.paused;
+			});
+			await window.getByRole('button', { name: 'Pause' }).click();
+			await window.waitForFunction(() => document.getElementById('audio')?.paused === true);
+
+			// A failed download is reported as a job and leaves no collection.
+			await page.evaluate(() =>
+				window.heddohonOffline.download({ kind: 'track', sourceId: 'missing', title: 'Missing', songs: [{ id: 'missing', title: 'Missing', duration: 1 }] })
+			);
+			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).jobs.some((job) => job.title === 'Missing' && job.state === 'error'));
+			await row.getByRole('button', { name: 'Remove' }).click();
+			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).collections.length === 0);
+			await window.waitForFunction(() => document.getElementById('player')?.hidden === true);
+
+			// Signing out clears the account's offline files.
+			await page.evaluate((album) => window.heddohonOffline.download(album), album);
+			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).collections.length === 1);
+			assert.equal(readdirSync(join(data, 'offline')).length, 1);
+			assert.equal((await page.evaluate(() => window.heddohonOffline.identify(null))).account, null);
+			assert.equal(readdirSync(join(data, 'offline')).length, 0);
+			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).offlineAccount, undefined);
+		} finally {
+			await app.close();
+			await new Promise((done) => testServer.close(done));
+			rmSync(data, { recursive: true, force: true });
+		}
+	});
+
+	test('the album page offers Download for offline and updates when it is stored', { skip: standIn && 'the stand-in server has no album page' }, async () => {
+		const data = mkdtempSync(join(tmpdir(), 'heddohon-desktop-'));
+		const previous = subsonic.state.audio;
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(5) };
+		const { app, page } = await launch(data);
+		try {
+			await page.getByLabel('Server address').waitFor();
+			await page.getByLabel('Server address').fill(server.url);
+			await page.getByRole('button', { name: 'Connect' }).click();
+			await page.waitForURL(`${server.url}/login**`);
+			await page.getByLabel('Username').fill('testuser');
+			await page.getByLabel('Password').fill('testpass');
+			await page.getByRole('button', { name: /sign in/i }).click();
+			await page.waitForURL(`${server.url}/`);
+			await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 860));
+			await page.waitForFunction(() => innerWidth >= 1200);
+			await page.goto(`${server.url}/albums/al1`, { waitUntil: 'networkidle' });
+			await page.locator('h1').first().waitFor();
+			const button = page.getByRole('button', { name: 'Download for offline', exact: true });
+			await button.waitFor();
+			await button.click();
+			await page.getByRole('button', { name: 'Downloaded for offline', exact: true }).waitFor({ timeout: 15_000 });
+			const state = await page.evaluate(() => window.heddohonOffline.state());
+			assert.equal(state.collections.length, 1);
+			assert.equal(state.collections[0].sourceId, 'al1');
+			assert.ok(state.collections[0].songs.length >= 2);
+
+			// The offline page offers the library in the desktop app.
+			await page.goto(`${server.url}/offline.html`);
+			await page.getByRole('button', { name: 'Open downloads' }).waitFor();
+		} finally {
+			subsonic.state.audio = previous;
 			await app.close();
 			rmSync(data, { recursive: true, force: true });
 		}
@@ -1251,6 +1396,10 @@ describe('a server behind a proxy that asks who you are', () => {
 			// It is given nothing of the desktop, and cannot reach the download controls.
 			assert.equal(await page.evaluate(() => typeof window.heddohonDesktop), 'undefined');
 			assert.equal(await page.evaluate(() => typeof window.heddohonDownloads), 'undefined');
+			assert.equal(await page.evaluate(() => window.heddohonOffline.state()), null);
+			assert.equal(await page.evaluate(() => window.heddohonOffline.identify({ id: 'x', backend: 'subsonic' })), null);
+			assert.equal(await page.evaluate(() => window.heddohonOffline.openLibrary()), false);
+			assert.deepEqual(await page.evaluate(() => window.heddohonOffline.download({ kind: 'album', sourceId: 'x', songs: [] })), { error: 'Not allowed.' });
 
 			await page.getByRole('button', { name: 'Sign in to the front' }).click();
 			await page.waitForURL(`${front.url}/login**`);

@@ -43,7 +43,11 @@ if (location.protocol === 'file:' && location.pathname.endsWith('/downloads.html
 		reveal: (id) => ipcRenderer.invoke('downloads:reveal', id),
 		saveAs: (id) => ipcRenderer.invoke('downloads:saveAs', id),
 		chooseFolder: () => ipcRenderer.invoke('downloads:chooseFolder'),
-		onChange: (callback) => ipcRenderer.on('downloads:changed', (_event, state) => callback(state))
+		onChange: (callback) => ipcRenderer.on('downloads:changed', (_event, state) => callback(state)),
+		offlineState: () => ipcRenderer.invoke('offline:pageState'),
+		offlineRemove: (id) => ipcRenderer.invoke('offline:pageRemove', typeof id === 'string' ? id : ''),
+		offlineCancel: (id) => ipcRenderer.invoke('offline:pageCancel', typeof id === 'string' ? id : ''),
+		onOfflineChange: (callback) => ipcRenderer.on('offline:changed', (_event, state) => callback(state))
 	});
 }
 
@@ -57,5 +61,14 @@ if (location.protocol === 'https:' || location.protocol === 'http:') {
 	contextBridge.exposeInMainWorld('heddohonDiscord', {
 		state: () => ipcRenderer.invoke('discord:state'),
 		set: (on) => ipcRenderer.invoke('discord:set', on === true)
+	});
+	contextBridge.exposeInMainWorld('heddohonOffline', {
+		identify: (account) => ipcRenderer.invoke('offline:identify', account),
+		state: () => ipcRenderer.invoke('offline:state'),
+		download: (collection) => ipcRenderer.invoke('offline:download', collection),
+		remove: (id) => ipcRenderer.invoke('offline:remove', typeof id === 'string' ? id : ''),
+		cancel: (id) => ipcRenderer.invoke('offline:cancel', typeof id === 'string' ? id : ''),
+		openLibrary: () => ipcRenderer.invoke('offline:openLibrary'),
+		onChange: (callback) => ipcRenderer.on('offline:changed', (_event, state) => callback(state))
 	});
 }
