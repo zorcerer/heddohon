@@ -1713,11 +1713,15 @@ dialog:not([open])::backdrop {
 	box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
 }
 
-.hh-cover-ghost > div {
+.hh-cover-ghost > div,
+.hh-cover-ghost > img {
 	position: absolute;
 	inset: 0;
-	isolation: isolate;
 	border-radius: inherit;
+}
+
+.hh-cover-ghost > div {
+	isolation: isolate;
 	-webkit-mask-repeat: no-repeat;
 	mask-repeat: no-repeat;
 	-webkit-mask-position: 0 0;

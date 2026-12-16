@@ -526,13 +526,14 @@ describe('on a phone', () => {
 						const inside = getComputedStyle(ghost.firstElementChild);
 						const layer = getComputedStyle(ghost.querySelector('span'));
 						const sheet = getComputedStyle(art, '::after');
+						const sheetStyle = getComputedStyle(art);
 						return {
 							layer: layer.opacity,
 							same: layer.backgroundImage === sheet.backgroundImage && layer.maskImage === sheet.maskImage,
 							drawn: sheet.backgroundImage,
 							mask: inside.maskImage || inside.webkitMaskImage,
-							sheetMask: getComputedStyle(art).maskImage || getComputedStyle(art).webkitMaskImage,
-							size: inside.maskSize || inside.webkitMaskSize
+							sheetMask: sheetStyle.maskImage || sheetStyle.webkitMaskImage,
+							plain: getComputedStyle(ghost.querySelector('img.plain')).opacity
 						};
 					}, time);
 				try {
@@ -541,13 +542,14 @@ describe('on a phone', () => {
 					await page.waitForFunction(() => document.querySelector('.hh-cover-ghost'));
 					const leaving = await at(0);
 					assert.equal(leaving.layer, '0', 'the cover leaves the dock with the sheet\'s layer on');
-					assert.equal(leaving.size, '100% 200%', 'the cover leaves the dock faded');
+					assert.equal(leaving.mask, leaving.sheetMask, 'the masked copy does not carry the sheet\'s fade');
+					assert.equal(leaving.plain, '1', 'the cover leaves the dock already faded');
 					const landing = await at(479);
 					assert.notEqual(landing.drawn, 'none', 'the sheet\'s cover has no layer to take');
 					assert.ok(landing.same, 'the flying cover takes another layer than the sheet\'s');
 					assert.ok(Number(landing.layer) > 0.99, `the layer is at ${landing.layer} as the cover lands`);
 					assert.equal(landing.mask, landing.sheetMask, 'the flying cover takes another fade than the sheet\'s');
-					assert.match(landing.size, /^100% 100\.\d+%$|^100% 100%$/, `the fade is at ${landing.size} as the cover lands`);
+					assert.ok(Number(landing.plain) < 0.01, `the plain cover is at ${landing.plain} as the cover lands`);
 				} finally {
 					await settings({ theme: 'dark', playerArt: 'dither' });
 					await page.close();

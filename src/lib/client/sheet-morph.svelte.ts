@@ -162,7 +162,14 @@ function run(opening: boolean, pulled: number) {
 		picture.alt = '';
 		const layer = document.createElement('span');
 		inside.append(picture, layer);
-		ghost.append(inside);
+		// A plain copy over the masked one carries the fade in and out. Animating
+		// `mask-size` alone left the cover without its fade for the whole morph
+		// on Safari, and the fade snapped on when the sheet's own cover appeared.
+		const plain = document.createElement('img');
+		plain.className = 'plain';
+		plain.src = picture.src;
+		plain.alt = '';
+		ghost.append(inside, plain);
 		place(ghost, start);
 		document.body.append(ghost);
 		// The sheet's cover is drawn its own way: a filter on the picture (grey,
@@ -189,17 +196,19 @@ function run(opening: boolean, pulled: number) {
 		}
 		flying.push(
 			picture.animate(turn({ filter: 'none' }, { filter }), options),
+			plain.animate(turn({ filter: 'none' }, { filter }), options),
+			plain.animate(opening ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1 }], options),
 			layer.animate(turn({ opacity: 0 }, { opacity: 1 }), options)
 		);
-		// The fade: the sheet's mask, drawn twice as tall at the dock, where it
-		// reaches no part of the picture, and shrunk to the cover on the way.
+		// The fade stays on the masked picture; the plain copy over it starts
+		// whole at the dock and fades out by the time it lands on the sheet.
 		const style = getComputedStyle(sheetArt);
-		const mask = style.getPropertyValue('mask-image') || style.getPropertyValue('-webkit-mask-image');
-		if (mask && mask !== 'none') {
+		const mask = [style.getPropertyValue('mask-image'), style.getPropertyValue('-webkit-mask-image')].find(
+			(value) => value && value !== 'none'
+		);
+		if (mask) {
 			inside.style.setProperty('mask-image', mask);
 			inside.style.setProperty('-webkit-mask-image', mask);
-			const size = (value: string): Keyframe => ({ maskSize: value, webkitMaskSize: value });
-			flying.push(inside.animate(turn(size('100% 200%'), size('100% 100%')), options));
 		}
 		// The sheet's cover rounds its top corners only, on the image itself.
 		const bigRadius = getComputedStyle(sheetArt.querySelector('img') ?? sheetArt).borderRadius;
