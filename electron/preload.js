@@ -47,7 +47,8 @@ if (location.protocol === 'file:' && location.pathname.endsWith('/downloads.html
 		offlineState: () => ipcRenderer.invoke('offline:pageState'),
 		offlineRemove: (id) => ipcRenderer.invoke('offline:pageRemove', typeof id === 'string' ? id : ''),
 		offlineCancel: (id) => ipcRenderer.invoke('offline:pageCancel', typeof id === 'string' ? id : ''),
-		onOfflineChange: (callback) => ipcRenderer.on('offline:changed', (_event, state) => callback(state))
+		onOfflineChange: (callback) => ipcRenderer.on('offline:changed', (_event, state) => callback(state)),
+		reconnect: () => ipcRenderer.invoke('offline:reconnect')
 	});
 }
 
@@ -69,6 +70,7 @@ if (location.protocol === 'https:' || location.protocol === 'http:') {
 		remove: (id) => ipcRenderer.invoke('offline:remove', typeof id === 'string' ? id : ''),
 		cancel: (id) => ipcRenderer.invoke('offline:cancel', typeof id === 'string' ? id : ''),
 		openLibrary: () => ipcRenderer.invoke('offline:openLibrary'),
+		openOfflineMode: () => ipcRenderer.invoke('offline:openOfflineMode'),
 		onChange: (callback) => ipcRenderer.on('offline:changed', (_event, state) => callback(state))
 	});
 }

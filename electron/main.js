@@ -263,6 +263,17 @@ function openCurrentInBrowser() {
 	if (current) openOutside(current);
 }
 
+function hasOfflineLibrary() {
+	return Boolean(offline?.account && offline.state().collections.length > 0);
+}
+
+/** The limited offline Heddohon view: downloaded music and its player in the main window. */
+function showOfflineLibrary() {
+	if (!win || win.isDestroyed() || !hasOfflineLibrary()) return false;
+	void win.loadFile(DOWNLOADS, { query: { offline: '1' } });
+	return true;
+}
+
 /** The profile folder, with `config.json` and the headers it keeps. */
 function showConfigFolder() {
 	const folder = path.dirname(configPath());
@@ -358,7 +369,10 @@ function sendDownloads() {
 
 function broadcastOfflineState(state = offline?.state() ?? null) {
 	if (!state) return;
-	if (win && !win.isDestroyed() && isSavedServer(win.webContents.getURL())) win.webContents.send('offline:changed', state);
+	const winUrl = win && !win.isDestroyed() ? win.webContents.getURL() : '';
+	if (win && !win.isDestroyed() && (isSavedServer(winUrl) || isOwnFile(winUrl, DOWNLOADS))) {
+		win.webContents.send('offline:changed', state);
+	}
 	if (downloadsWindow && !downloadsWindow.isDestroyed()) downloadsWindow.webContents.send('offline:changed', state);
 }
 
@@ -724,7 +738,7 @@ async function verifyPending(contents) {
  */
 function confine(contents) {
 	contents.on('will-navigate', (event, url) => {
-		if (isServer(url) || isOwnFile(url, SETUP)) return;
+		if (isServer(url) || isOwnFile(url, SETUP) || isOwnFile(url, DOWNLOADS)) return;
 		const to = originOrNull(url);
 		const from = originOrNull(contents.getURL());
 		if (to && to !== 'null' && (signInOrigins.has(to) || (from && signInOrigins.has(from)))) {
@@ -788,6 +802,7 @@ function createWindow() {
 	contents.on('did-fail-load', (_event, code, _description, url, isMainFrame) => {
 		// -3 is a load that was replaced by another, not a failure.
 		if (!isMainFrame || code === -3 || !isServer(url)) return;
+		if (showOfflineLibrary()) return;
 		showSetup(`${config.server ?? pending} could not be reached.`);
 	});
 	// An address behind a sign-in: when the window is on it, ask it what it is.
@@ -1567,6 +1582,12 @@ ipcMain.handle('offline:cancel', (event, id) => (fromSavedServer(event) && offli
 ipcMain.handle('offline:openLibrary', (event) => {
 	if (!fromSavedServer(event)) return false;
 	showDownloads();
+	return true;
+});
+ipcMain.handle('offline:openOfflineMode', (event) => (fromSavedServer(event) ? showOfflineLibrary() : false));
+ipcMain.handle('offline:reconnect', (event) => {
+	if (!fromDownloadsPage(event) || !config.server) return false;
+	void win?.loadURL(config.server);
 	return true;
 });
 ipcMain.handle('offline:pageState', (event) => (fromDownloadsPage(event) && offline ? offline.state() : null));

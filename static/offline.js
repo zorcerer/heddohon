@@ -13,15 +13,21 @@
 	const downloads = document.getElementById('downloads');
 	let checking = false;
 
-	// In the desktop app the offline Downloads library can be opened here while
-	// the server is unreachable.
+	// In the desktop app, an account with offline downloads gets the offline
+	// library view in the window; otherwise the button opens the Downloads window.
 	const desktop = window.heddohonOffline;
-	if (desktop && typeof desktop.openLibrary === 'function' && typeof desktop.state === 'function') {
-		desktop.state().then((state) => {
-			if (!state || !Array.isArray(state.collections) || state.collections.length === 0) return;
-			downloads.hidden = false;
-			downloads.addEventListener('click', () => void desktop.openLibrary());
-		});
+	if (desktop && typeof desktop.state === 'function') {
+		const offer = () =>
+			desktop.state().then((state) => {
+				if (!state || !Array.isArray(state.collections) || state.collections.length === 0) return;
+				downloads.hidden = false;
+				downloads.addEventListener('click', () => void desktop.openLibrary());
+			});
+		if (typeof desktop.openOfflineMode === 'function') {
+			desktop.openOfflineMode().then((opened) => {
+				if (!opened) return offer();
+			});
+		} else offer();
 	}
 
 	async function answers() {
