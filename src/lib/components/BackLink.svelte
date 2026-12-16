@@ -20,6 +20,8 @@
 	 * app installed from the browser on a computer), it is shown in the wide
 	 * layout too, on any page with a page of this load behind it (#386).
 	 */
+	let { bar = false }: { bar?: boolean } = $props();
+
 	const SECTIONS = new Set(['albums', 'artists', 'playlists', 'genres', 'folders']);
 
 	const section = $derived.by(() => {
@@ -85,8 +87,8 @@
 </script>
 
 {#if section || (chromeless && canGoBack)}
-	<a class="back" class:up={section !== null} class:chromeless href="/{section ?? ''}" onclick={back}>
-		<Icon name="chevron-left" size={18} />
+	<a class="back" class:up={section !== null} class:chromeless class:bar href="/{section ?? ''}" onclick={back}>
+		<Icon name="chevron-left" size={bar ? 14 : 18} />
 		<span>Back</span>
 	</a>
 {/if}
@@ -122,7 +124,7 @@
 
 	/* A window without a Back button, wide: the same link, with a pointer's hover. */
 	@media (min-width: 60.0625rem) {
-		.back.chromeless {
+		.back.chromeless:not(.bar) {
 			position: relative;
 			z-index: 2;
 			display: inline-flex;
@@ -136,7 +138,35 @@
 			font-size: 0.875rem;
 		}
 
-		.back.chromeless:hover {
+		.back.chromeless:not(.bar):hover {
+			color: var(--text-strong);
+			background: var(--bg-hover);
+		}
+
+		/*
+		 * Terminal has a line along the top of the page, and the way back is
+		 * in it, in a slot of its own before the path. The link below the line
+		 * is hidden there; the strip's own copy is hidden in the other themes.
+		 */
+		:global([data-theme='terminal']) .back.chromeless:not(.bar) {
+			display: none;
+		}
+
+		:global([data-theme='terminal']) .back.bar.chromeless {
+			position: relative;
+			z-index: 2;
+			display: inline-flex;
+			align-items: center;
+			gap: 0.1rem;
+			flex: none;
+			margin: 0;
+			padding: 0.15rem 0.4rem 0.15rem 0.2rem;
+			border-radius: var(--r-sm);
+			color: var(--text-muted);
+			font-size: 0.75rem;
+		}
+
+		:global([data-theme='terminal']) .back.bar.chromeless:hover {
 			color: var(--text-strong);
 			background: var(--bg-hover);
 		}
