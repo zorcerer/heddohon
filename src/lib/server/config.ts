@@ -420,7 +420,7 @@ const THEMES_BY_NAME = { terminal: 'terminal', liquid: 'dark', paper: 'light', p
 
 function themeEnv(name: string): AppConfig['defaultTheme'] {
 	const raw = env(name)?.toLowerCase();
-	if (raw === undefined) return 'terminal';
+	if (raw === undefined) return 'dark';
 	if (Object.prototype.hasOwnProperty.call(THEMES_BY_NAME, raw)) {
 		return THEMES_BY_NAME[raw as keyof typeof THEMES_BY_NAME];
 	}
@@ -839,7 +839,7 @@ export function config(): AppConfig {
 			discordCovers: false,
 			listenbrainzUrl: null,
 			folders: true,
-			defaultTheme: 'terminal',
+			defaultTheme: 'dark',
 			radio: true,
 			radioPrivate: false,
 			navidromePluginToken: null,

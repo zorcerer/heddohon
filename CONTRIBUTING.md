@@ -198,8 +198,8 @@ behaviour decision, not a refactor: raise it in the issue first.
   `tests/browser/themes.test.mjs`.
 - **A new log event:** named in kebab case, and listed in the pull request
   for the wiki's Configuration page.
-- **The interface:** looked at in all four themes (Terminal, the default;
-  Liquid; Paper; Phosphor), at a phone's width and a desktop's.
+- **The interface:** looked at in all four themes (Liquid, the default;
+  Terminal; Paper; Phosphor), at a phone's width and a desktop's.
 
 ### Conventions
 

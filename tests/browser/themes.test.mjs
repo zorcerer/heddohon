@@ -13,7 +13,7 @@ import { subsonic, app, browser, context, select, pick, autosaved, optionsOf, sh
 
 setUpSuite();
 
-describe('Terminal, the default theme', () => {
+describe('Terminal, a theme', () => {
 	/*
 	 * The harness starts accounts in Liquid, which the rest of this file
 	 * measures, so each test here sets the theme and puts Liquid back.
