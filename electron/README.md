@@ -65,13 +65,14 @@ file, in the computer's native Save As dialog. The folder chosen is kept in
 `config.json` for this computer; later downloads save there directly, with a
 numbered name beside a file already there.
 
-**View, Downloads…** opens a window listing the downloads from this run with
-their progress, bytes or percent, and a **Cancel** action while one runs.
-Failed and interrupted downloads are reported there. A completed download
-offers **Open**, **Show in folder** and **Save as…**; its path is kept only
-while the file exists. **Change folder…** chooses the saved folder for later
-downloads. The **View** menu also has **Open file**, **Show in folder** and
-**Save as…** for the last completed download.
+The rail's **Downloads** button and **View, Downloads…** open a window listing
+the downloads from this run with their progress, bytes or percent, and a
+**Cancel** action while one runs. Failed and interrupted downloads are
+reported there. A completed download offers **Open**, **Show in folder** and
+**Save as…**; its path is kept only while the file exists. **Change folder…**
+chooses the saved folder for later downloads. The **View** menu also has
+**Open file**, **Show in folder** and **Save as…** for the last completed
+download.
 
 Downloads from other pages keep Electron's own handling, and the server's
 response headers and attachment handling are unchanged.
@@ -90,13 +91,16 @@ when the download is running, and a failed job is reported in the Downloads
 window. Downloading a collection again at another quality replaces its tracks
 and removes the old ones when no other collection uses them.
 
-The Downloads window plays downloaded collections and tracks offline through
-the app's local media scheme: play/pause, previous/next, seeking and picking a
-track from a collection work without the server. **Remove** deletes a
-collection and any audio and covers no other collection uses. The total size
-is shown in the window; downloads are kept until removed, or until the
-account signs out, another account signs in or the saved server changes. A
-collection re-downloaded reuses tracks already stored.
+Downloaded music is grouped into **Albums**, **Playlists** and **Singles**
+tabs by the kind of download, so individual songs do not fill the album view.
+Running and failed jobs are listed above them. The Downloads window plays
+downloaded collections and tracks offline through the app's local media
+scheme: play/pause, previous/next, seeking and picking a track from a
+collection work without the server. **Remove** deletes a collection and any
+audio and covers no other collection uses. The total size is shown in the
+window; downloads are kept until removed, or until the account signs out,
+another account signs in or the saved server changes. A collection
+re-downloaded reuses tracks already stored.
 
 When a page load fails and the app shows its offline page, **Open downloads**
 appears there if the active account has downloaded music. Its playback is

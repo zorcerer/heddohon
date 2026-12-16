@@ -529,6 +529,20 @@ describe('the shell', () => {
 				{ id: 's1b', title: 'Song B', artist: 'Artist One', album: 'First Album', duration: 5, track: 2 }
 			]
 		};
+		const playlist = {
+			kind: 'playlist',
+			sourceId: 'offline-playlist',
+			title: 'Playlist One',
+			subtitle: 'ada',
+			songs: [{ id: 's1a', title: 'Song A', artist: 'Artist One', album: 'First Album', duration: 5, track: 1 }]
+		};
+		const single = {
+			kind: 'track',
+			sourceId: 's1c',
+			title: 'Single One',
+			subtitle: 'Artist One',
+			songs: [{ id: 's1c', title: 'Song C', artist: 'Artist One', duration: 5 }]
+		};
 		const { app, page } = await launch(data);
 		try {
 			await page.waitForURL(`${base}/`);
@@ -550,13 +564,39 @@ describe('the shell', () => {
 			);
 			assert.ok(seen.every((entry) => entry.headers['x-front-token'] === 'letmein'), 'the saved proxy header was sent');
 
+			await page.evaluate((playlist) => window.heddohonOffline.download(playlist), playlist);
+			await page.evaluate((single) => window.heddohonOffline.download(single), single);
+			await waitFor(async () => {
+				const now = await page.evaluate(() => window.heddohonOffline.state());
+				return now.collections.length === 3 && now.jobs.every((job) => job.state !== 'queued' && job.state !== 'downloading');
+			});
+			await page.evaluate(() =>
+				window.heddohonOffline.download({ kind: 'track', sourceId: 'missing', title: 'Missing', songs: [{ id: 'missing', title: 'Missing', duration: 1 }] })
+			);
+			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).jobs.some((job) => job.title === 'Missing' && job.state === 'error'));
+
+			// Nothing below needs the server: close it before opening the Downloads window.
+			await new Promise((done) => testServer.close(done));
 			const windowPromise = app.waitForEvent('window');
 			assert.equal(await page.evaluate(() => window.heddohonOffline.openLibrary()), true);
 			const window = await windowPromise;
 			await window.getByRole('heading', { name: 'Downloaded music' }).waitFor();
+			const tab = (name) => window.getByRole('button', { name });
+			await tab('Albums (1)').waitFor();
+			assert.equal(await tab('Albums (1)').getAttribute('aria-pressed'), 'true');
 			const row = window.locator('li.collection', { hasText: 'First Album' });
 			await row.getByText(/2 tracks.*OPUS 128 kbps/).waitFor();
+			assert.equal(await window.locator('li.collection', { hasText: 'Playlist One' }).count(), 0);
+			assert.equal(await window.locator('li.collection', { hasText: 'Single One' }).count(), 0);
 			await waitFor(() => row.locator('img.cover').evaluate((image) => image.complete && image.naturalWidth > 0));
+
+			await tab('Playlists (1)').click();
+			await window.locator('li.collection', { hasText: 'Playlist One' }).waitFor();
+			assert.equal(await window.locator('li.collection', { hasText: 'First Album' }).count(), 0);
+			await tab('Singles (1)').click();
+			await window.locator('li.collection', { hasText: 'Single One' }).waitFor();
+			assert.equal(await window.locator('li.collection', { hasText: 'Playlist One' }).count(), 0);
+			await tab('Albums (1)').click();
 
 			await row.getByRole('button', { name: 'Play', exact: true }).click();
 			await window.waitForFunction(() => {
@@ -573,25 +613,18 @@ describe('the shell', () => {
 			await window.getByRole('button', { name: 'Pause' }).click();
 			await window.waitForFunction(() => document.getElementById('audio')?.paused === true);
 
-			// A failed download is reported as a job and leaves no collection.
-			await page.evaluate(() =>
-				window.heddohonOffline.download({ kind: 'track', sourceId: 'missing', title: 'Missing', songs: [{ id: 'missing', title: 'Missing', duration: 1 }] })
-			);
-			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).jobs.some((job) => job.title === 'Missing' && job.state === 'error'));
 			await row.getByRole('button', { name: 'Remove' }).click();
-			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).collections.length === 0);
+			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).collections.length === 2);
 			await window.waitForFunction(() => document.getElementById('player')?.hidden === true);
 
 			// Signing out clears the account's offline files.
-			await page.evaluate((album) => window.heddohonOffline.download(album), album);
-			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).collections.length === 1);
 			assert.equal(readdirSync(join(data, 'offline')).length, 1);
 			assert.equal((await page.evaluate(() => window.heddohonOffline.identify(null))).account, null);
 			assert.equal(readdirSync(join(data, 'offline')).length, 0);
 			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).offlineAccount, undefined);
 		} finally {
 			await app.close();
-			await new Promise((done) => testServer.close(done));
+			if (testServer.listening) await new Promise((done) => testServer.close(done));
 			rmSync(data, { recursive: true, force: true });
 		}
 	});
@@ -629,7 +662,14 @@ describe('the shell', () => {
 			assert.deepEqual(state.collections[0].quality, { codec: 'mp3', bitrateKbps: 128 });
 			assert.ok(state.collections[0].songs.length >= 2);
 
-			// The offline page offers the library in the desktop app.
+			// The sidebar opens the Downloads window, and the offline page offers it too.
+			const sidebarDownloads = page.getByRole('button', { name: 'Downloads', exact: true });
+			await sidebarDownloads.waitFor();
+			const downloadsPromise = app.waitForEvent('window');
+			await sidebarDownloads.click();
+			const downloadsWindow = await downloadsPromise;
+			await downloadsWindow.getByRole('heading', { name: 'Downloaded music' }).waitFor();
+
 			await page.goto(`${server.url}/offline.html`);
 			await page.getByRole('button', { name: 'Open downloads' }).waitFor();
 		} finally {

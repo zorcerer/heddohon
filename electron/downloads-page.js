@@ -7,6 +7,8 @@ const folder = document.getElementById('folder');
 const musicEmpty = document.getElementById('music-empty');
 const musicSize = document.getElementById('music-size');
 const musicList = document.getElementById('music-list');
+const kindTabs = document.getElementById('kind-tabs');
+const kindEmpty = document.getElementById('kind-empty');
 const jobsList = document.getElementById('jobs');
 const player = document.getElementById('player');
 const audio = document.getElementById('audio');
@@ -20,7 +22,15 @@ const seek = document.getElementById('seek');
 const timeLabel = document.getElementById('time');
 const durationLabel = document.getElementById('duration');
 
+const KINDS = [
+	{ id: 'album', label: 'Albums' },
+	{ id: 'playlist', label: 'Playlists' },
+	{ id: 'track', label: 'Singles' }
+];
+
 let music = { collections: [], jobs: [], totalBytes: 0 };
+let selectedKind = 'album';
+let pickedKind = false;
 let queue = [];
 let index = 0;
 let currentCollection = null;
@@ -211,6 +221,63 @@ function step(by) {
 	loadCurrent(true);
 }
 
+function collectionNode(collection) {
+	const row = element('li', 'collection');
+	const top = element('div', 'top');
+	if (collection.cover) {
+		const image = element('img', 'cover');
+		image.src = collection.cover;
+		image.alt = '';
+		image.loading = 'lazy';
+		top.append(image);
+	} else {
+		top.append(element('span', 'cover'));
+	}
+	const text = element('div');
+	text.append(element('span', 'name', collection.title));
+	text.append(element('span', 'small', collection.subtitle || collection.kind));
+	top.append(text);
+	const actions = element('div', 'actions');
+	actions.append(
+		button('Play', () => playCollection(collection, 0)),
+		button('Remove', () => {
+			say(null);
+			void api.offlineRemove(collection.id).then((result) => result?.error && say(result.error));
+		})
+	);
+	top.append(actions);
+	row.append(top);
+	const meta = element(
+		'span',
+		'meta small',
+		`${collection.songs.length} track${collection.songs.length === 1 ? '' : 's'} · ${size(collection.size)} · ${qualityLabel(collection.quality)}`
+	);
+	row.append(meta);
+	if (collection.songs.length > 1) {
+		const details = element('details');
+		const summary = element('summary', 'small', `Tracks (${collection.songs.length})`);
+		details.append(summary);
+		const tracks = element('ol', 'tracks');
+		collection.songs.forEach((song, at) => {
+			const line = element('li');
+			line.append(
+				button(song.title, () => {
+					if (currentCollection === collection.id && queue === collection.songs) {
+						index = at;
+						loadCurrent(true);
+					} else {
+						playCollection(collection, at);
+					}
+				})
+			);
+			tracks.append(line);
+		});
+		details.append(tracks);
+		row.append(details);
+	}
+	return row;
+}
+
 function renderMusic(state) {
 	if (!state) return;
 	music = {
@@ -244,64 +311,31 @@ function renderMusic(state) {
 			return row;
 		})
 	);
-	musicList.replaceChildren(
-		...music.collections.map((collection) => {
-			const row = element('li', 'collection');
-			const top = element('div', 'top');
-			if (collection.cover) {
-				const image = element('img', 'cover');
-				image.src = collection.cover;
-				image.alt = '';
-				image.loading = 'lazy';
-				top.append(image);
-			} else {
-				top.append(element('span', 'cover'));
-			}
-			const text = element('div');
-			text.append(element('span', 'name', collection.title));
-			text.append(element('span', 'small', collection.subtitle || collection.kind));
-			top.append(text);
-			const actions = element('div', 'actions');
-			actions.append(
-				button('Play', () => playCollection(collection, 0)),
-				button('Remove', () => {
-					say(null);
-					void api.offlineRemove(collection.id).then((result) => result?.error && say(result.error));
-				})
-			);
-			top.append(actions);
-			row.append(top);
-			const meta = element(
-				'span',
-				'meta small',
-				`${collection.songs.length} track${collection.songs.length === 1 ? '' : 's'} · ${size(collection.size)} · ${qualityLabel(collection.quality)}`
-			);
-			row.append(meta);
-			if (collection.songs.length > 1) {
-				const details = element('details');
-				const summary = element('summary', 'small', `Tracks (${collection.songs.length})`);
-				details.append(summary);
-				const tracks = element('ol', 'tracks');
-				collection.songs.forEach((song, at) => {
-					const line = element('li');
-					line.append(
-						button(song.title, () => {
-							if (currentCollection === collection.id && queue === collection.songs) {
-								index = at;
-								loadCurrent(true);
-							} else {
-								playCollection(collection, at);
-							}
-						})
-					);
-					tracks.append(line);
-				});
-				details.append(tracks);
-				row.append(details);
-			}
-			return row;
+
+	const counts = Object.fromEntries(KINDS.map((kind) => [kind.id, music.collections.filter((collection) => collection.kind === kind.id).length]));
+	if (!pickedKind || !music.collections.some((collection) => collection.kind === selectedKind)) {
+		selectedKind = KINDS.find((kind) => counts[kind.id] > 0)?.id ?? 'album';
+	}
+	kindTabs.hidden = music.collections.length === 0;
+	kindTabs.replaceChildren(
+		...KINDS.map((kind) => {
+			const tab = button(`${kind.label} (${counts[kind.id]})`, () => {
+				pickedKind = true;
+				selectedKind = kind.id;
+				renderMusic(music);
+			});
+			tab.className = 'kind-tab';
+			tab.dataset.kind = kind.id;
+			tab.setAttribute('aria-pressed', selectedKind === kind.id ? 'true' : 'false');
+			return tab;
 		})
 	);
+	const visible = music.collections.filter((collection) => collection.kind === selectedKind);
+	const kindLabel = KINDS.find((kind) => kind.id === selectedKind)?.label.toLowerCase() ?? '';
+	kindEmpty.hidden = music.collections.length === 0 || visible.length > 0;
+	kindEmpty.textContent = `No ${kindLabel} downloaded.`;
+	musicList.replaceChildren(...visible.map(collectionNode));
+
 	if (currentCollection && !music.collections.some((collection) => collection.id === currentCollection)) {
 		audio.pause();
 		queue = [];
