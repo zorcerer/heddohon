@@ -35,6 +35,18 @@ if (location.protocol === 'file:' && location.pathname.endsWith('/update.html'))
 	});
 }
 
+if (location.protocol === 'file:' && location.pathname.endsWith('/downloads.html')) {
+	contextBridge.exposeInMainWorld('heddohonDownloads', {
+		state: () => ipcRenderer.invoke('downloads:state'),
+		cancel: (id) => ipcRenderer.invoke('downloads:cancel', id),
+		open: (id) => ipcRenderer.invoke('downloads:open', id),
+		reveal: (id) => ipcRenderer.invoke('downloads:reveal', id),
+		saveAs: (id) => ipcRenderer.invoke('downloads:saveAs', id),
+		chooseFolder: () => ipcRenderer.invoke('downloads:chooseFolder'),
+		onChange: (callback) => ipcRenderer.on('downloads:changed', (_event, state) => callback(state))
+	});
+}
+
 if (location.protocol === 'https:' || location.protocol === 'http:') {
 	contextBridge.exposeInMainWorld('heddohonPresence', (state) => ipcRenderer.send('presence', state));
 	// The switch for it, which the server's Settings shows (This browser): its state, and a change to it.
