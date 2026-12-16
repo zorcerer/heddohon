@@ -102,12 +102,17 @@ window; downloads are kept until removed, or until the account signs out,
 another account signs in or the saved server changes. A collection
 re-downloaded reuses tracks already stored.
 
-When a page load fails and the app shows its offline page, **Open downloads**
-appears there if the active account has downloaded music. Its playback is
-local: scrobbles, remote control and queue sync stay off until the server
-answers again. Downloads store the stream the account's server settings
-send, with the saved proxy headers, and leave the server's response headers
-and attachment handling unchanged.
+When the server cannot be reached and the active account has downloaded
+music, the main window opens a limited offline Heddohon view: the
+**Downloaded music** tabs and player, with **Reconnect** to load the server
+again. With nothing downloaded, the usual offline page or address screen
+answers instead. Playback in the offline view is local: scrobbles, remote
+control and queue sync stay off until the server answers again. Its player
+uses the same glass panel, cover, title block, transport glyphs and scrubber
+shapes as the app's player, with the downloaded collection as the queue.
+Downloads store the stream the account's server settings send, with the saved
+proxy headers, and leave the server's response headers and attachment
+handling unchanged.
 
 ## Running it from here
 

@@ -1453,7 +1453,10 @@ is unreachable. The web app, PWA and Android app have no offline audio store.
 - **Playback stays local.** The `heddohon-media://` scheme serves only files
   in the active account's manifest, with byte ranges and a sandboxed CSP.
   Offline playback does not send scrobbles, playback reports, remote-control
-  messages or queue saves; those need the server.
+  messages or queue saves; those need the server. When the server is
+  unreachable, the main window loads the package's own `downloads.html` in
+  its offline view; its library calls and the Reconnect call use the same
+  own-file checks as the Downloads window.
 
 ## Listening together
 

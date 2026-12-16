@@ -575,12 +575,13 @@ describe('the shell', () => {
 			);
 			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).jobs.some((job) => job.title === 'Missing' && job.state === 'error'));
 
-			// Nothing below needs the server: close it before opening the Downloads window.
+			// Nothing below needs the server: close it and let the main window fall into offline mode.
 			await new Promise((done) => testServer.close(done));
-			const windowPromise = app.waitForEvent('window');
-			assert.equal(await page.evaluate(() => window.heddohonOffline.openLibrary()), true);
-			const window = await windowPromise;
+			await page.goto(`${base}/?offline=1`).catch(() => undefined);
+			await page.waitForURL((url) => url.protocol === 'file:');
+			const window = page;
 			await window.getByRole('heading', { name: 'Downloaded music' }).waitFor();
+			assert.equal(await window.getByRole('button', { name: 'Reconnect', exact: true }).isVisible(), true);
 			const tab = (name) => window.getByRole('button', { name });
 			await tab('Albums (1)').waitFor();
 			assert.equal(await tab('Albums (1)').getAttribute('aria-pressed'), 'true');
@@ -614,14 +615,8 @@ describe('the shell', () => {
 			await window.waitForFunction(() => document.getElementById('audio')?.paused === true);
 
 			await row.getByRole('button', { name: 'Remove' }).click();
-			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state())).collections.length === 2);
+			await waitFor(async () => (await window.evaluate(() => window.heddohonDownloads.offlineState())).collections.length === 2);
 			await window.waitForFunction(() => document.getElementById('player')?.hidden === true);
-
-			// Signing out clears the account's offline files.
-			assert.equal(readdirSync(join(data, 'offline')).length, 1);
-			assert.equal((await page.evaluate(() => window.heddohonOffline.identify(null))).account, null);
-			assert.equal(readdirSync(join(data, 'offline')).length, 0);
-			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).offlineAccount, undefined);
 		} finally {
 			await app.close();
 			if (testServer.listening) await new Promise((done) => testServer.close(done));
@@ -671,7 +666,16 @@ describe('the shell', () => {
 			await downloadsWindow.getByRole('heading', { name: 'Downloaded music' }).waitFor();
 
 			await page.goto(`${server.url}/offline.html`);
-			await page.getByRole('button', { name: 'Open downloads' }).waitFor();
+			await page.waitForURL((url) => url.protocol === 'file:');
+			await page.getByRole('heading', { name: 'Downloaded music' }).waitFor();
+			await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
+			await page.waitForURL((url) => url.origin === server.url && url.pathname === '/');
+			await page.waitForFunction(() => window.heddohonOffline);
+			await waitFor(async () => (await page.evaluate(() => window.heddohonOffline.state()))?.account?.username === 'testuser');
+			assert.equal(readdirSync(join(data, 'offline')).length, 1);
+			assert.equal((await page.evaluate(() => window.heddohonOffline.identify(null))).account, null);
+			assert.equal(readdirSync(join(data, 'offline')).length, 0);
+			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).offlineAccount, undefined);
 		} finally {
 			subsonic.state.audio = previous;
 			await app.close();

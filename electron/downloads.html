@@ -14,8 +14,11 @@
 	<body>
 		<main class="downloads">
 			<header>
-				<h1>Downloads</h1>
-				<button type="button" class="quiet" id="folder">Change folder…</button>
+				<h1 id="downloads-title">Downloads</h1>
+				<div class="header-actions">
+					<button type="button" class="quiet" id="reconnect" hidden>Reconnect</button>
+					<button type="button" class="quiet" id="folder">Change folder…</button>
+				</div>
 			</header>
 			<p id="problem" role="alert" hidden></p>
 
@@ -40,23 +43,30 @@
 					<img id="cover" alt="" hidden />
 					<div class="text">
 						<span id="now-title" class="name"></span>
-						<span id="now-artist" class="small"></span>
+						<span id="now-artist" class="artist"></span>
 					</div>
-				</div>
-				<div class="controls">
-					<button type="button" id="previous" aria-label="Previous track">Previous</button>
-					<button type="button" id="play" aria-label="Play">Play</button>
-					<button type="button" id="next" aria-label="Next track">Next</button>
 				</div>
 				<div class="seek-row">
 					<span id="time" class="small">0:00</span>
 					<input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek" />
 					<span id="duration" class="small">0:00</span>
 				</div>
+				<div class="controls">
+					<button type="button" id="previous" class="transport" aria-label="Previous track" title="Previous">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5.5v13L9 12l9-6.5ZM6 5v14" /></svg>
+					</button>
+					<button type="button" id="play" class="transport play" aria-label="Play" title="Play">
+						<svg class="glyph play-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.7.7 0 0 0 1.07.6l11-6.8a.7.7 0 0 0 0-1.2l-11-6.8A.7.7 0 0 0 8 5.2Z" /></svg>
+						<svg class="glyph pause-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg>
+					</button>
+					<button type="button" id="next" class="transport" aria-label="Next track" title="Next">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13l9-6.5-9-6.5ZM18 5v14" /></svg>
+					</button>
+				</div>
 				<audio id="audio" preload="metadata"></audio>
 			</section>
 
-			<section class="files" aria-labelledby="files-title">
+			<section class="files" id="files-section" aria-labelledby="files-title">
 				<div class="section-head">
 					<h2 id="files-title">Files</h2>
 				</div>

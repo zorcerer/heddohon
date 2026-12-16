@@ -4,6 +4,9 @@ const list = document.getElementById('list');
 const empty = document.getElementById('empty');
 const problem = document.getElementById('problem');
 const folder = document.getElementById('folder');
+const reconnect = document.getElementById('reconnect');
+const filesSection = document.getElementById('files-section');
+const offlineMode = new URLSearchParams(location.search).has('offline');
 const musicEmpty = document.getElementById('music-empty');
 const musicSize = document.getElementById('music-size');
 const musicList = document.getElementById('music-list');
@@ -136,8 +139,9 @@ function renderFiles(state) {
 
 function updatePlayButton() {
 	const playing = !audio.paused && !audio.ended;
-	playButton.textContent = playing ? 'Pause' : 'Play';
+	playButton.classList.toggle('playing', playing);
 	playButton.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+	playButton.title = playing ? 'Pause' : 'Play';
 }
 
 function showCurrent() {
@@ -384,4 +388,25 @@ api.offlineState().then(renderMusic);
 folder.addEventListener('click', () => {
 	say(null);
 	void api.chooseFolder();
+});
+
+if (offlineMode) {
+	folder.hidden = true;
+	filesSection.hidden = true;
+	reconnect.hidden = false;
+	document.title = 'Downloads · Offline · Heddohon';
+} else {
+	reconnect.hidden = true;
+}
+
+reconnect.addEventListener('click', () => {
+	say(null);
+	reconnect.disabled = true;
+	reconnect.textContent = 'Reconnecting…';
+	void api.reconnect().then((ok) => {
+		if (ok) return;
+		reconnect.disabled = false;
+		reconnect.textContent = 'Reconnect';
+		say('No server is saved.');
+	});
 });
