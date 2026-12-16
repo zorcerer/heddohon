@@ -136,6 +136,58 @@ const clickMenuItem = (app, label) =>
 		return true;
 	}, label);
 
+/** Emits a will-download with a fake DownloadItem, kept under a key for the later events of the test. */
+const startFakeDownload = (app, options) =>
+	app.evaluate(({ session }, options) => {
+		globalThis.__fakeDownloads ??= { count: 0, items: new Map() };
+		const key = `item${++globalThis.__fakeDownloads.count}`;
+		const item = {
+			savePath: '',
+			cancelled: false,
+			received: 0,
+			total: 0,
+			listeners: { updated: [], done: [] },
+			getFilename: () => options.filename,
+			setSavePath: (path) => {
+				item.savePath = path;
+			},
+			cancel: () => {
+				item.cancelled = true;
+			},
+			on: (event, callback) => {
+				item.listeners[event]?.push(callback);
+			},
+			once: (event, callback) => {
+				item.listeners[event]?.push(callback);
+			},
+			getSavePath: () => item.savePath,
+			getReceivedBytes: () => item.received,
+			getTotalBytes: () => item.total
+		};
+		const mainFrame = { url: options.mainUrl ?? options.frameUrl ?? options.webUrl };
+		const frame = options.subframe ? { url: options.frameUrl ?? options.webUrl } : options.frameUrl === null ? null : mainFrame;
+		const webContents = { getURL: () => options.webUrl, mainFrame };
+		globalThis.__fakeDownloads.items.set(key, item);
+		session.defaultSession.emit('will-download', {}, item, webContents, frame);
+		return { key, savePath: item.savePath, cancelled: item.cancelled };
+	}, options);
+
+const updateFakeDownload = (app, key, options = {}) =>
+	app.evaluate((_electron, { key, options }) => {
+		const item = globalThis.__fakeDownloads.items.get(key);
+		item.received = options.received ?? item.received;
+		item.total = options.total ?? item.total;
+		for (const callback of item.listeners.updated) callback({}, options.state ?? 'progressing');
+	}, { key, options });
+
+const finishFakeDownload = (app, key, state = 'completed') =>
+	app.evaluate((_electron, { key, state }) => {
+		const item = globalThis.__fakeDownloads.items.get(key);
+		for (const callback of item.listeners.done.splice(0)) callback({}, state);
+	}, { key, state });
+
+const cancelledFake = (app, key) => app.evaluate((_electron, key) => globalThis.__fakeDownloads.items.get(key).cancelled, key);
+
 before(async () => {
 	subsonic = await startSubsonic({ artistCount: 5 });
 	jellyfin = await startJellyfin();
@@ -285,31 +337,6 @@ describe('the shell', () => {
 		const { app } = await launch(data);
 		const first = join(folder, 'Song 1a.flac');
 		const second = join(folder, 'Song 1a (1).flac');
-		const emit = (options) =>
-			app.evaluate(({ session }, options) => {
-				const item = {
-					savePath: '',
-					cancelled: false,
-					done: null,
-					getFilename: () => options.filename,
-					setSavePath: (path) => {
-						item.savePath = path;
-					},
-					cancel: () => {
-						item.cancelled = true;
-					},
-					once: (event, callback) => {
-						if (event === 'done') item.done = callback;
-					},
-					getSavePath: () => item.savePath
-				};
-				const webContents = { getURL: () => options.webUrl };
-				const frame = options.frameUrl === undefined ? null : { url: options.frameUrl };
-				session.defaultSession.emit('will-download', {}, item, webContents, frame);
-				const beforeDone = { savePath: item.savePath, cancelled: item.cancelled };
-				if (options.complete && item.done) item.done({}, 'completed');
-				return beforeDone;
-			}, options);
 		const setSaveDialog = (answer) =>
 			app.evaluate(({ dialog }, answer) => {
 				globalThis.__saveDialogCalls = [];
@@ -324,37 +351,135 @@ describe('the shell', () => {
 
 			// Cancelling the first Save As leaves no folder remembered.
 			await setSaveDialog(undefined);
-			const cancelled = await emit({ filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1', complete: true });
-			assert.deepEqual(cancelled, { savePath: '', cancelled: true });
+			const cancelled = await startFakeDownload(app, { filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1' });
+			assert.deepEqual({ savePath: cancelled.savePath, cancelled: cancelled.cancelled }, { savePath: '', cancelled: true });
 			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder, undefined);
 			assert.deepEqual(await menuItem(app, 'Show in folder'), { found: false, enabled: false });
 
 			// The first completed save asks where to put the file and remembers its folder.
 			await setSaveDialog(first);
-			const saved = await emit({ filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1', complete: true });
+			const saved = await startFakeDownload(app, { filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1' });
 			assert.equal(saved.savePath, first);
 			const calls = await dialogCalls();
 			assert.equal(calls.length, 1);
 			assert.equal(calls[0].defaultPath.endsWith('Song 1a.flac'), true);
 			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder, folder);
-			assert.deepEqual(await menuItem(app, 'Show in folder'), { found: true, enabled: true });
-
 			writeFileSync(first, 'first');
+			await finishFakeDownload(app, saved.key, 'completed');
+			assert.deepEqual(await menuItem(app, 'Show in folder'), { found: true, enabled: true });
+			assert.deepEqual(await menuItem(app, 'Open file'), { found: true, enabled: true });
+			assert.deepEqual(await menuItem(app, 'Save as…'), { found: true, enabled: true });
+
 			assert.equal(await clickMenuItem(app, 'Show in folder'), true);
 			assert.deepEqual(await shownFiles(app), [first]);
 
 			// The next download of the same name goes beside it without a dialog.
 			await setSaveDialog(undefined);
-			const next = await emit({ filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1', complete: true });
+			const next = await startFakeDownload(app, { filename: 'Song 1a.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums/al1' });
 			assert.equal(next.savePath, second);
 			assert.equal((await dialogCalls()).length, 0);
 			assert.equal(JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder, folder);
+			writeFileSync(second, 'second');
+			await finishFakeDownload(app, next.key, 'completed');
+
+			// A subframe on the server does not start the saved-folder handling.
+			await setSaveDialog(join(folder, 'subframe.flac'));
+			const subframe = await startFakeDownload(app, {
+				filename: 'subframe.flac',
+				webUrl: server.url + '/',
+				frameUrl: server.url + '/subframe',
+				subframe: true
+			});
+			assert.deepEqual({ savePath: subframe.savePath, cancelled: subframe.cancelled }, { savePath: '', cancelled: false });
+			assert.equal((await dialogCalls()).length, 0, 'a subframe reached the saved folder');
 
 			// A page that is not the saved server keeps Electron's own download path.
 			await setSaveDialog(join(folder, 'evil.flac'));
-			const other = await emit({ filename: 'evil.flac', webUrl: 'https://example.com/', frameUrl: 'https://example.com/', complete: true });
-			assert.deepEqual(other, { savePath: '', cancelled: false });
+			const other = await startFakeDownload(app, { filename: 'evil.flac', webUrl: 'https://example.com/', frameUrl: 'https://example.com/' });
+			assert.deepEqual({ savePath: other.savePath, cancelled: other.cancelled }, { savePath: '', cancelled: false });
 			assert.equal((await dialogCalls()).length, 0, 'a non-server page was not offered the saved folder');
+		} finally {
+			await app.close();
+			rmSync(data, { recursive: true, force: true });
+		}
+	});
+
+	test('the downloads window shows progress, cancels and reports failures, opens and saves files, and changes the folder', async () => {
+		const data = mkdtempSync(join(tmpdir(), 'heddohon-desktop-'));
+		const folder = join(data, 'saved');
+		const other = join(data, 'other');
+		mkdirSync(folder, { recursive: true });
+		mkdirSync(other, { recursive: true });
+		writeFileSync(join(data, 'config.json'), JSON.stringify({ server: server.url, downloadFolder: folder }));
+		const { app } = await launch(data);
+		const row = (page, name) => page.locator('li.download', { hasText: name });
+		try {
+			await app.firstWindow();
+			await app.evaluate(({ dialog }) => {
+				globalThis.__openDialog = [];
+				dialog.showOpenDialogSync = (...args) => {
+					globalThis.__openDialog.push(args.length === 1 ? args[0] : args[1]);
+					return globalThis.__nextFolder;
+				};
+			});
+
+			// A running download appears with its progress and a Cancel button.
+			const windowPromise = app.waitForEvent('window');
+			const running = await startFakeDownload(app, { filename: 'Album.zip', webUrl: server.url + '/', frameUrl: server.url + '/albums' });
+			assert.equal(running.savePath, join(folder, 'Album.zip'));
+			const window = await windowPromise;
+			await window.getByRole('heading', { name: 'Downloads' }).waitFor();
+			await updateFakeDownload(app, running.key, { received: 500_000, total: 1_000_000 });
+			await row(window, 'Album.zip').getByText('50% of 1.0 MB').waitFor();
+			assert.equal(await row(window, 'Album.zip').locator('progress').getAttribute('value'), '50');
+
+			await row(window, 'Album.zip').getByRole('button', { name: 'Cancel' }).click();
+			await waitFor(() => cancelledFake(app, running.key));
+			await finishFakeDownload(app, running.key, 'cancelled');
+			await row(window, 'Album.zip').getByText('Cancelled').waitFor();
+			assert.equal(await row(window, 'Album.zip').getByRole('button', { name: 'Cancel' }).count(), 0);
+
+			// An interrupted download is reported in the window.
+			const broken = await startFakeDownload(app, { filename: 'Broken.zip', webUrl: server.url + '/', frameUrl: server.url + '/albums' });
+			await finishFakeDownload(app, broken.key, 'interrupted');
+			await row(window, 'Broken.zip').getByText('The download was interrupted.').waitFor();
+
+			// A completed download offers Open, Show in folder and Save as.
+			const song = await startFakeDownload(app, { filename: 'Song.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums' });
+			const songPath = join(folder, 'Song.flac');
+			writeFileSync(songPath, 'song-bytes');
+			await finishFakeDownload(app, song.key, 'completed');
+			const songRow = row(window, 'Song.flac');
+			await songRow.getByText('Completed').waitFor();
+			await songRow.getByRole('button', { name: 'Open', exact: true }).click();
+			await waitFor(async () => (await openedPaths(app)).includes(songPath));
+			await songRow.getByRole('button', { name: 'Show in folder' }).click();
+			await waitFor(async () => (await shownFiles(app)).includes(songPath));
+
+			const copy = join(folder, 'Song copy.flac');
+			await app.evaluate(({ dialog }, target) => {
+				dialog.showSaveDialogSync = () => target;
+			}, copy);
+			await songRow.getByRole('button', { name: 'Save as…' }).click();
+			await waitFor(() => existsSync(copy));
+			assert.equal(readFileSync(copy, 'utf8'), 'song-bytes');
+
+			// Changing the folder saves later downloads there.
+			await app.evaluate((_electron, target) => {
+				globalThis.__nextFolder = [target];
+			}, other);
+			await window.getByRole('button', { name: 'Change folder…' }).click();
+			await waitFor(() => JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder === other);
+			const later = await startFakeDownload(app, { filename: 'Next.zip', webUrl: server.url + '/', frameUrl: server.url + '/albums' });
+			assert.equal(later.savePath, join(other, 'Next.zip'));
+
+			// A completed file that has gone keeps no path and offers no folder action.
+			rmSync(songPath);
+			assert.deepEqual(await menuItem(app, 'Show in folder'), { found: true, enabled: true });
+			await songRow.getByRole('button', { name: 'Show in folder' }).click();
+			await songRow.getByText('File moved or deleted').waitFor();
+			assert.deepEqual(await menuItem(app, 'Show in folder'), { found: false, enabled: false });
+			assert.equal(await window.getByRole('alert').textContent(), 'That file is no longer there.');
 		} finally {
 			await app.close();
 			rmSync(data, { recursive: true, force: true });
@@ -494,6 +619,17 @@ describe('the shell', () => {
 			await page.waitForURL((url) => url.protocol === 'file:');
 			assert.equal(await page.evaluate(() => window.heddohonDesktop.state()), null);
 			assert.deepEqual(await page.evaluate(() => window.heddohonDesktop.connect('https://example.com', '')), { error: 'Not allowed.' });
+
+			// The downloads window's calls answer the package's own file only too.
+			writeFileSync(join(elsewhere, 'downloads.html'), '<!doctype html><title>Not the downloads window</title>');
+			await app.evaluate(({ BrowserWindow }, [id, file]) => BrowserWindow.fromId(id).loadFile(file), [first, join(elsewhere, 'downloads.html')]);
+			await page.waitForURL((url) => url.protocol === 'file:');
+			assert.equal(await page.evaluate(() => window.heddohonDownloads.state()), null);
+			assert.equal(await page.evaluate(() => window.heddohonDownloads.cancel(1)), false);
+			assert.equal(await page.evaluate(() => window.heddohonDownloads.reveal(1)), false);
+			assert.equal(await page.evaluate(() => window.heddohonDownloads.chooseFolder()), false);
+			assert.deepEqual(await page.evaluate(() => window.heddohonDownloads.open(1)), { error: 'Not allowed.' });
+			assert.deepEqual(await page.evaluate(() => window.heddohonDownloads.saveAs(1)), { error: 'Not allowed.' });
 		} finally {
 			await app.close();
 			rmSync(elsewhere, { recursive: true, force: true });
@@ -1112,8 +1248,9 @@ describe('a server behind a proxy that asks who you are', () => {
 			await page.getByRole('heading', { name: 'Front sign-in' }).waitFor();
 			assert.equal(new URL(page.url()).origin, front.signInUrl);
 			assert.equal(saved(data).server, undefined, 'not saved before a Heddohon has answered');
-			// It is given nothing of the desktop.
+			// It is given nothing of the desktop, and cannot reach the download controls.
 			assert.equal(await page.evaluate(() => typeof window.heddohonDesktop), 'undefined');
+			assert.equal(await page.evaluate(() => typeof window.heddohonDownloads), 'undefined');
 
 			await page.getByRole('button', { name: 'Sign in to the front' }).click();
 			await page.waitForURL(`${front.url}/login**`);

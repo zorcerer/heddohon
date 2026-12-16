@@ -63,10 +63,18 @@ folder, with `config.json` and the saved headers.
 A download started from the saved server's page asks once where to save the
 file, in the computer's native Save As dialog. The folder chosen is kept in
 `config.json` for this computer; later downloads save there directly, with a
-numbered name beside a file already there. Once a download completes,
-**View, Show in folder** opens its folder and selects the file. Downloads
-from other pages keep Electron's own handling, and the server's response
-headers and attachment handling are unchanged.
+numbered name beside a file already there.
+
+**View, Downloads…** opens a window listing the downloads from this run with
+their progress, bytes or percent, and a **Cancel** action while one runs.
+Failed and interrupted downloads are reported there. A completed download
+offers **Open**, **Show in folder** and **Save as…**; its path is kept only
+while the file exists. **Change folder…** chooses the saved folder for later
+downloads. The **View** menu also has **Open file**, **Show in folder** and
+**Save as…** for the last completed download.
+
+Downloads from other pages keep Electron's own handling, and the server's
+response headers and attachment handling are unchanged.
 
 ## Running it from here
 
@@ -113,6 +121,9 @@ against the packaged app, after `npm run dist`. On Windows that is
   plays and returns nothing, the other reads and sets the switch below.
   And one that names the computer's audio output, for the player's "What
   you're hearing". Each is answered only from the saved server's page.
+- The downloads window's calls answer only the package's own
+  `downloads.html`. Download handling itself applies only to downloads
+  started by the saved server's main frame.
 
 ## What you're hearing
 

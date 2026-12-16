@@ -41,6 +41,7 @@ const REPOSITORY = 'zorcerer/heddohon';
 const SETUP = path.join(__dirname, 'setup.html');
 const LOGIN = path.join(__dirname, 'login.html');
 const UPDATE = path.join(__dirname, 'update.html');
+const DOWNLOADS = path.join(__dirname, 'downloads.html');
 /** What the server's page may ask the desktop for. `media` is not among them; see where the handlers are set. */
 const ALLOWED_PERMISSIONS = new Set(['speaker-selection', 'fullscreen', 'clipboard-sanitized-write', 'screen-wake-lock']);
 const CHECK_TIMEOUT_MS = 8000;
@@ -191,8 +192,12 @@ let updateWindow = null;
 let downloadJob = null;
 /** The version the progress window is downloading. */
 let updateVersion = null;
-/** The file of the last finished download from the server's page, for "Show in folder". */
+/** The file of the last finished download from the server's page, for the menu's completed file actions. */
 let lastDownload = null;
+/** The downloads started by the saved server's page in this run, newest last. */
+const downloads = new Map();
+let nextDownloadId = 1;
+let downloadsWindow = null;
 
 function showSetup(message = null) {
 	notice = message;
@@ -283,47 +288,283 @@ function firstDownloadPath(name) {
 	}
 }
 
+/** Whether a download belongs to the saved server's main frame, and not a subframe or another page. */
+function savedServerMainFrame(webContents, frame) {
+	const main = webContents?.mainFrame;
+	const mainUrl = main?.url ?? webContents?.getURL?.() ?? '';
+	if (!isSavedServer(mainUrl)) return false;
+	if (frame) {
+		if (main && frame !== main) return false;
+		if (!isSavedServer(frame.url ?? '')) return false;
+	}
+	return true;
+}
+
+/** The file of a completed download, or null when its path has gone. The path is kept only while it exists. */
+function checkDownloadEntry(entry) {
+	if (entry.state !== 'completed' || !entry.path) return null;
+	if (fs.existsSync(entry.path)) return entry.path;
+	if (lastDownload === entry.path) lastDownload = null;
+	entry.path = null;
+	entry.state = 'missing';
+	return null;
+}
+
+function liveLastDownload() {
+	if (!lastDownload) return null;
+	if (fs.existsSync(lastDownload)) return lastDownload;
+	lastDownload = null;
+	return null;
+}
+
+function trimDownloads() {
+	for (const [id, entry] of downloads) {
+		if (downloads.size <= 30) break;
+		if (entry.state === 'progressing') continue;
+		downloads.delete(id);
+	}
+}
+
+function downloadsPayload() {
+	const list = [];
+	for (const entry of downloads.values()) {
+		checkDownloadEntry(entry);
+		list.push({
+			id: entry.id,
+			name: entry.name,
+			state: entry.state,
+			received: entry.received,
+			total: entry.total,
+			error: entry.error
+		});
+	}
+	const folder = savedDownloadFolder() ?? (typeof config.downloadFolder === 'string' ? config.downloadFolder : null);
+	return { downloads: list, folder };
+}
+
+function sendDownloads() {
+	if (!downloadsWindow || downloadsWindow.isDestroyed()) return;
+	downloadsWindow.webContents.send('downloads:changed', downloadsPayload());
+}
+
+function createDownloadsWindow() {
+	if (downloadsWindow && !downloadsWindow.isDestroyed()) return downloadsWindow;
+	const window = new BrowserWindow({
+		parent: win && !win.isDestroyed() ? win : undefined,
+		width: 520,
+		height: 480,
+		minWidth: 360,
+		minHeight: 240,
+		title: 'Downloads',
+		autoHideMenuBar: true,
+		backgroundColor: '#08090a',
+		show: false,
+		webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+	});
+	downloadsWindow = window;
+	window.once('ready-to-show', () => {
+		if (!window.isDestroyed()) window.show();
+	});
+	window.webContents.on('did-finish-load', () => sendDownloads());
+	window.on('closed', () => {
+		if (downloadsWindow === window) downloadsWindow = null;
+	});
+	void window.loadFile(DOWNLOADS);
+	return window;
+}
+
+function showDownloads() {
+	const window = createDownloadsWindow();
+	if (window.isMinimized()) window.restore();
+	window.show();
+	window.focus();
+	sendDownloads();
+}
+
+function completedDownload(id) {
+	const entry = downloads.get(Number(id));
+	if (!entry) return { entry: null, file: null };
+	const file = checkDownloadEntry(entry);
+	if (!file) {
+		buildMenu();
+		sendDownloads();
+	}
+	return { entry, file };
+}
+
+async function openDownloadPath(file) {
+	if (!file || !fs.existsSync(file)) {
+		if (lastDownload === file) {
+			lastDownload = null;
+			buildMenu();
+		}
+		sendDownloads();
+		return { error: 'That file is no longer there.' };
+	}
+	const error = await shell.openPath(file);
+	return { error: error ? 'The file could not be opened.' : null };
+}
+
+function saveDownloadAsPath(file) {
+	if (!file || !fs.existsSync(file)) return { error: 'That file is no longer there.', path: null };
+	const options = { title: 'Save downloaded file as', defaultPath: file };
+	const chosen =
+		downloadsWindow && !downloadsWindow.isDestroyed()
+			? dialog.showSaveDialogSync(downloadsWindow, options)
+			: win && !win.isDestroyed()
+				? dialog.showSaveDialogSync(win, options)
+				: dialog.showSaveDialogSync(options);
+	if (!chosen) return { error: null, path: null };
+	if (path.resolve(chosen) !== path.resolve(file)) {
+		try {
+			fs.mkdirSync(path.dirname(chosen), { recursive: true });
+			fs.copyFileSync(file, chosen);
+		} catch {
+			return { error: 'The file could not be saved there.', path: null };
+		}
+	}
+	return { error: null, path: chosen };
+}
+
+function chooseDownloadFolder() {
+	const options = {
+		title: 'Choose download folder',
+		defaultPath: savedDownloadFolder() ?? (typeof config.downloadFolder === 'string' ? config.downloadFolder : firstDownloadPath('')),
+		properties: ['openDirectory', 'createDirectory']
+	};
+	const chosen =
+		downloadsWindow && !downloadsWindow.isDestroyed()
+			? dialog.showOpenDialogSync(downloadsWindow, options)
+			: win && !win.isDestroyed()
+				? dialog.showOpenDialogSync(win, options)
+				: dialog.showOpenDialogSync(options);
+	if (!chosen || chosen.length === 0) return false;
+	config.downloadFolder = chosen[0];
+	saveConfig();
+	sendDownloads();
+	return true;
+}
+
+function showDownloadProblem(message, detail) {
+	if (!win || win.isDestroyed()) return;
+	void dialog.showMessageBox(win, { type: 'error', title: 'Heddohon', message, detail, buttons: ['OK'] });
+}
+
+function saveLastDownloadAs(file) {
+	const result = saveDownloadAsPath(file);
+	if (result.error) showDownloadProblem('The downloaded file could not be saved', result.error);
+}
+
+async function openLastDownload(file) {
+	const result = await openDownloadPath(file);
+	if (result.error) showDownloadProblem('The downloaded file could not be opened', result.error);
+}
+
+function revealLastDownload(file) {
+	if (!file || !fs.existsSync(file)) {
+		lastDownload = null;
+		buildMenu();
+		showDownloads();
+		return;
+	}
+	shell.showItemInFolder(file);
+}
+
 /**
- * Downloads started by the saved server's page use the remembered folder, or
- * ask once where to save the first one. Electron's save dialog is used on the
- * first save, and its path is kept per computer in config.json; later files
- * go there without a dialog unless the folder has gone. Any other page keeps
- * Electron's own download behaviour.
+ * Downloads started by the saved server's main frame use the remembered
+ * folder, or ask once where to save the first one. Each is tracked for the
+ * Downloads window: progress, cancellation and the completed file's actions.
+ * The completed path is kept only while the file exists.
  */
 function handleDownload(_event, item, webContents, frame) {
-	const from = frame?.url ?? webContents?.getURL() ?? '';
-	if (!isSavedServer(from)) return;
+	if (!savedServerMainFrame(webContents, frame)) return;
 	const name = safeFilename(item.getFilename());
 	const folder = savedDownloadFolder();
 	const target = folder ? freePath(folder, name, fs.existsSync) : null;
+	const entry = {
+		id: nextDownloadId++,
+		name,
+		state: 'progressing',
+		received: 0,
+		total: 0,
+		path: target,
+		error: null,
+		item
+	};
+	const bytes = () => {
+		if (typeof item.getReceivedBytes === 'function') entry.received = item.getReceivedBytes();
+		if (typeof item.getTotalBytes === 'function') entry.total = item.getTotalBytes();
+	};
+	if (typeof item.on === 'function') {
+		item.on('updated', (_updated, state) => {
+			bytes();
+			if (state === 'interrupted') {
+				entry.state = 'failed';
+				entry.error = 'The download was interrupted.';
+				entry.path = null;
+				showDownloads();
+			} else if (state === 'progressing' && entry.state === 'failed') {
+				entry.state = 'progressing';
+				entry.error = null;
+			}
+			sendDownloads();
+		});
+	}
 	item.once('done', (_done, state) => {
-		if (state !== 'completed') return;
-		const saved = item.getSavePath() || target;
-		if (!saved) return;
-		const parent = path.dirname(saved);
+		bytes();
+		entry.item = null;
+		if (state === 'completed') {
+			const saved = item.getSavePath() || entry.path;
+			if (saved && fs.existsSync(saved)) {
+				entry.state = 'completed';
+				entry.path = saved;
+				lastDownload = saved;
+				const parent = path.dirname(saved);
+				if (parent && parent !== config.downloadFolder) {
+					config.downloadFolder = parent;
+					saveConfig();
+				}
+			} else {
+				entry.state = 'missing';
+				entry.path = null;
+			}
+			buildMenu();
+			sendDownloads();
+			return;
+		}
+		if (state === 'cancelled') {
+			entry.state = 'cancelled';
+			entry.path = null;
+			entry.error = null;
+			sendDownloads();
+			return;
+		}
+		entry.state = 'failed';
+		entry.path = null;
+		entry.error = state === 'interrupted' ? 'The download was interrupted.' : 'The download could not be completed.';
+		sendDownloads();
+		showDownloads();
+	});
+	if (target) item.setSavePath(target);
+	else {
+		const options = { title: 'Save download', defaultPath: firstDownloadPath(name) };
+		const chosen = win && !win.isDestroyed() ? dialog.showSaveDialogSync(win, options) : dialog.showSaveDialogSync(options);
+		if (!chosen) {
+			item.cancel();
+			return;
+		}
+		item.setSavePath(chosen);
+		entry.path = chosen;
+		const parent = path.dirname(chosen);
 		if (parent && parent !== config.downloadFolder) {
 			config.downloadFolder = parent;
 			saveConfig();
 		}
-		lastDownload = saved;
-		buildMenu();
-	});
-	if (target) {
-		item.setSavePath(target);
-		return;
 	}
-	const options = { title: 'Save download', defaultPath: firstDownloadPath(name) };
-	const chosen = win && !win.isDestroyed() ? dialog.showSaveDialogSync(win, options) : dialog.showSaveDialogSync(options);
-	if (!chosen) {
-		item.cancel();
-		return;
-	}
-	item.setSavePath(chosen);
-	const parent = path.dirname(chosen);
-	if (parent && parent !== config.downloadFolder) {
-		config.downloadFolder = parent;
-		saveConfig();
-	}
+	downloads.set(entry.id, entry);
+	trimDownloads();
+	showDownloads();
+	sendDownloads();
 }
 
 /** One GET that follows nothing: the status, where a redirect points, and the start of the body. */
@@ -527,6 +768,7 @@ function buildMenu() {
 			: offered
 				? { label: `Version ${offered.version} is available`, click: () => openOutside(offered.url) }
 				: null;
+	const last = liveLastDownload();
 	const template = [
 		{
 			label: 'Heddohon',
@@ -559,13 +801,21 @@ function buildMenu() {
 			label: 'View',
 			submenu: [
 				{ label: 'Open in browser', enabled: currentServerPage() !== null, click: () => openCurrentInBrowser() },
+				{ label: 'Downloads…', click: () => showDownloads() },
 				// The way back from a sign-in page that led somewhere else.
 				{ label: 'Go to the server', accelerator: 'Alt+Home', click: () => config.server && void win?.loadURL(config.server) },
 				{ label: 'Back', accelerator: 'Alt+Left', click: () => step(-1) },
 				{ label: 'Forward', accelerator: 'Alt+Right', click: () => step(1) },
 				{ role: 'reload' },
 				{ type: 'separator' },
-				...(lastDownload ? [{ label: 'Show in folder', click: () => shell.showItemInFolder(lastDownload) }, { type: 'separator' }] : []),
+				...(last
+					? [
+							{ label: 'Open file', click: () => void openLastDownload(last) },
+							{ label: 'Show in folder', click: () => revealLastDownload(last) },
+							{ label: 'Save as…', click: () => saveLastDownloadAs(last) },
+							{ type: 'separator' }
+						]
+					: []),
 				{ role: 'resetZoom' },
 				{ role: 'zoomIn' },
 				{ role: 'zoomOut' },
@@ -1189,6 +1439,37 @@ ipcMain.handle('update:state', (event) => (fromOwnPage(event, UPDATE) ? { versio
 ipcMain.handle('update:cancel', (event) => {
 	if (fromOwnPage(event, UPDATE)) cancelDownload();
 });
+
+/* The downloads window, only for its own file in this package. */
+const fromDownloadsPage = (event) => fromOwnPage(event, DOWNLOADS);
+ipcMain.handle('downloads:state', (event) => (fromDownloadsPage(event) ? downloadsPayload() : null));
+ipcMain.handle('downloads:cancel', (event, id) => {
+	if (!fromDownloadsPage(event)) return false;
+	const entry = downloads.get(Number(id));
+	if (!entry || entry.state !== 'progressing' || !entry.item) return false;
+	entry.item.cancel();
+	return true;
+});
+ipcMain.handle('downloads:open', async (event, id) => {
+	if (!fromDownloadsPage(event)) return { error: 'Not allowed.' };
+	const { file } = completedDownload(id);
+	if (!file) return { error: 'That file is no longer there.' };
+	return openDownloadPath(file);
+});
+ipcMain.handle('downloads:reveal', (event, id) => {
+	if (!fromDownloadsPage(event)) return false;
+	const { file } = completedDownload(id);
+	if (!file) return false;
+	shell.showItemInFolder(file);
+	return true;
+});
+ipcMain.handle('downloads:saveAs', (event, id) => {
+	if (!fromDownloadsPage(event)) return { error: 'Not allowed.' };
+	const { file } = completedDownload(id);
+	if (!file) return { error: 'That file is no longer there.' };
+	return { error: saveDownloadAsPath(file).error };
+});
+ipcMain.handle('downloads:chooseFolder', (event) => (fromDownloadsPage(event) ? chooseDownloadFolder() : false));
 
 if (!app.requestSingleInstanceLock()) {
 	app.quit();

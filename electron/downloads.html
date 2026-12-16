@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Downloads · Heddohon</title>
+		<link rel="stylesheet" href="setup.css" />
+		<link rel="stylesheet" href="downloads.css" />
+	</head>
+	<body>
+		<main class="downloads">
+			<header>
+				<h1>Downloads</h1>
+				<button type="button" class="quiet" id="folder">Change folder…</button>
+			</header>
+			<p id="problem" role="alert" hidden></p>
+			<p class="small" id="empty">No downloads yet.</p>
+			<ul id="list" aria-live="polite"></ul>
+		</main>
+		<script src="downloads-page.js"></script>
+	</body>
+</html>
