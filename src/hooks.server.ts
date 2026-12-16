@@ -230,16 +230,14 @@ async function setupRequest(event: RequestEvent, resolve: Parameters<Handle>[0][
 
 	if (path === '/healthz' || (path === SETUP_PAGE && (method === 'GET' || method === 'HEAD'))) {
 		const response = await resolve(event, {
-			// Terminal, the theme a deployment starts in: there is no account, and
-			// no configuration to ask for another default.
+			// Liquid, the theme a deployment starts in: there is no account, and
+			// no configuration to ask for another default. `app.html` carries it.
 			transformPageChunk: ({ html }) =>
 				html
-					.replace('data-theme="dark"', 'data-theme="terminal"')
-					.replace('name="theme-color" content="#0b0c0f"', 'name="theme-color" content="#08090a"')
 					// The manifest is made from the configuration, which is what is
 					// missing. The setup page is not one to install.
 					.replace('<link rel="manifest" href="/manifest.webmanifest" />', '')
-					// The root's colours under Terminal's, as on every other page.
+					// The root's colours under Liquid's, as on every other page.
 					.replace('</head>', `${colourStyle()}</head>`)
 		});
 		harden(response.headers);

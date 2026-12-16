@@ -418,7 +418,7 @@ describe('the first-run setup page', () => {
 			assert.ok(code, fresh.output());
 			await page.goto(fresh.url + '/', { waitUntil: 'networkidle' });
 			assert.equal(new URL(page.url()).pathname, '/setup');
-			assert.equal(await page.locator('html').getAttribute('data-theme'), 'terminal');
+			assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
 
 			await page.getByLabel('Setup code').fill('AAAAA-AAAAA-AAAAA-AAAAA');
 			await page.getByRole('button', { name: 'Continue' }).click();
@@ -439,6 +439,7 @@ describe('the first-run setup page', () => {
 			await server.getByLabel('Name on the sign-in page').fill('Home');
 			// The address is the one in the bar, filled in, and the cache has a size.
 			assert.equal(await page.getByLabel('Where Heddohon is opened').inputValue(), fresh.url);
+			assert.equal(await page.locator('input[name="theme"]').inputValue(), 'liquid', 'the setup offers Liquid by default');
 			await page.getByLabel('Cover cache, in megabytes').fill('128');
 
 			await page.getByRole('button', { name: 'Save and finish' }).click();
