@@ -1041,8 +1041,9 @@ describe('an album as a ZIP', () => {
 		try {
 			const page = await context.newPage();
 			await page.goto(app.url + '/albums/al5', { waitUntil: 'networkidle' });
-			const link = page.getByRole('link', { name: 'Download the album' });
+			const link = page.getByRole('link', { name: 'Download ZIP' });
 			await link.waitFor();
+			assert.equal((await link.textContent()).trim(), 'Download ZIP');
 			assert.equal(await link.getAttribute('href'), '/api/download/album/al5');
 			const arriving = page.waitForEvent('download');
 			await link.click();
@@ -1061,8 +1062,58 @@ describe('an album as a ZIP', () => {
 			const page = await context.newPage();
 			await page.goto(app.url + '/albums/al6', { waitUntil: 'networkidle' });
 			await page.locator('main h1').waitFor();
-			assert.equal(await page.getByRole('link', { name: 'Download the album' }).count(), 0);
+			assert.equal(await page.getByRole('link', { name: 'Download ZIP' }).count(), 0);
 		} finally {
+			await context.close();
+		}
+	});
+
+	test('the album ZIP and the desktop offline copy are distinct full buttons', async () => {
+		const context = await signedInAs('testuser', 'testpass', { width: 1440, height: 900 });
+		const origin = { origin: app.url };
+		const { theme } = await (await context.request.get(`${app.url}/api/settings`)).json();
+		try {
+			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { theme: 'dark' } });
+			const page = await context.newPage();
+			await page.addInitScript(() => {
+				const state = { account: null, collections: [], jobs: [], totalBytes: 0 };
+				window.heddohonOffline = {
+					onChange(callback) {
+						callback(state);
+					},
+					async identify() {
+						return state;
+					},
+					async state() {
+						return state;
+					},
+					async download() {
+						return { error: 'Not used' };
+					},
+					async remove() {
+						return { error: 'Not used' };
+					},
+					async cancel() {
+						return false;
+					},
+					async openLibrary() {
+						return false;
+					}
+				};
+			});
+			await page.goto(app.url + '/albums/al5', { waitUntil: 'networkidle' });
+			const zip = page.getByRole('link', { name: 'Download ZIP' });
+			const offline = page.getByRole('button', { name: 'Download for offline', exact: true });
+			await zip.waitFor();
+			await offline.waitFor();
+			assert.equal((await zip.textContent()).trim(), 'Download ZIP');
+			assert.equal((await offline.textContent()).trim(), 'Offline');
+			for (const control of [zip, offline]) {
+				assert.ok(await control.evaluate((element) => element.classList.contains('hh-button')));
+				assert.ok(await control.evaluate((element) => element.getBoundingClientRect().width > 50));
+			}
+		} finally {
+			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { theme: theme } });
 			await context.close();
 		}
 	});

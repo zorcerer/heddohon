@@ -175,14 +175,20 @@
 						</button>
 					{/if}
 					{#if downloadable}
-						<a class="share" href="/api/download/album/{encodeURIComponent(album.id)}" download aria-label="Download the album" title="Download">
-							<Icon name="download" size={18} />
-							<span class="share-label" aria-hidden="true">download</span>
+						<a
+							class="hh-button download-action"
+							href="/api/download/album/{encodeURIComponent(album.id)}"
+							download
+							aria-label="Download ZIP"
+							title="Download the album as a ZIP"
+						>
+							<Icon name="download" size={16} />
+							<span>Download ZIP</span>
 						</a>
 					{/if}
 					{#if offline.available}
 						<button
-							class="share"
+							class="hh-button download-action"
 							disabled={offlineStatus === 'downloaded' || offlineStatus === 'downloading'}
 							onclick={() => offline.promptAlbum(album)}
 							aria-label={offlineStatus === 'downloaded'
@@ -200,8 +206,14 @@
 										? 'Download failed, try again'
 										: 'Download for offline'}
 						>
-							<Icon name={offlineStatus === 'downloaded' ? 'check' : 'download'} size={18} />
-							<span class="share-label" aria-hidden="true">{offlineStatus === 'downloading' ? 'downloading' : 'offline'}</span>
+							<Icon name={offlineStatus === 'downloaded' ? 'check' : 'download'} size={16} />
+							<span>
+								{offlineStatus === 'downloading'
+									? `Downloading ${offlineJob?.done ?? 0}/${offlineJob?.total ?? 0}`
+									: offlineStatus === 'error'
+										? 'Retry offline'
+										: 'Offline'}
+							</span>
 						</button>
 					{/if}
 				</div>
@@ -517,6 +529,20 @@
 		display: none;
 	}
 
+	/* Downloads are full keys here, so the album ZIP and the desktop offline
+	   copy read differently rather than as two identical arrows. A phone keeps
+	   both in the album's menu. */
+	.badge-row .download-action {
+		gap: 0.35rem;
+		padding: 0.35rem 0.75rem;
+		font-size: 0.8125rem;
+	}
+
+	.badge-row .download-action:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
 	/* The word between brackets, beside Favourite (see FavouriteButton). */
 	:global([data-theme='terminal']) .share {
 		display: inline-flex;
@@ -556,6 +582,12 @@
 	:global([data-theme='terminal']) .share:hover::before,
 	:global([data-theme='terminal']) .share:hover::after {
 		color: var(--accent);
+	}
+
+	:global([data-theme='terminal']) .badge-row .download-action {
+		gap: 0.4rem;
+		padding: 0.5rem 0.125rem;
+		font-size: 0.875rem;
 	}
 
 	.actions {
