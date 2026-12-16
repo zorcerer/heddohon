@@ -140,12 +140,22 @@ describe('Terminal, the default theme', () => {
 		const { page, problems } = await watchedPage();
 		const strip = page.locator('main.content > nav.strip');
 		try {
+			// The desktop app's window, which alone has `heddohonPresence`.
+			await page.addInitScript(() => {
+				window.heddohonPresence = () => {};
+			});
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
 			const name = await page.locator('main.content h1').first().textContent();
 			const slug = name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 			assert.ok(await strip.isVisible());
 			assert.equal((await strip.locator('.path').textContent()).replace(/\s+/g, ''), `~/albums/${slug}`);
 			assert.match(await strip.locator('.whose').textContent(), /^testuser@/);
+			// The way back is in the line, in a slot of its own before the path.
+			const back = strip.getByRole('link', { name: 'Back', exact: true });
+			await back.waitFor();
+			const [backBox, pathBox] = [await back.boundingBox(), await strip.locator('.path').boundingBox()];
+			assert.ok(backBox.x + backBox.width <= pathBox.x, 'Back is not before the path');
+			assert.equal(await page.locator('main.content > a.back').isVisible(), false, 'the link below the line is still shown');
 			// It stays at the top of the pane while the page scrolls under it.
 			const top = async () => (await strip.boundingBox()).y;
 			const before = await top();
@@ -157,7 +167,11 @@ describe('Terminal, the default theme', () => {
 			// The page is put in after the address changes.
 			await page.waitForFunction(() => document.querySelector('main.content > nav.strip .path').textContent.replace(/\s+/g, '') === '~/albums');
 			// The page it is on is text: a link to it would load nothing.
-			assert.equal(await strip.getByRole('link').count(), 1);
+			assert.equal(await strip.getByRole('link', { name: 'albums' }).count(), 0);
+			assert.equal(await back.count(), 1);
+			// The line's way back is the same way back, in place.
+			await back.click();
+			await page.waitForURL(app.url + '/albums/al1');
 
 			await page.setViewportSize({ width: 393, height: 852 });
 			assert.equal(await strip.isVisible(), false, 'the line is shown on a phone');
@@ -165,6 +179,7 @@ describe('Terminal, the default theme', () => {
 			await settings({ theme: 'dark' });
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
 			assert.equal(await strip.isVisible(), false, 'the line is shown in Liquid');
+			assert.equal(await page.locator('main.content > a.back').isVisible(), true, 'Liquid lost the Back link below the line');
 		} finally {
 			await liquid();
 			await page.close();

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import BackLink from './BackLink.svelte';
 	import CommandLine from './CommandLine.svelte';
 
 	/** Whether Terminal's command line is open in the strip, in place of the path. */
@@ -64,6 +65,7 @@
 </script>
 
 <nav class="strip" aria-label="Where this page is">
+	<BackLink bar />
 	{#if !commanding}
 		<!--
 			The last part is the page itself and is text, not a link. As a link to
@@ -117,6 +119,7 @@
 	}
 
 	.path {
+		flex: 1;
 		min-width: 0;
 	}
 
