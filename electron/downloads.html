@@ -25,7 +25,13 @@
 					<span id="music-size" class="small"></span>
 				</div>
 				<p class="small" id="music-empty">No downloaded music yet.</p>
-				<ul id="jobs"></ul>
+				<ul id="jobs" aria-label="Running downloads"></ul>
+				<div class="kind-tabs" id="kind-tabs" role="group" aria-label="Downloaded music view" hidden>
+					<button type="button" class="kind-tab" data-kind="album" aria-pressed="true">Albums</button>
+					<button type="button" class="kind-tab" data-kind="playlist" aria-pressed="false">Playlists</button>
+					<button type="button" class="kind-tab" data-kind="track" aria-pressed="false">Singles</button>
+				</div>
+				<p class="small" id="kind-empty" hidden></p>
 				<ul id="music-list"></ul>
 			</section>
 

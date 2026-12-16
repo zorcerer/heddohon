@@ -130,6 +130,14 @@ class DesktopOffline {
 		return this.#bridge !== null;
 	}
 
+	get runningJobs(): number {
+		return this.state.jobs.filter((job) => job.state === 'queued' || job.state === 'downloading').length;
+	}
+
+	async openLibrary(): Promise<boolean> {
+		return this.#bridge ? this.#bridge.openLibrary() : false;
+	}
+
 	async identify(account: OfflineAccount | null): Promise<void> {
 		if (!this.#bridge) return;
 		const key = account ? `${account.id}\u0000${account.backend}\u0000${account.username ?? ''}\u0000${account.label ?? ''}` : null;

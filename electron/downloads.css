@@ -45,6 +45,24 @@ button {
 	font-size: 0.8rem;
 }
 
+.kind-tabs {
+	display: flex;
+	gap: 0.4rem;
+	flex-wrap: wrap;
+}
+
+.kind-tab {
+	background: transparent;
+	color: var(--text);
+	border: 1px solid var(--edge);
+}
+
+.kind-tab[aria-pressed='true'] {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #08090a;
+}
+
 #list,
 #music-list,
 #jobs {

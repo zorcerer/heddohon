@@ -5,6 +5,7 @@
 	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
 	import Tip from './Tip.svelte';
+	import { offline } from '#lib/client/offline.svelte.ts';
 
 	let { appName }: { appName: string } = $props();
 
@@ -130,6 +131,22 @@
 		</ul>
 
 		<div class="foot">
+			{#if offline.available}
+				<Tip label="Downloads" side="right">
+					<button
+						class="link downloads-link"
+						type="button"
+						onclick={() => void offline.openLibrary()}
+						aria-label={offline.runningJobs > 0 ? `Downloads, ${offline.runningJobs} running` : 'Downloads'}
+						title="Downloads"
+					>
+						<Icon name="download" size={19} />
+						<span class="hh-visually-hidden">Downloads{offline.runningJobs > 0 ? `, ${offline.runningJobs} running` : ''}</span>
+						{#if offline.runningJobs > 0}<span class="dot" aria-hidden="true"></span>{/if}
+					</button>
+				</Tip>
+			{/if}
+
 			<Tip label="Living-room screen" side="right">
 				<a class="link" href="/screen">
 					<Icon name="screen" size={19} />
@@ -334,7 +351,8 @@
 		border-top: 1px solid var(--border-hairline);
 	}
 
-	.signout {
+	.signout,
+	.downloads-link {
 		width: 100%;
 	}
 
