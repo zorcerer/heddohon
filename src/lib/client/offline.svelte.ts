@@ -46,6 +46,7 @@ export interface OfflineCollection {
 		album: string | null;
 		albumId: string | null;
 		artistId: string | null;
+		coverArt: string | null;
 		duration: number;
 		track: number | null;
 		disc: number | null;
@@ -264,3 +265,40 @@ class DesktopOffline {
 }
 
 export const offline = new DesktopOffline();
+
+/** The collection's tracks as the player takes them, from their downloaded files. */
+export function songsOf(collection: OfflineCollection): Song[] {
+	return collection.songs.map((song) => ({
+		id: song.id,
+		title: song.title,
+		albumId: song.albumId,
+		album: song.album,
+		artistId: song.artistId,
+		artist: song.artist,
+		albumArtist: song.artist,
+		duration: song.duration,
+		track: song.track,
+		disc: song.disc,
+		year: null,
+		genre: null,
+		coverArt: song.coverArt,
+		starred: false,
+		starredAt: null,
+		playCount: null,
+		rating: null,
+		createdAt: null,
+		lastPlayedAt: null,
+		quality: {
+			format: collection.quality?.codec ?? null,
+			bitrateKbps: collection.quality?.bitrateKbps ?? null,
+			bitDepth: null,
+			sampleRateHz: null,
+			channels: null,
+			sizeBytes: song.size || null,
+			highResolution: false,
+			lossless: false
+		},
+		replayGain: null,
+		offline: { src: song.src }
+	}));
+}

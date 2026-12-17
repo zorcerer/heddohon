@@ -64,7 +64,8 @@ describe('axe on signed-in pages', () => {
 			'/stats/recap/story',
 			'/search?q=song',
 			'/people',
-			'/settings'
+			'/settings',
+			'/downloads'
 		];
 		try {
 			for (const path of paths) {

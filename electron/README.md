@@ -65,14 +65,16 @@ file, in the computer's native Save As dialog. The folder chosen is kept in
 `config.json` for this computer; later downloads save there directly, with a
 numbered name beside a file already there.
 
-The rail's **Downloads** button and **View, Downloads…** open a window listing
+The rail's **Downloads** link and **View, Downloads…** open the Downloads tab
+in the main window, with the rail and player beside it. A download started by
+the saved server's page opens that tab without reloading the page. It lists
 the downloads from this run with their progress, bytes or percent, and a
 **Cancel** action while one runs. Failed and interrupted downloads are
 reported there. A completed download offers **Open**, **Show in folder** and
 **Save as…**; its path is kept only while the file exists. **Change folder…**
 chooses the saved folder for later downloads. The **View** menu also has
 **Open file**, **Show in folder** and **Save as…** for the last completed
-download.
+download. A page before sign-in opens the same list in a separate window.
 
 Downloads from other pages keep Electron's own handling, and the server's
 response headers and attachment handling are unchanged.
@@ -86,19 +88,19 @@ quality popup for that download: **Original file**, or **MP3**, **AAC** or
 collection and does not change streaming playback. The app asks the saved
 server for the tracks at that quality and for the covers, stores them in the
 profile under `offline/<account>`, and lists them under **Downloaded music** in
-the Downloads window with the quality shown. Album and playlist buttons show
-when the download is running, and a failed job is reported in the Downloads
-window. Downloading a collection again at another quality replaces its tracks
-and removes the old ones when no other collection uses them.
+the Downloads tab with the quality shown. Album and playlist buttons show when
+the download is running, and a failed job is reported in the Downloads tab.
+Downloading a collection again at another quality replaces its tracks and
+removes the old ones when no other collection uses them.
 
 Downloaded music is grouped into **Albums**, **Playlists** and **Singles**
 tabs by the kind of download, so individual songs do not fill the album view.
-Running and failed jobs are listed above them. The Downloads window plays
-downloaded collections and tracks offline through the app's local media
-scheme: play/pause, previous/next, seeking and picking a track from a
-collection work without the server. **Remove** deletes a collection and any
-audio and covers no other collection uses. The total size is shown in the
-window; downloads are kept until removed, or until the account signs out,
+Running and failed jobs are listed above them. **Play** hands the collection
+to the app's player, which plays the stored files through the app's local
+media scheme: play/pause, previous/next, seeking and picking a track from a
+collection use the original player and queue. **Remove** deletes a collection
+and any audio and covers no other collection uses. The total size is shown in
+the tab; downloads are kept until removed, or until the account signs out,
 another account signs in or the saved server changes. A collection
 re-downloaded reuses tracks already stored.
 
@@ -159,15 +161,15 @@ against the packaged app, after `npm run dist`. On Windows that is
   plays and returns nothing, the other reads and sets the switch below.
   And one that names the computer's audio output, for the player's "What
   you're hearing". Each is answered only from the saved server's page.
-- The downloads window's calls answer only the package's own
-  `downloads.html`. Download handling itself applies only to downloads
-  started by the saved server's main frame.
+- The file-download calls answer only the saved server's main frame or the
+  package's own `downloads.html`. Download handling itself applies only to
+  downloads started by the saved server's main frame.
 - Offline downloads are kept per account under the profile's `offline/`
   folder and removed when that account signs out, another account signs in
-  or the saved server changes. The `heddohonOffline` calls answer only the
-  saved server's main frame, and store only bounded track metadata from it,
-  never a credential or upstream address. Files and covers use SHA-256 names,
-  so no server-supplied string becomes a path.
+  or the saved server changes. The `heddohonOffline` and `heddohonDownloads`
+  calls answer only the saved server's main frame, and store only bounded
+  track metadata from it, never a credential or upstream address. Files and
+  covers use SHA-256 names, so no server-supplied string becomes a path.
 
 ## What you're hearing
 

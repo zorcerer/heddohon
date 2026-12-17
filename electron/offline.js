@@ -219,6 +219,7 @@ class OfflineLibrary {
 							album: track.album,
 							albumId: track.albumId,
 							artistId: track.artistId,
+							coverArt: track.coverArt ?? null,
 							duration: track.duration,
 							track: track.track,
 							disc: track.disc,

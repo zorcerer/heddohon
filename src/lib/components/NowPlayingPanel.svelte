@@ -667,7 +667,7 @@
 			<div class="times">
 				<span class="hh-numeric">{formatDuration(player.currentTime)}</span>
 				<span class="middle">
-					{#if player.karaoke && song && !song.live}
+					{#if player.karaoke && song && !song.live && !song.offline}
 						<!--
 							Playing as karaoke, the vocals turned down by the server. It
 							stands in for the quality badge, which would name the file's
@@ -688,7 +688,7 @@
 						-->
 						<QualityBadge
 							quality={song.quality}
-							transcode={player.settings?.transcode
+							transcode={player.settings?.transcode && !song.offline
 								? {
 										codec: player.settings.transcodeCodec,
 										bitrateKbps: player.settings.transcodeBitrateKbps
@@ -822,7 +822,7 @@
 					<!-- A speaker or a TV on the network. Where the browser lists its
 					     outputs it is the last of them ("Cast…" below), so this button
 					     is for Safari and iOS, which list none. -->
-					{#if (player.castAvailable || player.casting) && (!audioOutputs.supported || audioOutputs.picker)}
+					{#if (player.castAvailable || player.casting) && !song?.offline && (!audioOutputs.supported || audioOutputs.picker)}
 						<button
 							class="tool"
 							class:on={player.casting}
@@ -864,7 +864,7 @@
 						{/each}
 						<!-- A speaker or a TV on the network: the same picker as the cast
 						     button beside the volume. -->
-						{#if player.castAvailable || player.casting}
+						{#if (player.castAvailable || player.casting) && !song?.offline}
 							<button
 								class="chip cast"
 								class:active={player.casting}

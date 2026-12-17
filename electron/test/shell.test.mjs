@@ -487,6 +487,93 @@ describe('the shell', () => {
 		}
 	});
 
+	test(
+		'the Downloads tab opens from a download without leaving the app, and shows progress, cancel, file actions and the folder',
+		{ skip: standIn && 'the stand-in has no Downloads tab' },
+		async () => {
+			const data = mkdtempSync(join(tmpdir(), 'heddohon-desktop-'));
+			const folder = join(data, 'saved');
+			const other = join(data, 'other');
+			mkdirSync(folder, { recursive: true });
+			mkdirSync(other, { recursive: true });
+			writeFileSync(join(data, 'config.json'), JSON.stringify({ server: server.url, downloadFolder: folder }));
+			const { app, page } = await launch(data);
+			const row = (name) => page.locator('li.download', { hasText: name });
+			try {
+				await page.waitForURL(`${server.url}/login**`);
+				await page.getByLabel('Username').fill('testuser');
+				await page.getByLabel('Password').fill('testpass');
+				await page.getByRole('button', { name: /sign in/i }).click();
+				await page.waitForURL(`${server.url}/`);
+				await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 860));
+				await page.waitForFunction(() => innerWidth >= 1200);
+				await page.getByRole('link', { name: 'Downloads', exact: true }).waitFor();
+				await app.evaluate(({ dialog }) => {
+					globalThis.__openDialog = [];
+					dialog.showOpenDialogSync = (...args) => {
+						globalThis.__openDialog.push(args.length === 1 ? args[0] : args[1]);
+						return globalThis.__nextFolder;
+					};
+				});
+
+				// A download takes the app's own Downloads tab, without opening a second window.
+				const running = await startFakeDownload(app, { filename: 'Album.zip', webUrl: server.url + '/', frameUrl: server.url + '/albums' });
+				assert.equal(running.savePath, join(folder, 'Album.zip'));
+				await page.waitForURL(`${server.url}/downloads`);
+				await page.getByRole('heading', { name: 'Downloads', exact: true }).waitFor();
+				assert.equal(app.windows().length, 1);
+				await updateFakeDownload(app, running.key, { received: 524_288, total: 1_048_576 });
+				await row('Album.zip').getByText('50% of 1.0 MB').waitFor();
+				assert.equal(await row('Album.zip').locator('progress').getAttribute('value'), '50');
+
+				await row('Album.zip').getByRole('button', { name: 'Cancel' }).click();
+				await waitFor(() => cancelledFake(app, running.key));
+				await finishFakeDownload(app, running.key, 'cancelled');
+				await row('Album.zip').getByText('Cancelled').waitFor();
+				assert.equal(await row('Album.zip').getByRole('button', { name: 'Cancel' }).count(), 0);
+
+				const broken = await startFakeDownload(app, { filename: 'Broken.zip', webUrl: server.url + '/', frameUrl: server.url + '/albums' });
+				await finishFakeDownload(app, broken.key, 'interrupted');
+				await row('Broken.zip').getByText('The download was interrupted.').waitFor();
+
+				const song = await startFakeDownload(app, { filename: 'Song.flac', webUrl: server.url + '/', frameUrl: server.url + '/albums' });
+				const songPath = join(folder, 'Song.flac');
+				writeFileSync(songPath, 'song-bytes');
+				await finishFakeDownload(app, song.key, 'completed');
+				const songRow = row('Song.flac');
+				await songRow.getByText('Completed').waitFor();
+				await songRow.getByRole('button', { name: 'Open', exact: true }).click();
+				await waitFor(async () => (await openedPaths(app)).includes(songPath));
+				await songRow.getByRole('button', { name: 'Show in folder' }).click();
+				await waitFor(async () => (await shownFiles(app)).includes(songPath));
+
+				const copy = join(folder, 'Song copy.flac');
+				await app.evaluate(({ dialog }, target) => {
+					dialog.showSaveDialogSync = () => target;
+				}, copy);
+				await songRow.getByRole('button', { name: 'Save as…' }).click();
+				await waitFor(() => existsSync(copy));
+				assert.equal(readFileSync(copy, 'utf8'), 'song-bytes');
+
+				await app.evaluate((_electron, target) => {
+					globalThis.__nextFolder = [target];
+				}, other);
+				await page.getByRole('button', { name: 'Change folder…' }).click();
+				await waitFor(() => JSON.parse(readFileSync(join(data, 'config.json'), 'utf8')).downloadFolder === other);
+				const later = await startFakeDownload(app, { filename: 'Next.zip', webUrl: server.url + '/', frameUrl: server.url + '/albums' });
+				assert.equal(later.savePath, join(other, 'Next.zip'));
+
+				rmSync(songPath);
+				await songRow.getByRole('button', { name: 'Show in folder' }).click();
+				await songRow.getByText('File moved or deleted').waitFor();
+				assert.equal(await page.getByRole('alert').textContent(), 'That file is no longer there.');
+			} finally {
+				await app.close();
+				rmSync(data, { recursive: true, force: true });
+			}
+		}
+	);
+
 	test('offline downloads store audio in the profile, play it in the Downloads window and go on sign-out', async () => {
 		const seen = [];
 		const audio = silentWav(5);
@@ -657,13 +744,21 @@ describe('the shell', () => {
 			assert.deepEqual(state.collections[0].quality, { codec: 'mp3', bitrateKbps: 128 });
 			assert.ok(state.collections[0].songs.length >= 2);
 
-			// The sidebar opens the Downloads window, and the offline page offers it too.
-			const sidebarDownloads = page.getByRole('button', { name: 'Downloads', exact: true });
+			// The rail's Downloads link opens the tab in the main window; Play hands the local file to the app's player.
+			const sidebarDownloads = page.getByRole('link', { name: 'Downloads', exact: true });
 			await sidebarDownloads.waitFor();
-			const downloadsPromise = app.waitForEvent('window');
 			await sidebarDownloads.click();
-			const downloadsWindow = await downloadsPromise;
-			await downloadsWindow.getByRole('heading', { name: 'Downloaded music' }).waitFor();
+			await page.waitForURL(`${server.url}/downloads`);
+			await page.getByRole('heading', { name: 'Downloaded music' }).waitFor();
+			const tab = (name) => page.getByRole('radio', { name });
+			await tab('Albums (1)').waitFor();
+			assert.equal(await tab('Albums (1)').getAttribute('aria-checked'), 'true');
+			const collection = page.locator('li.collection').first();
+			await collection.getByText(new RegExp(`${state.collections[0].songs.length} tracks.*MP3 128 kbps`)).waitFor();
+			await waitFor(() => collection.locator('img.cover').evaluate((image) => image.complete && image.naturalWidth > 0));
+			await collection.getByRole('button', { name: 'Play', exact: true }).click();
+			await page.waitForFunction((title) => document.querySelector('aside.panel h2.title')?.textContent === title, state.collections[0].songs[0].title);
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((audio) => audio.src.startsWith('heddohon-media://audio/')));
 
 			await page.goto(`${server.url}/offline.html`);
 			await page.waitForURL((url) => url.protocol === 'file:');
@@ -1447,7 +1542,12 @@ describe('a server behind a proxy that asks who you are', () => {
 			assert.equal(saved(data).server, undefined, 'not saved before a Heddohon has answered');
 			// It is given nothing of the desktop, and cannot reach the download controls.
 			assert.equal(await page.evaluate(() => typeof window.heddohonDesktop), 'undefined');
-			assert.equal(await page.evaluate(() => typeof window.heddohonDownloads), 'undefined');
+			assert.equal(await page.evaluate(() => window.heddohonDownloads.state()), null);
+			assert.equal(await page.evaluate(() => window.heddohonDownloads.cancel(1)), false);
+			assert.equal(await page.evaluate(() => window.heddohonDownloads.reveal(1)), false);
+			assert.equal(await page.evaluate(() => window.heddohonDownloads.chooseFolder()), false);
+			assert.deepEqual(await page.evaluate(() => window.heddohonDownloads.open(1)), { error: 'Not allowed.' });
+			assert.deepEqual(await page.evaluate(() => window.heddohonDownloads.saveAs(1)), { error: 'Not allowed.' });
 			assert.equal(await page.evaluate(() => window.heddohonOffline.state()), null);
 			assert.equal(await page.evaluate(() => window.heddohonOffline.identify({ id: 'x', backend: 'subsonic' })), null);
 			assert.equal(await page.evaluate(() => window.heddohonOffline.openLibrary()), false);

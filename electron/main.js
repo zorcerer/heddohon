@@ -363,8 +363,11 @@ function downloadsPayload() {
 }
 
 function sendDownloads() {
-	if (!downloadsWindow || downloadsWindow.isDestroyed()) return;
-	downloadsWindow.webContents.send('downloads:changed', downloadsPayload());
+	const payload = downloadsPayload();
+	if (downloadsWindow && !downloadsWindow.isDestroyed()) downloadsWindow.webContents.send('downloads:changed', payload);
+	if (!win || win.isDestroyed()) return;
+	const url = win.webContents.getURL();
+	if (isSavedServer(url) || isOwnFile(url, DOWNLOADS)) win.webContents.send('downloads:changed', payload);
 }
 
 function broadcastOfflineState(state = offline?.state() ?? null) {
@@ -457,12 +460,46 @@ function createDownloadsWindow() {
 	return window;
 }
 
-function showDownloads() {
+function openDownloadsWindow() {
 	const window = createDownloadsWindow();
 	if (window.isMinimized()) window.restore();
 	window.show();
 	window.focus();
 	sendDownloads();
+}
+
+function showDownloads() {
+	if (win && !win.isDestroyed()) {
+		const current = win.webContents.getURL();
+		let page = '';
+		try {
+			page = isSavedServer(current) ? new URL(current).pathname : '';
+		} catch {
+			// Not an address the window can be on.
+		}
+		if (page && !page.startsWith('/login')) {
+			// The offline page is served at a server address but has no app listener.
+			void win.webContents
+				.executeJavaScript("Boolean(document.querySelector('.app'))")
+				.then((app) => {
+					if (!win || win.isDestroyed()) return;
+					if (!app) return openDownloadsWindow();
+					if (win.isMinimized()) win.restore();
+					win.show();
+					win.focus();
+					win.webContents.send('downloads:open');
+				})
+				.catch(() => openDownloadsWindow());
+			return;
+		}
+		if (isOwnFile(current, DOWNLOADS)) {
+			if (win.isMinimized()) win.restore();
+			win.show();
+			win.focus();
+			return;
+		}
+	}
+	openDownloadsWindow();
 }
 
 function completedDownload(id) {
@@ -1529,36 +1566,37 @@ ipcMain.handle('update:cancel', (event) => {
 	if (fromOwnPage(event, UPDATE)) cancelDownload();
 });
 
-/* The downloads window, only for its own file in this package. */
+/* File downloads: the package's own downloads page and the saved server's Downloads tab. */
 const fromDownloadsPage = (event) => fromOwnPage(event, DOWNLOADS);
-ipcMain.handle('downloads:state', (event) => (fromDownloadsPage(event) ? downloadsPayload() : null));
+const fromDownloadsControl = (event) => fromDownloadsPage(event) || fromSavedServer(event);
+ipcMain.handle('downloads:state', (event) => (fromDownloadsControl(event) ? downloadsPayload() : null));
 ipcMain.handle('downloads:cancel', (event, id) => {
-	if (!fromDownloadsPage(event)) return false;
+	if (!fromDownloadsControl(event)) return false;
 	const entry = downloads.get(Number(id));
 	if (!entry || entry.state !== 'progressing' || !entry.item) return false;
 	entry.item.cancel();
 	return true;
 });
 ipcMain.handle('downloads:open', async (event, id) => {
-	if (!fromDownloadsPage(event)) return { error: 'Not allowed.' };
+	if (!fromDownloadsControl(event)) return { error: 'Not allowed.' };
 	const { file } = completedDownload(id);
 	if (!file) return { error: 'That file is no longer there.' };
 	return openDownloadPath(file);
 });
 ipcMain.handle('downloads:reveal', (event, id) => {
-	if (!fromDownloadsPage(event)) return false;
+	if (!fromDownloadsControl(event)) return false;
 	const { file } = completedDownload(id);
 	if (!file) return false;
 	shell.showItemInFolder(file);
 	return true;
 });
 ipcMain.handle('downloads:saveAs', (event, id) => {
-	if (!fromDownloadsPage(event)) return { error: 'Not allowed.' };
+	if (!fromDownloadsControl(event)) return { error: 'Not allowed.' };
 	const { file } = completedDownload(id);
 	if (!file) return { error: 'That file is no longer there.' };
 	return { error: saveDownloadAsPath(file).error };
 });
-ipcMain.handle('downloads:chooseFolder', (event) => (fromDownloadsPage(event) ? chooseDownloadFolder() : false));
+ipcMain.handle('downloads:chooseFolder', (event) => (fromDownloadsControl(event) ? chooseDownloadFolder() : false));
 
 /* Offline downloads, answered only to the saved server's main frame or the Downloads window. */
 ipcMain.handle('offline:identify', (event, raw) => {

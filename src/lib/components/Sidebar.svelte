@@ -133,17 +133,18 @@
 		<div class="foot">
 			{#if offline.available}
 				<Tip label="Downloads" side="right">
-					<button
+					<a
 						class="link downloads-link"
-						type="button"
-						onclick={() => void offline.openLibrary()}
+						class:active={isActive('/downloads', false)}
+						href="/downloads"
+						aria-current={path === '/downloads' ? 'page' : undefined}
 						aria-label={offline.runningJobs > 0 ? `Downloads, ${offline.runningJobs} running` : 'Downloads'}
 						title="Downloads"
 					>
 						<Icon name="download" size={19} />
 						<span class="hh-visually-hidden">Downloads{offline.runningJobs > 0 ? `, ${offline.runningJobs} running` : ''}</span>
 						{#if offline.runningJobs > 0}<span class="dot" aria-hidden="true"></span>{/if}
-					</button>
+					</a>
 				</Tip>
 			{/if}
 

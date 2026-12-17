@@ -43,7 +43,8 @@ describe('the policy', () => {
 			'/stats/recap/story',
 			'/search?q=song',
 			'/people',
-			'/settings'
+			'/settings',
+			'/downloads'
 		];
 		for (const path of paths) {
 			const response = await page.goto(app.url + path, { waitUntil: 'networkidle' });

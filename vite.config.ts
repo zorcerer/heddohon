@@ -187,8 +187,10 @@ const targets = {
  * `default-src 'none'` denies first, and the rest is what the app loads, all
  * from its own origin: bundles, the bundled fonts, covers from `/api/cover`,
  * audio from `/api/stream`, fetches to `/api/*`, and the service worker that
- * serves the offline page (`src/service-worker/index.ts`). The tree carries no
- * external origin and no `data:` or `blob:` URL.
+ * serves the offline page (`src/service-worker/index.ts`). `heddohon-media:`
+ * is the desktop app's local scheme for downloaded files; a browser has no
+ * handler for it. The tree carries no external origin and no `data:` or
+ * `blob:` URL.
  *
  * `style-src-attr` is separate. The shell in `app.html` and every component
  * that sizes itself in markup, `Logo` among them, emit a `style` attribute.
@@ -282,9 +284,9 @@ export default defineConfig({
 					'script-src': ['self'],
 					'style-src': ['self', 'unsafe-inline'],
 					'style-src-attr': ['unsafe-inline'],
-					'img-src': ['self'],
+					'img-src': ['self', 'heddohon-media:'],
 					'font-src': ['self'],
-					'media-src': ['self'],
+					'media-src': ['self', 'heddohon-media:'],
 					'connect-src': ['self'],
 					'manifest-src': ['self'],
 					'worker-src': ['self'],
