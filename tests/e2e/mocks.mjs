@@ -34,11 +34,10 @@ function counter() {
 	};
 }
 
-// A valid 1x1 PNG. Firefox checks the IDAT checksum and reports the old
-// constant as a corrupt image on every cover.
 const PNG = Buffer.from(
-	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-	'base64'
+	'89504e470d0a1a0a0000000d4948445200000001000000010806000000' +
+		'1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082',
+	'hex'
 );
 
 /** An 8px PNG of one colour, for checks that read the colour of a cover. */

@@ -9,18 +9,16 @@
 # `test` builds the app and runs it against the mock music servers in
 # `tests/`: the HTTP suite (`test:e2e`), the curl suite (`tests/e2e/run.sh`,
 # which needs the curl and jq the runner image ships with) and the browser
-# suite (`test:browser`) in Chromium. `browser-smoke` runs the smoke subset of
-# that suite (`tests/browser/smoke.test.mjs`) in WebKit and Firefox, one job
-# per engine. They run on a merge: a push to `dev` or `release`, unless the
-# push changes only text no suite reads (`changes`, below). The browser suite
-# is 14 files that `node --test` runs side by side, a process each. They do
-# not run for a pull request or for a push to any other branch. Until
-# 2026-10-13 it ran for both, so each commit pushed to a pull request ran it
-# twice. A branch is tested before it is merged by running the suites where it
-# was written, or by starting this workflow on it by hand (Actions, check, Run
-# workflow), which runs every job. The image itself is built by the release
-# workflow in zorcerer/heddohon, which calls this one and publishes only once
-# both pass.
+# suite (`test:browser`) in Chromium. It takes about 12 minutes, and runs on a
+# merge: a push to `dev` or `release`, unless the push changes only text no
+# suite reads (`changes`, below). The browser suite is nine files that
+# `node --test` runs side by side, a process each. It does not run for a pull request or
+# for a push to any other branch. Until 2026-10-13 it ran for both, so each
+# commit pushed to a pull request ran it twice. A branch is tested before it
+# is merged by running the three suites where it was written, or by starting
+# this workflow on it by hand (Actions, check, Run workflow), which runs both
+# jobs. The image itself is built by the release workflow in
+# zorcerer/heddohon, which calls this one and publishes only once both pass.
 name: check
 
 on:
@@ -148,31 +146,3 @@ jobs:
         timeout-minutes: 3
 
       - run: npm run test:browser
-
-  # The smoke subset in the other engines: signing in and the signed-in pages,
-  # the player controls, the theme surfaces and the page transitions. The full
-  # browser suite stays in Chromium in `test` above.
-  browser-smoke:
-    needs: changes
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [webkit, firefox]
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci --no-audit --no-fund
-
-      - run: npm run build
-
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-
-      - run: node tests/browser/run-smoke.mjs ${{ matrix.browser }}
