@@ -527,13 +527,15 @@ describe('on a phone', () => {
 						const layer = getComputedStyle(ghost.querySelector('span'));
 						const sheet = getComputedStyle(art, '::after');
 						const sheetStyle = getComputedStyle(art);
+						const plain = ghost.querySelector('img.plain');
 						return {
 							layer: layer.opacity,
 							same: layer.backgroundImage === sheet.backgroundImage && layer.maskImage === sheet.maskImage,
 							drawn: sheet.backgroundImage,
 							mask: inside.maskImage || inside.webkitMaskImage,
 							sheetMask: sheetStyle.maskImage || sheetStyle.webkitMaskImage,
-							plain: getComputedStyle(ghost.querySelector('img.plain')).opacity
+							size: inside.maskSize || inside.webkitMaskSize,
+							plain: plain ? plain.style.opacity || 'present' : null
 						};
 					}, time);
 				try {
@@ -542,14 +544,15 @@ describe('on a phone', () => {
 					await page.waitForFunction(() => document.querySelector('.hh-cover-ghost'));
 					const leaving = await at(0);
 					assert.equal(leaving.layer, '0', 'the cover leaves the dock with the sheet\'s layer on');
-					assert.equal(leaving.mask, leaving.sheetMask, 'the masked copy does not carry the sheet\'s fade');
-					assert.equal(leaving.plain, '1', 'the cover leaves the dock already faded');
+					assert.equal(leaving.mask, leaving.sheetMask, 'the cover does not carry the sheet\'s fade');
+					assert.doesNotMatch(leaving.size, /200%/, 'the cover leaves the dock without its fade');
+					assert.equal(leaving.plain, null, 'an unfaded cover hides the fade as the sheet opens');
 					const landing = await at(479);
 					assert.notEqual(landing.drawn, 'none', 'the sheet\'s cover has no layer to take');
 					assert.ok(landing.same, 'the flying cover takes another layer than the sheet\'s');
 					assert.ok(Number(landing.layer) > 0.99, `the layer is at ${landing.layer} as the cover lands`);
 					assert.equal(landing.mask, landing.sheetMask, 'the flying cover takes another fade than the sheet\'s');
-					assert.ok(Number(landing.plain) < 0.01, `the plain cover is at ${landing.plain} as the cover lands`);
+					assert.equal(landing.plain, null, 'an unfaded cover appears as the sheet opens');
 				} finally {
 					await settings({ theme: 'dark', playerArt: 'dither' });
 					await page.close();

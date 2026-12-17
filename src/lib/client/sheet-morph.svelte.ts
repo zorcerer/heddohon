@@ -162,14 +162,18 @@ function run(opening: boolean, pulled: number) {
 		picture.alt = '';
 		const layer = document.createElement('span');
 		inside.append(picture, layer);
-		// A plain copy over the masked one carries the fade in and out. Animating
-		// `mask-size` alone left the cover without its fade for the whole morph
-		// on Safari, and the fade snapped on when the sheet's own cover appeared.
+		ghost.append(inside);
+		// Closing only: a plain copy over the masked one takes the fade away as
+		// the cover lands on the dock. Opening keeps the sheet's fade from the
+		// first frame; animating it in darkened the artwork's foot for the whole
+		// travel.
 		const plain = document.createElement('img');
-		plain.className = 'plain';
-		plain.src = picture.src;
-		plain.alt = '';
-		ghost.append(inside, plain);
+		if (!opening) {
+			plain.className = 'plain';
+			plain.src = picture.src;
+			plain.alt = '';
+			ghost.append(plain);
+		}
 		place(ghost, start);
 		document.body.append(ghost);
 		// The sheet's cover is drawn its own way: a filter on the picture (grey,
@@ -196,12 +200,15 @@ function run(opening: boolean, pulled: number) {
 		}
 		flying.push(
 			picture.animate(turn({ filter: 'none' }, { filter }), options),
-			plain.animate(turn({ filter: 'none' }, { filter }), options),
-			plain.animate(opening ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1 }], options),
 			layer.animate(turn({ opacity: 0 }, { opacity: 1 }), options)
 		);
-		// The fade stays on the masked picture; the plain copy over it starts
-		// whole at the dock and fades out by the time it lands on the sheet.
+		if (!opening) {
+			flying.push(
+				plain.animate(turn({ filter: 'none' }, { filter }), options),
+				plain.animate([{ opacity: 0 }, { opacity: 1 }], options)
+			);
+		}
+		// The sheet's mask is on the cover from the first frame.
 		const style = getComputedStyle(sheetArt);
 		const mask = [style.getPropertyValue('mask-image'), style.getPropertyValue('-webkit-mask-image')].find(
 			(value) => value && value !== 'none'
