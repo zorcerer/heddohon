@@ -145,12 +145,8 @@
 	--slide-duration: var(--dur-travel);
 	--slide: var(--slide-duration) var(--ease-out);
 	--sheet-in: var(--dur-travel) var(--ease-out);
-	--sheet-out-duration: 300ms;
-	--sheet-out: var(--sheet-out-duration) var(--ease-exit);
-	/* The sheet shrinking into the dock on a phone, which is shorter than the
-	   trip it came in on. The dock's fade waits for it, and the flying cover
-	   outlives it by that fade (`client/sheet-morph.svelte.ts`). */
-	--dur-morph: 440ms;
+	--sheet-out-duration: 360ms;
+	--sheet-out: var(--sheet-out-duration) var(--ease-out);
 }
 
 /* A damped spring (damping ratio 0.7), sampled: 4.6 percent past the target at
@@ -1695,45 +1691,6 @@ dialog:not([open])::backdrop {
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
 	}
-}
-
-/*
- * The cover flying between the player sheet and the dock on a phone
- * (`client/sheet-morph.svelte.ts`). Over the sheet and the dock, under
- * dialogs, and holding no glass, so it can move and change size. Inside, the
- * picture and a copy of the sheet's layer over it, both under a copy of the
- * sheet's mask: on the box inside, as a mask on the ghost would cut off its
- * shadow. The layer's blend (Duotone's multiply) reaches the picture alone.
- */
-.hh-cover-ghost {
-	position: fixed;
-	z-index: 50;
-	overflow: hidden;
-	pointer-events: none;
-	box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
-}
-
-.hh-cover-ghost > div {
-	position: absolute;
-	inset: 0;
-	isolation: isolate;
-	border-radius: inherit;
-	-webkit-mask-repeat: no-repeat;
-	mask-repeat: no-repeat;
-	-webkit-mask-position: 0 0;
-	mask-position: 0 0;
-}
-
-.hh-cover-ghost img {
-	display: block;
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-}
-
-.hh-cover-ghost span {
-	position: absolute;
-	inset: 0;
 }
 
 /*

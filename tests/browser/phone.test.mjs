@@ -283,7 +283,8 @@ describe('on a phone', () => {
 				assert.deepEqual(heart, add);
 				assert.deepEqual(add, [44, 44]);
 			} finally {
-				await theme(process.env.HH_SUITE_THEME ?? 'liquid');
+				const restore = { terminal: 'terminal', phosphor: 'phosphor', paper: 'light' }[process.env.HH_SUITE_THEME ?? ''] ?? 'dark';
+				await theme(restore);
 				await page.close();
 			}
 			assert.deepEqual(problems, []);
@@ -395,6 +396,44 @@ describe('on a phone', () => {
 				const top = await page.locator('aside.panel').evaluate((el) => el.getBoundingClientRect().top);
 				assert.equal(top, 12, 'the sheet did not go back up');
 
+				// Pulled down, the dock is in place behind the sheet, not hidden until it leaves.
+				const grab = page.locator('aside.panel .grabber');
+				const box = await grab.boundingBox();
+				await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+				await page.mouse.down();
+				for (let step = 1; step <= 4; step++) {
+					await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 15 * step);
+					await page.waitForTimeout(16);
+				}
+				const during = await page.evaluate(() => {
+					const dock = document.querySelector('.phone-dock');
+					const style = getComputedStyle(dock);
+					const text = dock.querySelector('.text');
+					return {
+						covered: dock.classList.contains('covered'),
+						opacity: style.opacity,
+						visibility: style.visibility,
+						textWidth: text?.getBoundingClientRect().width ?? 0
+					};
+				});
+				assert.equal(during.covered, false, 'the dock stays covered while the sheet is pulled down');
+				assert.equal(during.visibility, 'visible', 'the dock is hidden while the sheet is pulled down');
+				assert.equal(during.opacity, '1', 'the dock fades in only after the sheet leaves');
+				assert.ok(during.textWidth > 0, 'the dock text has no width while the sheet is pulled down');
+				await page.mouse.up();
+				await page.waitForTimeout(600);
+
+				// A short pull by the artwork, which is a link: it springs back and
+				// the link is not followed or left pulsing.
+				await drag(page, page.locator('aside.panel a.art'), 0, 40);
+				await page.waitForTimeout(600);
+				assert.equal(page.url(), url, 'the short pull followed the artwork link');
+				assert.equal(
+					await page.locator('aside.panel a.art').evaluate((el) => el.classList.contains('hh-pending')),
+					false,
+					'the artwork stayed marked pending'
+				);
+
 				// By the artwork, which is a link: the pull must not follow it.
 				await drag(page, page.locator('aside.panel a.art'), 0, 260);
 				await page.waitForTimeout(600);
@@ -406,44 +445,41 @@ describe('on a phone', () => {
 			assert.deepEqual(problems, []);
 		});
 
-		test('the cover flies into the sheet at full size, with the sheet\'s own cover hidden until it lands', async () => {
+		test('the sheet slides up with its artwork fade already on', async () => {
 			const { page, problems } = await phonePage('/');
 			try {
 				await playAlbum(page, 17);
 				await tap(page, page.locator('#dock-open'));
-				await page.waitForFunction(() => document.querySelector('.hh-cover-ghost'));
-				// Held at 400 of 480ms, where the sheet is within a few pixels of
-				// open. The flying cover used to be at 367 by 74 here, a strip
-				// across the dock, measured from the sheet while it was squashed.
-				const frame = await page.evaluate(() => {
-					for (const animation of document.getAnimations()) {
-						animation.pause();
-						animation.currentTime = 400;
-					}
-					const art = document.querySelector('aside.panel .stage .art');
-					const a = art.getBoundingClientRect();
-					const g = document.querySelector('.hh-cover-ghost').getBoundingClientRect();
+				await page.waitForFunction(() => document.querySelector('.app').classList.contains('player-open'));
+				const seen = await page.evaluate(() => {
+					const wrapper = document.querySelector('.app > .player');
+					const panel = document.querySelector('aside.panel');
+					const art = panel.querySelector('.stage .art');
+					const round = panel.querySelector('.rounds button.round');
+					const style = getComputedStyle(wrapper);
 					return {
-						apart: Math.max(Math.abs(a.left - g.left), Math.abs(a.top - g.top), Math.abs(a.width - g.width), Math.abs(a.height - g.height)),
-						art: getComputedStyle(art).visibility
+						ghost: document.querySelector('.hh-cover-ghost'),
+						classes: wrapper.className,
+						transition: style.transitionProperty,
+						art: getComputedStyle(art).visibility,
+						mask: getComputedStyle(art).maskImage || getComputedStyle(art).webkitMaskImage,
+						stage: getComputedStyle(panel.querySelector('.stage')).opacity,
+						chrome: getComputedStyle(panel.querySelector('.chrome')).opacity,
+						blur: round ? getComputedStyle(round).backdropFilter || getComputedStyle(round).webkitBackdropFilter : 'none'
 					};
 				});
-				assert.ok(frame.apart <= 3, `the flying cover is ${frame.apart}px off the sheet's cover`);
-				assert.equal(frame.art, 'hidden', 'the sheet\'s own cover shows during the morph');
-				await page.evaluate(() => document.getAnimations().forEach((animation) => animation.play()));
-				await page.waitForFunction(() => !document.querySelector('.hh-cover-ghost'));
-				assert.equal(
-					await page.locator('aside.panel .stage .art').evaluate((el) => getComputedStyle(el).visibility),
-					'visible',
-					'the sheet\'s cover stayed hidden'
-				);
-
-				await tap(page, page.locator('#player-hide'));
-				await page.waitForFunction(() => document.querySelector('.hh-cover-ghost'));
-				assert.equal(
-					await page.locator('aside.panel .stage .art').evaluate((el) => getComputedStyle(el).visibility),
-					'hidden',
-					'the sheet\'s own cover shows while it closes'
+				assert.equal(seen.ghost, null, 'a ghost copy of the cover was made');
+				assert.doesNotMatch(seen.classes, /morphing|parking/);
+				assert.match(seen.transition, /translate/, 'the sheet does not slide by translate');
+				assert.equal(seen.art, 'visible', 'the sheet artwork is hidden while opening');
+				assert.match(seen.mask, /linear-gradient/, 'the sheet artwork has no bottom fade');
+				assert.equal(seen.stage, '1', 'the stage was faded');
+				assert.equal(seen.chrome, '1', 'the chrome was faded');
+				assert.match(seen.blur, /blur\(/, 'the round buttons lost their backdrop blur');
+				await page.waitForFunction(
+					() => Math.round(document.querySelector('aside.panel').getBoundingClientRect().top) === 12,
+					null,
+					{ timeout: 3000 }
 				);
 			} finally {
 				await page.close();
@@ -451,170 +487,77 @@ describe('on a phone', () => {
 			assert.deepEqual(problems, []);
 		});
 
-		/*
-		 * Terminal's duotone: the dock's cover is in colour and the sheet's in
-		 * two tones. The flying cover went the whole way in colour, and the
-		 * sheet's turned to the tone in one frame as it landed.
-		 */
-		test('in duotone, the flying cover turns from the dock\'s colour to the sheet\'s two tones', async () => {
-			const settings = (patch) => phone.request.patch(`${app.url}/api/settings`, { data: patch, headers: { origin: app.url } });
-			await settings({ theme: 'terminal', playerArt: 'duotone' });
-			const { page, problems } = await phonePage('/');
-			const at = (time) =>
-				page.evaluate((time) => {
-					for (const animation of document.getAnimations()) {
-						animation.pause();
-						animation.currentTime = time;
-					}
-					const art = document.querySelector('aside.panel .stage .art');
-					const ghost = document.querySelector('.hh-cover-ghost');
-					const tone = ghost.querySelector('span');
-					return {
-						picture: getComputedStyle(ghost.querySelector('img')).filter,
-						tone: tone && getComputedStyle(tone).opacity,
-						fill: tone && getComputedStyle(tone).backgroundColor,
-						sheet: getComputedStyle(art, '::after').backgroundColor,
-						sheetPicture: getComputedStyle(art.querySelector('.cover')).filter
-					};
-				}, time);
-			try {
-				await playAlbum(page, 19);
-				await page.waitForFunction(() => {
-					const art = document.querySelector('aside.panel .art');
-					return art && /^rgb\(/.test(getComputedStyle(art, '::after').backgroundColor);
-				});
-				await tap(page, page.locator('#dock-open'));
-				await page.waitForFunction(() => document.querySelector('.hh-cover-ghost'));
-				const leaving = await at(0);
-				assert.match(leaving.picture, /^(none|grayscale\(0\) contrast\(1\))$/, 'the cover leaves the dock in grey');
-				assert.equal(leaving.tone, '0', 'the cover leaves the dock toned');
-				const landing = await at(479);
-				assert.match(landing.picture, /grayscale\((0\.99\d*|1)\)/);
-				assert.ok(Number(landing.tone) > 0.99, `the tone is at ${landing.tone} as the cover lands`);
-				assert.equal(landing.fill, landing.sheet, 'the flying cover takes another tone than the sheet\'s');
-				assert.match(landing.sheetPicture, /grayscale\(1\)/);
-			} finally {
-				await settings({ theme: 'dark', playerArt: 'dither' });
-				await page.close();
-			}
-			assert.deepEqual(problems, []);
-		});
-
-		/*
-		 * Every other way of drawing the sheet's cover: the flying one took
-		 * neither its layer (scanlines, dots, grain) nor the fade at its foot,
-		 * and both snapped on as it landed. Scanlines here, and the fade in
-		 * Liquid, which has its grain under the same mask.
-		 */
-		for (const [theme, playerArt] of [
-			['terminal', 'scanlines'],
-			['terminal', 'dither'],
-			['dark', 'dither']
-		]) {
-			test(`in ${theme} with ${playerArt}, the flying cover takes on the sheet's layer and fade on the way`, async () => {
-				const settings = (patch) => phone.request.patch(`${app.url}/api/settings`, { data: patch, headers: { origin: app.url } });
-				await settings({ theme, playerArt });
-				const { page, problems } = await phonePage('/');
-				const at = (time) =>
-					page.evaluate((time) => {
-						for (const animation of document.getAnimations()) {
-							animation.pause();
-							animation.currentTime = time;
-						}
-						const art = document.querySelector('aside.panel .stage .art');
-						const ghost = document.querySelector('.hh-cover-ghost');
-						const inside = getComputedStyle(ghost.firstElementChild);
-						const layer = getComputedStyle(ghost.querySelector('span'));
-						const sheet = getComputedStyle(art, '::after');
-						return {
-							layer: layer.opacity,
-							same: layer.backgroundImage === sheet.backgroundImage && layer.maskImage === sheet.maskImage,
-							drawn: sheet.backgroundImage,
-							mask: inside.maskImage || inside.webkitMaskImage,
-							sheetMask: getComputedStyle(art).maskImage || getComputedStyle(art).webkitMaskImage,
-							size: inside.maskSize || inside.webkitMaskSize
-						};
-					}, time);
-				try {
-					await playAlbum(page, 19);
-					await tap(page, page.locator('#dock-open'));
-					await page.waitForFunction(() => document.querySelector('.hh-cover-ghost'));
-					const leaving = await at(0);
-					assert.equal(leaving.layer, '0', 'the cover leaves the dock with the sheet\'s layer on');
-					assert.equal(leaving.size, '100% 200%', 'the cover leaves the dock faded');
-					const landing = await at(479);
-					assert.notEqual(landing.drawn, 'none', 'the sheet\'s cover has no layer to take');
-					assert.ok(landing.same, 'the flying cover takes another layer than the sheet\'s');
-					assert.ok(Number(landing.layer) > 0.99, `the layer is at ${landing.layer} as the cover lands`);
-					assert.equal(landing.mask, landing.sheetMask, 'the flying cover takes another fade than the sheet\'s');
-					assert.match(landing.size, /^100% 100\.\d+%$|^100% 100%$/, `the fade is at ${landing.size} as the cover lands`);
-				} finally {
-					await settings({ theme: 'dark', playerArt: 'dither' });
-					await page.close();
-				}
-				assert.deepEqual(problems, []);
-			});
-		}
-
-		test('the sheet closes into the dock, and leaves nothing behind', async () => {
+		test('the sheet closes by sliding off the foot, leaving the dock', async () => {
 			const { page, problems } = await phonePage('/');
 			try {
 				await playAlbum(page, 17);
 				await tap(page, page.locator('#dock-open'));
-				await page.waitForTimeout(700);
+				await page.waitForFunction(
+					() => Math.round(document.querySelector('aside.panel').getBoundingClientRect().top) === 12,
+					null,
+					{ timeout: 3000 }
+				);
+				await page.waitForTimeout(100);
 
 				await tap(page, page.locator('#player-hide'));
-				const midway = await page
-					.waitForFunction(() => {
-						const wrapper = document.querySelector('.app > .player');
-						const dock = document.querySelector('.phone-dock').getBoundingClientRect();
-						const sheet = wrapper.getBoundingClientRect();
-						// Shrinking toward the dock, not sliding down past it.
-						const shrinking = sheet.height < innerHeight - 24 && sheet.top > 12 && sheet.bottom <= dock.bottom + 1;
-						const ghost = document.querySelectorAll('.hh-cover-ghost').length;
-						const translate = getComputedStyle(wrapper).translate;
-						if (!shrinking || ghost !== 1 || translate !== 'none') return false;
-						return { ghost, translate, shrinking };
-					}, null, { timeout: 2000 })
+				const sliding = await page
+					.waitForFunction(
+						() => {
+							const wrapper = document.querySelector('.app > .player');
+							const sheet = wrapper.getBoundingClientRect();
+							if (getComputedStyle(wrapper).visibility === 'hidden' || sheet.top <= 12) return false;
+							const dock = document.querySelector('.phone-dock');
+							const text = dock.querySelector('.text');
+							const dockStyle = getComputedStyle(dock);
+							return {
+								translate: getComputedStyle(wrapper).translate,
+								top: sheet.top,
+								dock: {
+									covered: dock.classList.contains('covered'),
+									opacity: dockStyle.opacity,
+									visibility: dockStyle.visibility,
+									textWidth: text?.getBoundingClientRect().width ?? 0,
+									title: text?.textContent
+								}
+							};
+						},
+						null,
+						{ timeout: 2000 }
+					)
 					.then((handle) => handle.jsonValue());
-				assert.equal(midway.ghost, 1, 'no cover flying to the dock');
-				assert.equal(midway.translate, 'none', 'the sheet is sliding, not morphing');
-				assert.ok(midway.shrinking, 'the sheet is not shrinking into the dock');
+				assert.notEqual(sliding.translate, 'none', 'the sheet is not sliding out');
+				assert.ok(sliding.top > 12, 'the sheet did not move down');
+				assert.equal(sliding.dock.covered, false, 'the dock is covered as the sheet leaves');
+				assert.equal(sliding.dock.visibility, 'visible', 'the dock is hidden as the sheet leaves');
+				assert.equal(sliding.dock.opacity, '1', 'the dock fades in while the sheet is still leaving');
+				assert.ok(sliding.dock.textWidth > 0, 'the dock text has no width as the sheet leaves');
+				assert.match(sliding.dock.title, /Song 17a/);
 
-				// The dock fades in from the frame the sheet goes, and the flying
-				// cover stays over the dock's art until that fade ends. Removed
-				// with the sheet, the cover blinked out while the dock was still
-				// at opacity 0, which read as the close redrawing itself.
-				const arriving = await page
-					.waitForFunction(() => {
-						const sheet = document.querySelector('.app > .player');
-						if (getComputedStyle(sheet).visibility !== 'hidden') return false;
-						const dock = document.querySelector('.phone-dock');
-						const style = getComputedStyle(dock);
-						return {
-							visibility: style.visibility,
-							opacity: Number(style.opacity),
-							ghost: document.querySelectorAll('.hh-cover-ghost').length
-						};
-					}, null, { timeout: 2000 })
-					.then((handle) => handle.jsonValue());
-				assert.equal(arriving.visibility, 'visible', 'the dock is still hidden as the sheet goes');
-				assert.equal(arriving.ghost, 1, 'the cover left with the sheet, before the dock was in');
-				assert.ok(arriving.opacity < 1, `the dock is already full as the sheet goes (${arriving.opacity})`);
-
-				await page.waitForTimeout(700);
+				await page.waitForFunction(
+					() => getComputedStyle(document.querySelector('.app > .player')).visibility === 'hidden',
+					null,
+					{ timeout: 2000 }
+				);
 				const after = await page.evaluate(() => {
 					const wrapper = document.querySelector('.app > .player');
+					const dock = document.querySelector('.phone-dock');
+					const text = dock.querySelector('.text');
 					return {
 						ghost: document.querySelectorAll('.hh-cover-ghost').length,
 						visibility: getComputedStyle(wrapper).visibility,
-						transform: getComputedStyle(wrapper).transform,
-						held: wrapper.classList.contains('morphing') || wrapper.classList.contains('parking'),
-						dock: Number(getComputedStyle(document.querySelector('.phone-dock')).opacity)
+						classes: wrapper.className,
+						dock: Number(getComputedStyle(dock).opacity),
+						dockVisibility: getComputedStyle(dock).visibility,
+						textWidth: text?.getBoundingClientRect().width ?? 0
 					};
 				});
-				assert.deepEqual(after, { ghost: 0, visibility: 'hidden', transform: 'none', held: false, dock: 1 });
-				assert.equal(await page.locator('.phone-dock').isVisible(), true, 'the dock is not back');
+				assert.equal(after.ghost, 0);
+				assert.equal(after.visibility, 'hidden');
+				assert.doesNotMatch(after.classes, /morphing|parking/);
+				assert.equal(after.dock, 1, 'the dock did not come back at once');
+				assert.equal(after.dockVisibility, 'visible');
+				assert.ok(after.textWidth > 0, 'the dock text vanished');
+				assert.equal(await page.locator('.phone-dock').isVisible(), true);
 			} finally {
 				await page.close();
 			}

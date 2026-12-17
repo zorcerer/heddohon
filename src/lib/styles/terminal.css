@@ -491,8 +491,3 @@
 	backdrop-filter: none;
 	background: rgb(0 0 0 / 0.62);
 }
-
-/* The cover flying to the dock on a phone casts no shadow on the way. */
-[data-theme='terminal'] .hh-cover-ghost {
-	box-shadow: none;
-}

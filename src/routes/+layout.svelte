@@ -27,7 +27,6 @@
 	import { glideEnd, glideFrom } from '#lib/client/glide.ts';
 	import { DUR } from '#lib/client/motion.ts';
 	import { sheetDrag } from '#lib/client/sheet.svelte.ts';
-	import { morphSheet, sheetMorph } from '#lib/client/sheet-morph.svelte.ts';
 	import { installPress } from '#lib/client/press.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -688,29 +687,6 @@
 		content?.scrollTo({ top: 0, behavior: 'instant' });
 	});
 
-	/*
-	 * On a phone the sheet turns into the dock as it closes and back out of it
-	 * as it opens (`client/sheet-morph.svelte.ts`), whatever opened or closed
-	 * it. Watched here, before the page is updated, so the wrapper is held for
-	 * the morph in the update that would otherwise start the CSS slide.
-	 *
-	 * Not the change `attach()` makes as it learns the width: on a phone that
-	 * closes the sheet the server rendered open, which nobody saw open.
-	 */
-	let wasOpen = untrack(() => player.panelOpen);
-	let wasKnown = untrack(() => player.viewportKnown);
-	$effect.pre(() => {
-		const open = player.panelOpen;
-		const known = player.viewportKnown;
-		const changed = open !== wasOpen && wasKnown;
-		wasOpen = open;
-		wasKnown = known;
-		if (!changed) return;
-		untrack(() => {
-			if (player.sheetLayout && player.current && !prefersReducedMotion()) morphSheet(open);
-		});
-	});
-
 	// Hearts pressed before this page loaded are in its data now; see
 	// `settleStarred`.
 	//
@@ -930,8 +906,6 @@
 			class="player"
 			data-sveltekit-replacestate={page.state.sheet ? '' : undefined}
 			class:dragging={sheetDrag.offset !== null}
-			class:morphing={sheetMorph.phase === 'morphing'}
-			class:parking={sheetMorph.phase === 'parking'}
 			style:translate={sheetDrag.offset !== null ? `0 ${sheetDrag.offset}px` : undefined}
 		>
 			<div class="dock">
@@ -1564,19 +1538,18 @@
 		}
 
 		/*
-		 * The sheet covers the whole screen, the dock included, with the gap
-		 * every floating panel keeps. It slides up from below the screen and
-		 * back down with `translate`, which the compositor runs without a
-		 * layout, and rests at `none`, so an open sheet carries no transform.
-		 * The transform is on this wrapper and not on the glass inside it, and
-		 * a transform is not a backdrop root, so the panel keeps its blur.
+		 * The now-playing sheet fills the screen from under the status bar to
+		 * the foot, like a music app's. It slides up and down with `translate`,
+		 * which the compositor runs without a layout, and rests at `none`, so an
+		 * open sheet carries no transform. The transform is on this wrapper and
+		 * not on the glass inside it, so the panel keeps its blur.
 		 *
 		 * Closed, it is hidden once it has gone, which takes it out of
 		 * hit-testing. `inert` on the body keeps it out of the tab order.
 		 */
 		.player {
 			position: fixed;
-			inset: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
+			inset: var(--edge-top) 0 0 0;
 			/* A phone's width at most, centred, as the dock is. On a tablet held
 			   upright (820px) the full width made the artwork a crop about 800px
 			   tall. */
@@ -1592,11 +1565,12 @@
 
 		/*
 		 * The page around the open sheet, and under it as it is pulled down,
-		 * blurred by 6px. The blur comes in as the sheet rises and goes as it
-		 * falls, on the sheet's own timings, by its radius (0 to 6px). Its
-		 * opacity is never animated: a layer changing its opacity behind glass
-		 * goes dark in Safari and Firefox (see the veil above). Until 2026-11-27
-		 * it was not animated at all, and appeared once the sheet had opened.
+		 * blurred by 6px and dimmed by a static black tint. The blur comes in as
+		 * the sheet rises and goes as it falls, on the sheet's own timings, by
+		 * its radius (0 to 6px). Its opacity is never animated: a layer changing
+		 * its opacity behind glass goes dark in Safari and Firefox (see the veil
+		 * above). Until 2026-11-27 it was not animated at all, and appeared once
+		 * the sheet had opened.
 		 */
 		.sheet-backdrop {
 			display: block;
@@ -1604,6 +1578,7 @@
 			inset: 0;
 			z-index: 44;
 			pointer-events: none;
+			background: rgb(0 0 0 / 0.28);
 			-webkit-backdrop-filter: blur(0px);
 			backdrop-filter: blur(0px);
 			visibility: hidden;
@@ -1637,24 +1612,6 @@
 		 * with the class, so a release carries on from where the finger let go.
 		 */
 		.player.dragging {
-			transition: none;
-		}
-
-		/*
-		 * Turning into the dock or out of it (`client/sheet-morph.svelte.ts`):
-		 * held where the morph's transform can move it, whichever way
-		 * `player-open` says it is going. Then, for one frame after a close, the
-		 * closed state lands without its slide.
-		 */
-		.app .player.morphing,
-		.app:not(.player-open) .player.morphing {
-			translate: none;
-			visibility: visible;
-			transition: none;
-		}
-
-		.app .player.parking,
-		.app:not(.player-open) .player.parking {
 			transition: none;
 		}
 

@@ -1165,9 +1165,10 @@
 		   which needs a container to measure. */
 		container-type: inline-size;
 		/*
-		 * No padding: the artwork runs to the panel's edges and carries the top
-		 * corners' radius itself, with this clip as the backstop. The controls
-		 * carry their own padding.
+		 * No top or side padding: the artwork runs to the panel's edges and
+		 * carries the top corners' radius itself, with this clip as the
+		 * backstop. The controls carry their own padding; on a phone the panel
+		 * adds the foot's safe area below them.
 		 */
 	}
 
@@ -2028,6 +2029,11 @@
 		 */
 		.panel {
 			--glass-base: 92%;
+			/* Full width to the foot of the screen, rounded at the top like a
+			   music app's now-playing sheet. */
+			border-radius: var(--r-xl) var(--r-xl) 0 0;
+			border-bottom: none;
+			padding-bottom: env(safe-area-inset-bottom, 0px);
 		}
 
 		/*
