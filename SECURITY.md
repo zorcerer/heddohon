@@ -1456,15 +1456,18 @@ local player. The web app, PWA and Android app have no offline audio store.
   collection uses. There is no size cap or age expiry in this first slice;
   a disk write failure is reported on the download job.
 - **Playback stays local.** The `heddohon-media://` scheme serves only files
-  in the active account's manifest, with byte ranges and a sandboxed CSP. The
+  in the active account's manifest, with byte ranges and a sandboxed CSP. It
+  is CORS-enabled for the audio graph, and answers only the saved server's
+  origin with `access-control-allow-origin` (other origins get 403). The
   Downloads tab plays downloaded collections through the app's player, which
   sends playback reports, saves the queue and reports remote-control state to
   the server as it does for any track while the server answers. When the
-  server is unreachable, the main window loads the package's own
-  `downloads.html` in its offline view; that view's local player sends no
-  scrobbles, playback reports, remote-control messages or queue saves, and
-  reconnecting does not replay them. Its library calls and the Reconnect call
-  use the same own-file checks as the Downloads window.
+  server stops answering, the tab opens itself and offers Reconnect; a start
+  with no server and downloaded music loads the package's own `downloads.html`
+  in its offline view. That view's local player sends no scrobbles, playback
+  reports, remote-control messages or queue saves, and reconnecting does not
+  replay them. Its library calls and the Reconnect call use the same own-file
+  checks as the Downloads window.
 
 ## Listening together
 

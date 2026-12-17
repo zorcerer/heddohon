@@ -98,11 +98,13 @@ tabs by the kind of download, so individual songs do not fill the album view.
 Running and failed jobs are listed above them. **Play** hands the collection
 to the app's player, which plays the stored files through the app's local
 media scheme: play/pause, previous/next, seeking and picking a track from a
-collection use the original player and queue. **Remove** deletes a collection
-and any audio and covers no other collection uses. The total size is shown in
-the tab; downloads are kept until removed, or until the account signs out,
-another account signs in or the saved server changes. A collection
-re-downloaded reuses tracks already stored.
+collection use the original player and queue, with audio processing on too.
+**Remove** deletes a collection and any audio and covers no other collection
+uses. The total size is shown in the tab; downloads are kept until removed,
+or until the account signs out, another account signs in or the saved server
+changes. A collection re-downloaded reuses tracks already stored. When the
+saved server stops answering, the tab opens itself and shows **Reconnect**;
+pressing it loads the server again.
 
 When the server cannot be reached and the active account has downloaded
 music, the main window opens a limited offline Heddohon view: the
