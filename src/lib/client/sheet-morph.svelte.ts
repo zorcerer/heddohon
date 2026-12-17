@@ -73,6 +73,34 @@ function coverIn(root: Element | null): HTMLImageElement | null {
 	return image && image.complete && image.naturalWidth > 0 ? image : null;
 }
 
+/**
+ * The cover at `width` by `height`, with the sheet's foot fade drawn into the
+ * pixels as alpha. A CSS mask on the flying ghost was not painted by iOS
+ * Safari until the ghost landed; a canvas is drawn on the first frame.
+ */
+function fadedPicture(image: HTMLImageElement, width: number, height: number): HTMLCanvasElement {
+	const canvas = document.createElement('canvas');
+	const ratio = Math.min(window.devicePixelRatio || 1, 3);
+	const w = Math.max(1, Math.round(width * ratio));
+	const h = Math.max(1, Math.round(height * ratio));
+	canvas.width = w;
+	canvas.height = h;
+	const context = canvas.getContext('2d');
+	if (!context) return canvas;
+	const cover = Math.max(w / image.naturalWidth, h / image.naturalHeight);
+	const sw = w / cover;
+	const sh = h / cover;
+	context.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh, 0, 0, w, h);
+	context.globalCompositeOperation = 'destination-in';
+	const fade = context.createLinearGradient(0, 0, 0, h);
+	fade.addColorStop(0, 'rgba(0, 0, 0, 1)');
+	fade.addColorStop(0.68, 'rgba(0, 0, 0, 1)');
+	fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+	context.fillStyle = fade;
+	context.fillRect(0, 0, w, h);
+	return canvas;
+}
+
 function place(el: HTMLElement, box: DOMRect) {
 	el.style.left = `${box.left}px`;
 	el.style.top = `${box.top}px`;
@@ -132,11 +160,30 @@ function run(opening: boolean, pulled: number) {
 	);
 
 	// Gone by 30 percent on the way down, and in from halfway on the way up: the
-	// controls are not shown squeezed to a 60px strip.
+	// views that are not the artwork are not shown squeezed to a 60px strip. The
+	// chrome slides out of the panel's clip instead of fading: opacity on an
+	// ancestor of the round buttons (which carry glass) drops their backdrop
+	// blur, so they brightened and snapped dark again when the morph ended. The
+	// stage keeps its opacity for the same reason; its artwork is hidden while
+	// the ghost draws it, and any queue or lyrics under it fade as children.
 	const fade = opening
 		? [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }]
 		: [{ opacity: 1 }, { opacity: 0, offset: 0.3 }, { opacity: 0 }];
-	for (const part of panel.querySelectorAll<HTMLElement>(':scope > .grabber, :scope > .stage, :scope > .chrome')) {
+	const grabber = panel.querySelector<HTMLElement>(':scope > .grabber');
+	if (grabber) running.push(grabber.animate(fade, { duration, easing: 'linear', fill: 'both' }));
+	const chrome = panel.querySelector<HTMLElement>(':scope > .chrome');
+	if (chrome) {
+		// Far enough to leave the panel's clip, not the whole height: the chrome
+		// sits in the lower part of the panel.
+		const pushed = panel.getBoundingClientRect().bottom - chrome.getBoundingClientRect().top;
+		running.push(
+			chrome.animate(
+				opening ? [{ translate: `0 ${pushed}px` }, { translate: '0 0' }] : [{ translate: '0 0' }, { translate: `0 ${pushed}px` }],
+				options
+			)
+		);
+	}
+	for (const part of panel.querySelectorAll<HTMLElement>(':scope > .stage > :not(.art)')) {
 		running.push(part.animate(fade, { duration, easing: 'linear', fill: 'both' }));
 	}
 
@@ -151,30 +198,30 @@ function run(opening: boolean, pulled: number) {
 		sheetArt.style.visibility = 'hidden';
 	}
 	if (sheetArt && big && image) {
-		const start = opening ? small : new DOMRect(big.left, big.top + pulled, big.width, big.height);
-		const end = opening ? big : small;
 		ghost = document.createElement('div');
 		ghost.setAttribute('aria-hidden', 'true');
 		ghost.className = 'hh-cover-ghost';
 		const inside = document.createElement('div');
-		const picture = document.createElement('img');
-		picture.src = image.currentSrc || image.src;
-		picture.alt = '';
+		const picture = fadedPicture(image, big.width, big.height);
 		const layer = document.createElement('span');
 		inside.append(picture, layer);
 		ghost.append(inside);
-		// Closing only: a plain copy over the masked one takes the fade away as
+		// Closing only: a plain copy over the faded one takes the fade away as
 		// the cover lands on the dock. Opening keeps the sheet's fade from the
 		// first frame; animating it in darkened the artwork's foot for the whole
 		// travel.
 		const plain = document.createElement('img');
 		if (!opening) {
 			plain.className = 'plain';
-			plain.src = picture.src;
+			plain.src = image.currentSrc || image.src;
 			plain.alt = '';
 			ghost.append(plain);
 		}
-		place(ghost, start);
+		// Laid out at the sheet's full size and moved by a transform, so the
+		// picture and its layer are rasterised once at that size. Animating the
+		// box resized them on every frame.
+		place(ghost, big);
+		ghost.style.transformOrigin = '0 0';
 		document.body.append(ghost);
 		// The sheet's cover is drawn its own way: a filter on the picture (grey,
 		// for Duotone), a layer over it (grain, Terminal's dots, scanlines, or
@@ -185,6 +232,10 @@ function run(opening: boolean, pulled: number) {
 		const turn = (from: Keyframe, to: Keyframe) => (opening ? [from, to] : [to, from]);
 		const sheetCover = sheetArt.querySelector('.cover');
 		const filter = sheetCover ? getComputedStyle(sheetCover).filter : 'none';
+		const sheetStyle = getComputedStyle(sheetArt);
+		const fadeMask = [sheetStyle.getPropertyValue('mask-image'), sheetStyle.getPropertyValue('-webkit-mask-image')].find(
+			(value) => value && value !== 'none'
+		);
 		const drawn = getComputedStyle(sheetArt, '::after');
 		for (const name of [
 			'background-image',
@@ -192,11 +243,31 @@ function run(opening: boolean, pulled: number) {
 			'background-size',
 			'background-position',
 			'background-repeat',
-			'mix-blend-mode',
-			'mask-image',
-			'-webkit-mask-image'
+			'mix-blend-mode'
 		]) {
 			layer.style.setProperty(name, drawn.getPropertyValue(name));
+		}
+		// The layer may have a mask of its own (Terminal's dots), and the sheet's
+		// fade applies to it as well. CSS masks multiply with `intersect`; both
+		// live on the span since iOS Safari did not draw the mask on its wrapper
+		// while the ghost moved.
+		const drawnMask = [drawn.getPropertyValue('mask-image'), drawn.getPropertyValue('-webkit-mask-image')].find(
+			(value) => value && value !== 'none'
+		);
+		const masks = [fadeMask, drawnMask].filter(Boolean).join(', ');
+		if (masks) {
+			layer.style.setProperty('-webkit-mask-image', masks);
+			layer.style.setProperty('mask-image', masks);
+			layer.style.setProperty('-webkit-mask-repeat', 'no-repeat');
+			layer.style.setProperty('mask-repeat', 'no-repeat');
+			layer.style.setProperty('-webkit-mask-position', '0 0');
+			layer.style.setProperty('mask-position', '0 0');
+			layer.style.setProperty('-webkit-mask-size', '100% 100%');
+			layer.style.setProperty('mask-size', '100% 100%');
+			if (fadeMask && drawnMask) {
+				layer.style.setProperty('-webkit-mask-composite', 'source-in');
+				layer.style.setProperty('mask-composite', 'intersect');
+			}
 		}
 		flying.push(
 			picture.animate(turn({ filter: 'none' }, { filter }), options),
@@ -208,36 +279,32 @@ function run(opening: boolean, pulled: number) {
 				plain.animate([{ opacity: 0 }, { opacity: 1 }], options)
 			);
 		}
-		// The sheet's mask is on the cover from the first frame.
-		const style = getComputedStyle(sheetArt);
-		const mask = [style.getPropertyValue('mask-image'), style.getPropertyValue('-webkit-mask-image')].find(
-			(value) => value && value !== 'none'
-		);
-		if (mask) {
-			inside.style.setProperty('mask-image', mask);
-			inside.style.setProperty('-webkit-mask-image', mask);
-		}
-		// The sheet's cover rounds its top corners only, on the image itself.
-		const bigRadius = getComputedStyle(sheetArt.querySelector('img') ?? sheetArt).borderRadius;
-		const smallRadius = getComputedStyle(dockArt).borderRadius;
-		const box = (rect: DOMRect, r: string, shadow: string) => ({
-			left: `${rect.left}px`,
-			top: `${rect.top}px`,
-			width: `${rect.width}px`,
-			height: `${rect.height}px`,
-			borderRadius: r,
-			boxShadow: shadow
-		});
-		// The shadow goes with the size: the dock's art carries a smaller one,
-		// and left as it was, the cover's shadow shrank in one frame as it
-		// landed.
-		const ghostShadow = getComputedStyle(ghost).boxShadow;
-		const dockShadow = getComputedStyle(dockArt).boxShadow;
+		const corner = (el: Element, side: string): number =>
+			Number.parseFloat(getComputedStyle(el).getPropertyValue(`border-${side}-radius`)) || 0;
+		const sides = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
+		const bigRadii = sides.map((side) => corner(sheetArt.querySelector('img') ?? sheetArt, side));
+		const smallRadii = sides.map((side) => corner(dockArt, side));
+		const widthRatio = big.width / small.width;
+		const heightRatio = big.height / small.height;
+		const smallBase =
+			smallRadii.map((r) => `${r * widthRatio}px`).join(' ') +
+			' / ' +
+			smallRadii.map((r) => `${r * heightRatio}px`).join(' ');
+		const bigBase = bigRadii.map((r) => `${r}px`).join(' ') + ' / ' + bigRadii.map((r) => `${r}px`).join(' ');
+		const dockedArt = `translate(${small.left - big.left}px, ${small.top - big.top}px) scale(${small.width / big.width}, ${small.height / big.height})`;
+		const liftedArt = `translate(0px, ${pulled}px) scale(1, 1)`;
+		const rest = 'translate(0px, 0px) scale(1, 1)';
 		flying.push(
 			ghost.animate(
 				opening
-					? [box(start, smallRadius, dockShadow), box(end, bigRadius, ghostShadow)]
-					: [box(start, bigRadius, ghostShadow), box(end, smallRadius, dockShadow)],
+					? [
+							{ transform: dockedArt, borderRadius: smallBase },
+							{ transform: rest, borderRadius: bigBase }
+						]
+					: [
+							{ transform: liftedArt, borderRadius: bigBase },
+							{ transform: dockedArt, borderRadius: smallBase }
+						],
 				options
 			)
 		);

@@ -109,6 +109,10 @@ function click(event: MouseEvent) {
 	swallowClick = false;
 	event.preventDefault();
 	event.stopPropagation();
+	// The layout marks a pressed link pending in a capture listener on the
+	// document, which runs before this one. Take that mark off again, so a pull
+	// on the artwork that springs back does not pulse the cover for 300ms.
+	if (event.target instanceof Element) event.target.closest('a[href]')?.classList.remove('hh-pending');
 }
 
 /**

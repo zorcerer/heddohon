@@ -237,7 +237,11 @@ describe('finding things on a phone', () => {
 			assert.equal(await page.locator('#player-hide').getAttribute('aria-label'), 'Hide the player');
 			assert.equal(await page.locator('#player-hide').evaluate((node) => node.classList.contains('grabber')), true);
 
-			// The volume folds out its bar.
+			// The volume folds out its bar. Once the sheet has risen (480ms): a tap
+			// aimed at a control while the sheet moves lands beside it.
+			await page.waitForFunction(() => !document.querySelector('.app > .player').classList.contains('morphing'), null, {
+				timeout: 5000
+			});
 			const volume = page.locator('aside.panel .tools').getByRole('button', { name: 'Volume' });
 			const folded = () => page.locator('aside.panel .fold:has(.volume)').evaluate((node) => !node.classList.contains('open') && node.inert);
 			assert.equal(await folded(), true, 'the volume bar is out before it was asked for');

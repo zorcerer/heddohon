@@ -425,11 +425,15 @@ describe('on a phone', () => {
 					const g = document.querySelector('.hh-cover-ghost').getBoundingClientRect();
 					return {
 						apart: Math.max(Math.abs(a.left - g.left), Math.abs(a.top - g.top), Math.abs(a.width - g.width), Math.abs(a.height - g.height)),
-						art: getComputedStyle(art).visibility
+						art: getComputedStyle(art).visibility,
+						stage: getComputedStyle(document.querySelector('aside.panel .stage')).opacity,
+						chrome: getComputedStyle(document.querySelector('aside.panel .chrome')).opacity
 					};
 				});
 				assert.ok(frame.apart <= 3, `the flying cover is ${frame.apart}px off the sheet's cover`);
 				assert.equal(frame.art, 'hidden', 'the sheet\'s own cover shows during the morph');
+				assert.equal(frame.stage, '1', 'the stage was faded under an ancestor of the cover');
+				assert.equal(frame.chrome, '1', 'the chrome was faded over the round buttons\' glass');
 				await page.evaluate(() => document.getAnimations().forEach((animation) => animation.play()));
 				await page.waitForFunction(() => !document.querySelector('.hh-cover-ghost'));
 				assert.equal(
@@ -445,6 +449,63 @@ describe('on a phone', () => {
 					'hidden',
 					'the sheet\'s own cover shows while it closes'
 				);
+			} finally {
+				await page.close();
+			}
+			assert.deepEqual(problems, []);
+		});
+
+		/*
+		 * Pulling the sheet down by the artwork closes it. The morph used to fade
+		 * the chrome over the round buttons' glass, resize the flying cover's
+		 * masked box every frame (WebKit on iOS then drew it without the fade
+		 * until it landed), and leave the artwork link marked pending by the
+		 * click the pull swallowed.
+		 */
+		test('a pull down on the artwork closes in one movement without marking the link', async () => {
+			const { page, problems } = await phonePage('/');
+			try {
+				await playAlbum(page, 20);
+				await tap(page, page.locator('#dock-open'));
+				await page.waitForTimeout(700);
+				await page.evaluate(() => {
+					window.__pullPending = false;
+					const art = document.querySelector('aside.panel .stage .art');
+					new MutationObserver(() => {
+						window.__pullPending = art.classList.contains('hh-pending');
+					}).observe(art, { attributes: true, attributeFilter: ['class'] });
+				});
+				await drag(page, page.locator('aside.panel a.art'), 0, 260);
+				await page.waitForFunction(() => document.querySelector('.hh-cover-ghost'));
+				const frame = await page.evaluate(() => {
+					for (const animation of document.getAnimations()) {
+						animation.pause();
+						animation.currentTime = 160;
+					}
+					const panel = document.querySelector('aside.panel');
+					const ghost = document.querySelector('.hh-cover-ghost');
+					const canvas = ghost.querySelector('canvas');
+					const ctx = canvas.getContext('2d');
+					const alphaAt = (f) => ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height * f), 1, 1).data[3];
+					const art = panel.querySelector('.stage .art');
+					return {
+						chrome: getComputedStyle(panel.querySelector('.chrome')).opacity,
+						stage: getComputedStyle(panel.querySelector('.stage')).opacity,
+						fade: [alphaAt(0.1), alphaAt(0.98)],
+						ghostLayout: [ghost.offsetWidth, ghost.offsetHeight],
+						artLayout: [art.offsetWidth, art.offsetHeight],
+						moving: ghost.getBoundingClientRect().width < ghost.offsetWidth,
+						pending: window.__pullPending
+					};
+				});
+				assert.equal(frame.chrome, '1', 'the chrome was faded over the round buttons\' glass');
+				assert.equal(frame.stage, '1', 'the stage was faded under the cover');
+				assert.ok(frame.fade[0] > 100, 'the top of the flying cover is missing');
+				assert.ok(frame.fade[0] > frame.fade[1] * 4, 'the flying cover lost the sheet\'s fade');
+				assert.ok(frame.fade[1] < 16, 'the bottom of the flying cover is not faded');
+				assert.deepEqual(frame.ghostLayout, frame.artLayout, 'the flying cover was resized instead of moved by a transform');
+				assert.equal(frame.moving, true, 'the flying cover did not move');
+				assert.equal(frame.pending, false, 'a pull down marked the artwork link pending');
 			} finally {
 				await page.close();
 			}
@@ -470,7 +531,7 @@ describe('on a phone', () => {
 					const ghost = document.querySelector('.hh-cover-ghost');
 					const tone = ghost.querySelector('span');
 					return {
-						picture: getComputedStyle(ghost.querySelector('img')).filter,
+						picture: getComputedStyle(ghost.querySelector('canvas')).filter,
 						tone: tone && getComputedStyle(tone).opacity,
 						fill: tone && getComputedStyle(tone).backgroundColor,
 						sheet: getComputedStyle(art, '::after').backgroundColor,
@@ -523,18 +584,23 @@ describe('on a phone', () => {
 						}
 						const art = document.querySelector('aside.panel .stage .art');
 						const ghost = document.querySelector('.hh-cover-ghost');
-						const inside = getComputedStyle(ghost.firstElementChild);
-						const layer = getComputedStyle(ghost.querySelector('span'));
+						const canvas = ghost.querySelector('canvas');
+						const ctx = canvas.getContext('2d');
+						const alphaAt = (f) => ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height * f), 1, 1).data[3];
+						const layerStyle = getComputedStyle(ghost.querySelector('span'));
 						const sheet = getComputedStyle(art, '::after');
 						const sheetStyle = getComputedStyle(art);
 						const plain = ghost.querySelector('img.plain');
+						const layerMask = layerStyle.maskImage || layerStyle.webkitMaskImage;
+						const drawnMask = [sheet.maskImage, sheet.webkitMaskImage].find((value) => value && value !== 'none');
+						const sheetMask = sheetStyle.maskImage || sheetStyle.webkitMaskImage;
 						return {
-							layer: layer.opacity,
-							same: layer.backgroundImage === sheet.backgroundImage && layer.maskImage === sheet.maskImage,
+							layer: layerStyle.opacity,
+							same:
+								layerStyle.backgroundImage === sheet.backgroundImage &&
+								(drawnMask ? layerMask === `${sheetMask}, ${drawnMask}` : layerMask === sheetMask),
 							drawn: sheet.backgroundImage,
-							mask: inside.maskImage || inside.webkitMaskImage,
-							sheetMask: sheetStyle.maskImage || sheetStyle.webkitMaskImage,
-							size: inside.maskSize || inside.webkitMaskSize,
+							fade: [alphaAt(0.1), alphaAt(0.98)],
 							plain: plain ? plain.style.opacity || 'present' : null
 						};
 					}, time);
@@ -544,14 +610,16 @@ describe('on a phone', () => {
 					await page.waitForFunction(() => document.querySelector('.hh-cover-ghost'));
 					const leaving = await at(0);
 					assert.equal(leaving.layer, '0', 'the cover leaves the dock with the sheet\'s layer on');
-					assert.equal(leaving.mask, leaving.sheetMask, 'the cover does not carry the sheet\'s fade');
-					assert.doesNotMatch(leaving.size, /200%/, 'the cover leaves the dock without its fade');
+					assert.ok(leaving.fade[0] > 100, 'the top of the flying cover is missing');
+					assert.ok(leaving.fade[0] > leaving.fade[1] * 4, 'the cover leaves the dock without its fade');
 					assert.equal(leaving.plain, null, 'an unfaded cover hides the fade as the sheet opens');
 					const landing = await at(479);
 					assert.notEqual(landing.drawn, 'none', 'the sheet\'s cover has no layer to take');
 					assert.ok(landing.same, 'the flying cover takes another layer than the sheet\'s');
 					assert.ok(Number(landing.layer) > 0.99, `the layer is at ${landing.layer} as the cover lands`);
-					assert.equal(landing.mask, landing.sheetMask, 'the flying cover takes another fade than the sheet\'s');
+					assert.ok(landing.fade[0] > 100, 'the top of the flying cover is missing');
+					assert.ok(landing.fade[0] > landing.fade[1] * 4, 'the flying cover lost its fade');
+					assert.ok(landing.fade[1] < 16, 'the bottom of the flying cover is not faded');
 					assert.equal(landing.plain, null, 'an unfaded cover appears as the sheet opens');
 				} finally {
 					await settings({ theme: 'dark', playerArt: 'dither' });
