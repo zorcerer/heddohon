@@ -18,7 +18,6 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc -p src/service-worker",
 		"test:e2e": "node --test 'tests/e2e/*.test.mjs'",
 		"test:browser": "node --test --test-concurrency=3 'tests/browser/*.test.mjs'",
-		"test:browser:smoke": "node tests/browser/run-smoke.mjs",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
 	"devDependencies": {

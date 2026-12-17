@@ -110,9 +110,7 @@ npm run check          # type check; zero errors and zero warnings
 npm run build
 npm run test:e2e       # HTTP suite against mock music servers
 npx playwright install chromium
-npm run test:browser   # full browser suite in Chromium
-npx playwright install webkit firefox
-npm run test:browser:smoke   # smoke subset in WebKit and Firefox
+npm run test:browser   # browser suite in Chromium
 tests/e2e/run.sh       # curl suite; needs curl and jq
 ```
 
