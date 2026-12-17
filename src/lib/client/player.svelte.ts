@@ -445,7 +445,7 @@ class Player {
 	 */
 	async cast(): Promise<void> {
 		const element = this.#primary;
-		if (!element || !this.current) return;
+		if (!element || !this.current || this.current.offline) return;
 		const airplay = element as AirPlayElement;
 		if (typeof airplay.webkitShowPlaybackTargetPicker === 'function') {
 			airplay.webkitShowPlaybackTargetPicker();
@@ -541,9 +541,14 @@ class Player {
 			this.#castUrlsAt = Date.now();
 		}
 		const held = this.#castUrls;
-		const ids = [...new Set(this.queue.slice(this.index, this.index + 1000).filter((song) => !song.live).map((song) => song.id))].filter(
-			(id) => !held.has(id)
-		);
+		const ids = [
+			...new Set(
+				this.queue
+					.slice(this.index, this.index + 1000)
+					.filter((song) => !song.live && !song.offline)
+					.map((song) => song.id)
+			)
+		].filter((id) => !held.has(id));
 		if (ids.length === 0) return true;
 		const response = await fetch('/api/cast', {
 			method: 'POST',
@@ -574,6 +579,7 @@ class Player {
 	 * from the first request.
 	 */
 	#srcOf(song: Song, whole = false): string {
+		if (song.offline) return song.offline.src;
 		if (song.live) return radioStreamUrl(song.id);
 		const src = this.#castUrls?.get(song.id) ?? this.#addressOf(song.id);
 		// A WAV made by the server, in ranges from the first byte.
@@ -1633,6 +1639,14 @@ class Player {
 		const code = element.error?.code;
 		const song = this.current;
 		if (!song) return;
+		if (song.offline) {
+			if (code === MediaError.MEDIA_ERR_DECODE || code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+				this.#skipBroken(element, 'This file could not be played');
+			} else {
+				this.#giveUp(element, STREAM_LOST);
+			}
+			return;
+		}
 
 		let status = 200;
 		if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && !song.live) {
@@ -1706,7 +1720,7 @@ class Player {
 	#warmNext() {
 		if (!browser || (!this.settings?.transcode && !this.karaoke)) return;
 		const next = this.#following;
-		if (!next || next.id === this.current?.id || next.live) return;
+		if (!next || next.id === this.current?.id || next.live || next.offline) return;
 		void fetch(this.#addressOf(next.id), { method: 'HEAD' }).catch(() => undefined);
 	}
 
@@ -1727,7 +1741,7 @@ class Player {
 		if (this.duration > 0 && this.duration - this.currentTime > 20) return;
 
 		this.#preloadedFor = next.id;
-		this.#secondary.src = this.#addressOf(next.id);
+		this.#secondary.src = this.#srcOf(next);
 		this.#secondary.preload = 'auto';
 		this.#secondary.load();
 	}

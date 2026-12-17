@@ -96,6 +96,12 @@ export interface Song {
 	 * after a reload (`client/together.svelte.ts`).
 	 */
 	addedBy?: { entry: string; name: string };
+	/**
+	 * Set on a track played from the desktop app's downloaded music: its file
+	 * in the app's `heddohon-media://` scheme. The server never sends it and
+	 * the saved queue keeps ids alone.
+	 */
+	offline?: { src: string };
 }
 
 export interface Album {

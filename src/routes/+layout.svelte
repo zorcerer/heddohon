@@ -4,7 +4,7 @@
 	import '#lib/styles/terminal-schemes.css';
 	import '#lib/styles/phosphor.css';
 	import '#lib/styles/bits.css';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, onNavigate, preloadCode, goto } from '$app/navigation';
 	import { navigating, page, updated } from '$app/state';
 	import { player } from '#lib/client/player.svelte.ts';
@@ -15,6 +15,7 @@
 	import { settleStarred } from '#lib/client/favourites.svelte.ts';
 	import { together } from '#lib/client/together.svelte.ts';
 	import { offline } from '#lib/client/offline.svelte.ts';
+	import { downloads } from '#lib/client/downloads.svelte.ts';
 	import { followCanvas, tintFrom } from '#lib/client/artwork.ts';
 	import { ambience } from '#lib/client/ambience.svelte.ts';
 	import {
@@ -159,6 +160,9 @@
 		);
 	});
 
+	// A download started by the server's page, or View, Downloads opens the tab without a page load, so the player keeps playing.
+	onMount(() => downloads.onOpen(() => void goto('/downloads')));
+
 	// What this browser plays, for the others: the track, whether it is meant to
 	// be playing (`engaged`, which holds across a track change), and the volume.
 	// The position goes on its own timer.
@@ -196,7 +200,8 @@
 		'/stats/recap/story',
 		'/favourites',
 		'/search',
-		'/settings'
+		'/settings',
+		'/downloads'
 	];
 
 	/**

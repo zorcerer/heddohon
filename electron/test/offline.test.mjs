@@ -17,7 +17,7 @@ const ALBUM = {
 	subtitle: 'Artist One',
 	coverArt: 'al-1',
 	songs: [
-		{ id: 's1a', title: 'Song 1a', artist: 'Artist One', album: 'First Album', albumId: 'al1', duration: 120, track: 1, disc: 1 },
+		{ id: 's1a', title: 'Song 1a', artist: 'Artist One', album: 'First Album', albumId: 'al1', coverArt: 'al-1', duration: 120, track: 1, disc: 1 },
 		{ id: 's1b', title: 'Song 1b', artist: 'Artist One', album: 'First Album', albumId: 'al1', duration: 180, track: 2, disc: 1 }
 	]
 };
@@ -119,6 +119,7 @@ describe('the offline library', () => {
 			state.collections[0].songs.map((song) => song.title),
 			['Song 1a', 'Song 1b']
 		);
+		assert.equal(state.collections[0].songs[0].coverArt, 'al-1');
 		assert.equal(state.collections[0].cover, `heddohon-media://cover/${accountKey(ACCOUNT.id)}/${state.collections[0].cover.split('/').pop()}`);
 		assert.ok(state.totalBytes > 0);
 		assert.equal(requests.length, 3, 'two streams and one cover');

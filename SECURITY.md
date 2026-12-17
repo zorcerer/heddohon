@@ -1411,14 +1411,19 @@ The cover comes from the first of these that answers:
 
 Decided on 2026-12-16 for the desktop app (issue #408). The app can keep
 tracks and covers it downloads from the saved server's page in the profile's
-`offline/` folder, and play them through the Downloads window while the server
-is unreachable. The web app, PWA and Android app have no offline audio store.
+`offline/` folder. The Downloads tab in the main window plays downloaded
+collections through the app's player while the server answers; when the server
+is unreachable the main window opens the limited offline view, with its own
+local player. The web app, PWA and Android app have no offline audio store.
 
 - **Only the saved server's main frame can add, remove or list them.**
   `heddohonOffline` answers `identify`, `state`, `download`, `remove`,
   `cancel` and `openLibrary` only from that frame; a sign-in page on another
-  origin gets null, an error or false. The Downloads window's library calls
-  answer only the package's own `downloads.html`.
+  origin gets null, an error or false. The Downloads tab's file controls
+  (`heddohonDownloads`: state, cancel, open, reveal, saveAs, chooseFolder) and
+  the opening of the tab answer only from that frame or the package's own
+  `downloads.html`. The Downloads window's library calls answer only the
+  package's own `downloads.html`.
 - **The page supplies bounded metadata only.** Track and collection ids,
   titles, artists, album fields, durations, cover ids and one quality choice
   are accepted; text is cut to 300 characters (256 for ids), at most 1,000
@@ -1446,17 +1451,20 @@ is unreachable. The web app, PWA and Android app have no offline audio store.
   its offline page and can open the last account's library; when a page from
   the server reports no account, the folder is removed. Files are readable by
   the same operating-system user as the rest of the profile.
-- **No automatic eviction.** The Downloads window shows the total size and
+- **No automatic eviction.** The Downloads tab shows the total size and
   removes a collection on request, deleting tracks and covers no other
   collection uses. There is no size cap or age expiry in this first slice;
   a disk write failure is reported on the download job.
 - **Playback stays local.** The `heddohon-media://` scheme serves only files
-  in the active account's manifest, with byte ranges and a sandboxed CSP.
-  Offline playback does not send scrobbles, playback reports, remote-control
-  messages or queue saves; those need the server. When the server is
-  unreachable, the main window loads the package's own `downloads.html` in
-  its offline view; its library calls and the Reconnect call use the same
-  own-file checks as the Downloads window.
+  in the active account's manifest, with byte ranges and a sandboxed CSP. The
+  Downloads tab plays downloaded collections through the app's player, which
+  sends playback reports, saves the queue and reports remote-control state to
+  the server as it does for any track while the server answers. When the
+  server is unreachable, the main window loads the package's own
+  `downloads.html` in its offline view; that view's local player sends no
+  scrobbles, playback reports, remote-control messages or queue saves, and
+  reconnecting does not replay them. Its library calls and the Reconnect call
+  use the same own-file checks as the Downloads window.
 
 ## Listening together
 
@@ -2057,15 +2065,17 @@ that SvelteKit can nonce or hash its own inline bootstrap script:
 
 ```
 default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
-style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self';
-media-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self';
+style-src-attr 'unsafe-inline'; img-src 'self' heddohon-media:; font-src 'self';
+media-src 'self' heddohon-media:; connect-src 'self'; manifest-src 'self'; worker-src 'self';
 object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self';
 frame-ancestors 'self'
 ```
 
 Everything the app loads is served from its own origin: the bundles, the two
 bundled font families, covers from `/api/cover`, audio from `/api/stream`, and
-fetches to `/api/*`. The source carries no external origin, no `data:` or
+fetches to `/api/*`. `heddohon-media:` is the desktop app's local scheme for
+downloaded files, which serves only the active account's manifest; a browser
+has no handler for it. The source carries no external origin, no `data:` or
 `blob:` URL.
 
 The one worker is the service worker in `src/service-worker/index.ts`. It answers a
