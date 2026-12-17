@@ -22,6 +22,7 @@
 	let selectedKind = $state<Kind>('album');
 	let pickedKind = $state(false);
 	let problem = $state<string | null>(null);
+	let reconnecting = $state(false);
 
 	const music = $derived(offline.state);
 	const fileState = $derived(downloads.state);
@@ -124,6 +125,16 @@
 		void downloads.chooseFolder();
 	}
 
+	function reconnect() {
+		say(null);
+		reconnecting = true;
+		void offline.reconnect().then((ok) => {
+			if (ok) return;
+			reconnecting = false;
+			say('No server is saved.');
+		});
+	}
+
 	onMount(() => {
 		void downloads.refresh();
 		void offline.refresh();
@@ -137,17 +148,24 @@
 <div class="page">
 	<header class="head">
 		<h1 class="hh-display">Downloads</h1>
-		{#if downloads.available}
-			<button
-				class="hh-button"
-				type="button"
-				onclick={chooseFolder}
-				title={fileState.folder ? `Saved to ${fileState.folder}` : 'Choose where downloads are saved'}
-			>
-				<Icon name="folder" size={16} />
-				Change folder…
-			</button>
-		{/if}
+		<div class="head-actions">
+			{#if offline.available && !offline.reachable}
+				<button class="hh-button hh-button--primary" type="button" onclick={reconnect} disabled={reconnecting}>
+					{reconnecting ? 'Reconnecting…' : 'Reconnect'}
+				</button>
+			{/if}
+			{#if downloads.available}
+				<button
+					class="hh-button"
+					type="button"
+					onclick={chooseFolder}
+					title={fileState.folder ? `Saved to ${fileState.folder}` : 'Choose where downloads are saved'}
+				>
+					<Icon name="folder" size={16} />
+					Change folder…
+				</button>
+			{/if}
+		</div>
 	</header>
 
 	{#if problem}
@@ -304,6 +322,18 @@
 		flex-wrap: wrap;
 		padding-bottom: var(--space-4);
 		border-bottom: 1px solid var(--border-hairline);
+	}
+
+	.head-actions {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex-wrap: wrap;
+	}
+
+	.head-actions button:disabled {
+		opacity: 0.5;
+		cursor: default;
 	}
 
 	.alert {

@@ -163,6 +163,18 @@
 	// A download started by the server's page, or View, Downloads opens the tab without a page load, so the player keeps playing.
 	onMount(() => downloads.onOpen(() => void goto('/downloads')));
 
+	// The desktop Downloads tab watches the saved server so it can offer Reconnect when Heddohon is unreachable.
+	$effect(() => {
+		if (!signedIn || !offline.available) return;
+		untrack(() => offline.watch());
+	});
+
+	$effect(() => {
+		if (!signedIn || !offline.available || offline.reachable || offline.state.collections.length === 0) return;
+		if (page.url.pathname === '/downloads') return;
+		untrack(() => void goto('/downloads'));
+	});
+
 	// What this browser plays, for the others: the track, whether it is meant to
 	// be playing (`engaged`, which holds across a track change), and the volume.
 	// The position goes on its own timer.

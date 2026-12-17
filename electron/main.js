@@ -76,7 +76,11 @@ if (process.env.HEDDOHON_DESKTOP_DATA) app.setPath('userData', process.env.HEDDO
 
 // The Downloads window's player reads the offline files through this scheme.
 protocol.registerSchemesAsPrivileged([
-	{ scheme: 'heddohon-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+	{
+		scheme: 'heddohon-media',
+		// The app page needs CORS for Web Audio; the handler allows only the saved server's origin.
+		privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
+	}
 ]);
 
 // The id Windows groups the window, its taskbar button and its notifications under; the installer's shortcut carries the same.
@@ -405,6 +409,9 @@ async function handleOfflineMedia(request) {
 	const kind = url.hostname;
 	const [key, file] = url.pathname.split('/').filter(Boolean);
 	if ((kind !== 'audio' && kind !== 'cover') || !key || !file || !offline) return new Response('Not found', { status: 404 });
+	const allowed = config.server ? originOrNull(config.server) : null;
+	const origin = request.headers.get('origin');
+	if (origin && origin !== 'null' && (!allowed || origin !== allowed)) return new Response('Forbidden', { status: 403 });
 	const info = offline.mediaInfo(key, kind, file);
 	if (!info) return new Response('Not found', { status: 404 });
 	let stat;
@@ -421,6 +428,8 @@ async function handleOfflineMedia(request) {
 		'content-security-policy': "default-src 'none'; sandbox",
 		'x-content-type-options': 'nosniff'
 	});
+	// The app's page is an http origin: Web Audio silences a media element whose stream lacks CORS approval.
+	if (allowed) headers.set('access-control-allow-origin', allowed);
 	const range = parseByteRange(request.headers.get('range'), stat.size);
 	if (range === false) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${stat.size}` } });
 	const start = range ? range.start : 0;
@@ -850,7 +859,17 @@ function createWindow() {
 		// The proxy turned the window away with nothing to sign in to.
 		if (status === 401 || status === 403) showSetup(REFUSED(pending));
 	});
-	contents.on('did-finish-load', () => void verifyPending(contents));
+	contents.on('did-finish-load', () => {
+		void verifyPending(contents);
+		// A service worker answers a failed navigation with its offline page and status 200.
+		if (!isSavedServer(contents.getURL()) || !hasOfflineLibrary()) return;
+		void contents
+			.executeJavaScript("Boolean(document.getElementById('retry'))")
+			.then((offlinePage) => {
+				if (offlinePage && hasOfflineLibrary()) showOfflineLibrary();
+			})
+			.catch(() => undefined);
+	});
 	// A mouse's back and forward buttons. Windows and Linux name them so;
 	// Chromium in a window of its own does nothing with them.
 	win.on('app-command', (_event, command) => {
@@ -1624,7 +1643,7 @@ ipcMain.handle('offline:openLibrary', (event) => {
 });
 ipcMain.handle('offline:openOfflineMode', (event) => (fromSavedServer(event) ? showOfflineLibrary() : false));
 ipcMain.handle('offline:reconnect', (event) => {
-	if (!fromDownloadsPage(event) || !config.server) return false;
+	if (!(fromDownloadsPage(event) || fromSavedServer(event)) || !config.server) return false;
 	void win?.loadURL(config.server);
 	return true;
 });

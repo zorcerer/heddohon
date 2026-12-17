@@ -72,6 +72,7 @@ if (location.protocol === 'https:' || location.protocol === 'http:') {
 		cancel: (id) => ipcRenderer.invoke('offline:cancel', typeof id === 'string' ? id : ''),
 		openLibrary: () => ipcRenderer.invoke('offline:openLibrary'),
 		openOfflineMode: () => ipcRenderer.invoke('offline:openOfflineMode'),
+		reconnect: () => ipcRenderer.invoke('offline:reconnect'),
 		onChange: (callback) => ipcRenderer.on('offline:changed', (_event, state) => callback(state))
 	});
 	// The saved server's Downloads tab uses the same file-download controls as the app's window.

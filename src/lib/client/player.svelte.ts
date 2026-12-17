@@ -588,9 +588,20 @@ class Player {
 		return `${src}${src.includes('?') ? '&' : '?'}whole=1`;
 	}
 
+	/**
+	 * An offline track comes from the app's `heddohon-media://` scheme, a
+	 * different origin from the page: the audio graph only stays audible when
+	 * the element asks for CORS. Same-origin server streams keep no such ask.
+	 */
+	#setSource(element: HTMLAudioElement, song: Song) {
+		if (song.offline) element.setAttribute('crossorigin', 'anonymous');
+		else element.removeAttribute('crossorigin');
+	}
+
 	/** Asks for `song` again in `element`, to be taken up at `position` once it has loaded. */
 	#openAt(element: HTMLAudioElement, song: Song, position: number) {
 		this.#pendingSeek = position;
+		this.#setSource(element, song);
 		element.src = this.#srcOf(song, position > 1);
 		element.load();
 	}
@@ -936,6 +947,7 @@ class Player {
 		this.#primed = true;
 
 		element.muted = true;
+		element.removeAttribute('crossorigin');
 		element.src = SILENCE;
 		const started = element.play();
 		if (!started) return;
@@ -1329,6 +1341,7 @@ class Player {
 				await this.#ensureCastUrls();
 				if (this.current !== song || !this.#primary) return;
 			}
+			this.#setSource(this.#primary, song);
 			this.#primary.src = this.#srcOf(song, (this.#pendingSeek ?? 0) > 1);
 			this.#primary.load();
 		}
@@ -1741,6 +1754,7 @@ class Player {
 		if (this.duration > 0 && this.duration - this.currentTime > 20) return;
 
 		this.#preloadedFor = next.id;
+		this.#setSource(this.#secondary, next);
 		this.#secondary.src = this.#srcOf(next);
 		this.#secondary.preload = 'auto';
 		this.#secondary.load();

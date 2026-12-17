@@ -92,6 +92,7 @@ interface OfflineBridge {
 	remove(id: string): Promise<{ ok?: boolean; error?: string }>;
 	cancel(id: string): Promise<boolean>;
 	openLibrary(): Promise<boolean>;
+	reconnect(): Promise<boolean>;
 	onChange(callback: (state: OfflineState) => void): void;
 }
 
@@ -119,6 +120,9 @@ class DesktopOffline {
 	#identified: string | null | undefined = undefined;
 	state = $state<OfflineState>(EMPTY);
 	pending = $state<OfflinePending | null>(null);
+	/** Whether the saved server answered the latest check; false while Heddohon cannot be reached. */
+	reachable = $state(true);
+	#watching = false;
 
 	constructor() {
 		if (!this.#bridge) return;
@@ -133,6 +137,29 @@ class DesktopOffline {
 
 	get runningJobs(): number {
 		return this.state.jobs.filter((job) => job.state === 'queued' || job.state === 'downloading').length;
+	}
+
+	/** Watches whether the saved server still answers, for the Downloads tab's Reconnect button. */
+	watch() {
+		if (!browser || !this.#bridge || this.#watching) return;
+		this.#watching = true;
+		const check = async () => {
+			try {
+				const response = await fetch('/manifest.webmanifest', { cache: 'no-store' });
+				this.reachable = response.ok && response.headers.has('x-heddohon');
+			} catch {
+				this.reachable = false;
+			}
+		};
+		void check();
+		setInterval(() => {
+			if (document.visibilityState !== 'hidden') void check();
+		}, 5000);
+		addEventListener('online', () => void check());
+	}
+
+	async reconnect(): Promise<boolean> {
+		return this.#bridge ? this.#bridge.reconnect() : false;
 	}
 
 	async openLibrary(): Promise<boolean> {
