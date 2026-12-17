@@ -231,6 +231,12 @@ describe('finding things on a phone', () => {
 			// The sheet's row: lyrics, More, the queue and the volume; the rest labelled in More.
 			await tap(page.locator('#dock-open'));
 			await page.waitForFunction(() => document.querySelector('.app').classList.contains('player-open'));
+			// Once the sheet has risen: a tap aimed at it while it moves lands beside it.
+			await page.waitForFunction(
+				() => Math.round(document.querySelector('aside.panel').getBoundingClientRect().top) === 12,
+				null,
+				{ timeout: 3000 }
+			);
 			const tools = await page.locator('aside.panel .tools button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
 			assert.deepEqual(tools, ['Lyrics', 'More', 'Queue, 2 tracks', 'Volume']);
 			// The way down is the handle, a button of that name.
@@ -248,8 +254,6 @@ describe('finding things on a phone', () => {
 			assert.equal(await folded(), true);
 
 			// The artwork opens the lyrics in its place, and the key in their corner closes them.
-			// Once the sheet has risen (480ms): a tap aimed at it while it moves lands beside it.
-			await page.waitForTimeout(700);
 			await tap(page.locator('aside.panel a.art'));
 			const close = page.locator('aside.panel').getByRole('button', { name: 'Close the lyrics' });
 			await close.waitFor();

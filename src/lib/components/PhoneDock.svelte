@@ -18,6 +18,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { player } from '#lib/client/player.svelte.ts';
+	import { sheetDrag } from '#lib/client/sheet.svelte.ts';
 	import { handOff } from '#lib/client/handoff.ts';
 	import { DUR, EASE_OUT_CSS, popGlyph } from '#lib/client/motion.ts';
 	import { prefersReducedMotion } from '#lib/client/sleeve-transition.svelte.ts';
@@ -189,7 +190,7 @@
 	class="phone-dock hh-glass hh-glass--deep hh-tint-morph hh-float"
 	class:folded={folded && song}
 	class:playing={Boolean(song)}
-	class:covered={player.sheetLayout && player.panelOpen}
+	class:covered={player.sheetLayout && player.panelOpen && sheetDrag.offset === null}
 	inert={player.sheetLayout && player.panelOpen}
 >
 	{#if song}
@@ -305,9 +306,6 @@
 			   docked panel's 66 percent a row of titles read through the tab
 			   labels. */
 			--glass-base: 88%;
-			transition:
-				opacity var(--dur-hover) var(--ease-out) var(--sheet-out-duration),
-				visibility 0s linear 0s;
 			/* A phone's width at most, centred: on a tablet held upright, four
 			   tabs across 800px put Home and Search a hand apart. */
 			max-width: 34rem;
@@ -315,23 +313,12 @@
 		}
 
 		/*
-		 * With a track, the sheet morphs into this and is gone at
-		 * `--dur-morph`. The dock waits for it, then fades in over
-		 * `--dur-hover`, and the flying cover stays over the dock's art until
-		 * that fade ends (`client/sheet-morph.svelte.ts`). Fading under the
-		 * sheet instead would animate a layer under its glass.
-		 */
-		.phone-dock.playing {
-			transition:
-				opacity var(--dur-hover) var(--ease-out) var(--dur-morph),
-				visibility 0s linear 0s;
-		}
-
-		/*
 		 * Under the open sheet, which is 92 percent opaque, the tab labels showed
-		 * through its tool row. Faded out as the sheet arrives, and back in after
-		 * it leaves. Opacity is on the glass element itself, which keeps its
-		 * blur.
+		 * through its tool row. Faded out as the sheet arrives, while hidden
+		 * behind it. Opacity is on the glass element itself, which keeps its
+		 * blur. When the sheet starts down, by a pull or a close, the dock is
+		 * opaque again at once so it is already in place, text and all, as the
+		 * sheet uncovers it.
 		 */
 		.phone-dock.covered {
 			opacity: 0;
