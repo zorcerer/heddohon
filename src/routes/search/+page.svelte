@@ -14,6 +14,9 @@
 
 	let { data }: { data: PageData } = $props();
 
+	/** Typing waits this long after the last key, as the artists filter does. */
+	const DEBOUNCE_MS = 280;
+
 	let value = $state(untrack(() => data.query));
 	let input = $state<HTMLInputElement | null>(null);
 	let timer: ReturnType<typeof setTimeout> | null = null;
@@ -25,8 +28,13 @@
 	// moved on while they loaded, and writing the older query back would drop
 	// what was typed since.
 	$effect(() => {
-		if (data.query !== sent) value = sent = data.query;
+		if (data.query === sent) return;
+		clearTimer();
+		value = sent = data.query;
 	});
+
+	// Leaving the page drops a pending search so it cannot pull the next page back here.
+	$effect(() => () => clearTimer());
 
 	/** Typed but not yet answered: the results on screen are for an older query. */
 	const searching = $derived(value.trim().length >= 2 && value.trim() !== data.query);
@@ -35,15 +43,36 @@
 		input?.focus();
 	});
 
-	/** Debounced, so typing does not send a request per character, and pushed through the URL, so back/forward move between searches. */
+	function clearTimer() {
+		if (!timer) return;
+		clearTimeout(timer);
+		timer = null;
+	}
+
+	/**
+	 * Debounced, so typing does not send a request per character, and pushed
+	 * through the URL, so back/forward move between searches. A newer query
+	 * supersedes a navigation still in flight.
+	 */
+	function send(query: string) {
+		clearTimer();
+		const next = query.trim();
+		if (next === sent) return;
+		sent = next;
+		const target = next ? `/search?q=${encodeURIComponent(next)}` : '/search';
+		void goto(target, { reset: false, replace: true });
+	}
+
 	function onInput() {
-		if (timer) clearTimeout(timer);
+		clearTimer();
 		const next = value;
-		timer = setTimeout(() => {
-			sent = next.trim();
-			const target = sent ? `/search?q=${encodeURIComponent(sent)}` : '/search';
-			void goto(target, { reset: false, replace: true });
-		}, 1000);
+		timer = setTimeout(() => send(next), DEBOUNCE_MS);
+	}
+
+	function onKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.isComposing) return;
+		event.preventDefault();
+		send(value);
 	}
 
 	const { songs, albums, artists } = $derived(data.results);
@@ -64,6 +93,7 @@
 			bind:this={input}
 			bind:value
 			oninput={onInput}
+			onkeydown={onKeydown}
 			type="search"
 			placeholder="Search albums, artists and tracks"
 			aria-label="Search your library"
