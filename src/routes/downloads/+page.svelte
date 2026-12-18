@@ -32,7 +32,7 @@
 		return found;
 	});
 	const shownKind = $derived<Kind>(
-		pickedKind && counts[selectedKind] > 0 ? selectedKind : (KINDS.find((kind) => counts[kind.id] > 0)?.id ?? 'album')
+		pickedKind ? selectedKind : (KINDS.find((kind) => counts[kind.id] > 0)?.id ?? 'album')
 	);
 	const visible = $derived(music.collections.filter((collection) => collection.kind === shownKind));
 	const tabs = $derived(KINDS.map((kind) => ({ value: kind.id, label: `${kind.label} (${counts[kind.id]})` })));
