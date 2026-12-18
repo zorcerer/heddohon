@@ -106,7 +106,8 @@ jobs:
   # needs Wine, and run there, since nothing else here is Windows. The suite
   # runs against a stand-in for the server (`electron/test/standin.mjs`): the
   # real one needs `better-sqlite3` compiled, and node-gyp does not accept the
-  # runner's Visual Studio. So only `electron/` is installed.
+  # runner's Visual Studio. Only the root dev dependencies needed to build the
+  # bundled offline page and `electron/` are installed.
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -122,7 +123,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: electron/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            electron/package-lock.json
+
+      # The bundled offline Downloads page, built from the shared layout and player.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:offline-ui
 
       - run: npm ci --no-audit --no-fund
         working-directory: electron

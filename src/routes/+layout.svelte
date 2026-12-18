@@ -303,12 +303,13 @@
 		// never follow the page. A paused track takes the room only when the page
 		// offers nothing. `engaged`, not `playing`, which drops for about 17ms at
 		// every track change and sent the room to the page's cover and back.
-		const playing = player.engaged ? player.current?.coverArt : null;
+		const art = player.current?.offline?.cover ?? player.current?.coverArt ?? null;
+		const playing = player.engaged ? art : null;
 		// `incoming` outranks `page`: during a navigation the page being left is
 		// still mounted and offering its cover.
 		void tintFrom(
 			document.documentElement,
-			playing ?? ambience.incoming ?? ambience.page ?? player.current?.coverArt
+			playing ?? ambience.incoming ?? ambience.page ?? art
 		);
 	});
 
@@ -945,7 +946,7 @@
 					aria-label="Show the player"
 				>
 					<span class="grip-art">
-						<Cover coverArt={player.current?.coverArt} size={64} radius="var(--r-sm)" />
+						<Cover coverArt={player.current?.coverArt} offlineSrc={player.current?.offline?.cover ?? null} size={64} radius="var(--r-sm)" />
 					</span>
 					<span class="grip-title">{player.current?.title ?? 'Now playing'}</span>
 					<Icon name="chevron-left" size={18} />

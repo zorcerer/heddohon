@@ -117,7 +117,7 @@
 	{#if song}
 		<main class="stage">
 			<div class="art">
-				<Cover coverArt={song.coverArt} size={1024} alt="Cover of {song.album ?? song.title}" radius="var(--r-xl)" layered fill />
+				<Cover coverArt={song.coverArt} offlineSrc={song.offline?.cover ?? null} size={1024} alt="Cover of {song.album ?? song.title}" radius="var(--r-xl)" layered fill />
 			</div>
 
 			<div class="info">

@@ -212,7 +212,7 @@
 				aria-label="Show the player: {song.title}{song.artist ? `, ${song.artist}` : ''}"
 			>
 				<span class="art">
-					<Cover coverArt={song.coverArt} size={96} alt="" radius="var(--r-sm)" />
+					<Cover coverArt={song.coverArt} offlineSrc={song.offline?.cover ?? null} size={96} alt="" radius="var(--r-sm)" />
 				</span>
 				<span
 					class="text"

@@ -87,3 +87,21 @@ if (location.protocol === 'https:' || location.protocol === 'http:') {
 		onOpen: (callback) => ipcRenderer.on('downloads:open', () => callback())
 	});
 }
+
+if (location.protocol === 'heddohon-offline:') {
+	// The bundled offline Downloads page: the app's own layout and player, in the desktop package.
+	contextBridge.exposeInMainWorld('heddohonOutput', {
+		describe: (label) => ipcRenderer.invoke('output:describe', typeof label === 'string' ? label : '')
+	});
+	contextBridge.exposeInMainWorld('heddohonOffline', {
+		identify: (account) => ipcRenderer.invoke('offline:identify', account),
+		state: () => ipcRenderer.invoke('offline:state'),
+		download: (collection) => ipcRenderer.invoke('offline:download', collection),
+		remove: (id) => ipcRenderer.invoke('offline:remove', typeof id === 'string' ? id : ''),
+		cancel: (id) => ipcRenderer.invoke('offline:cancel', typeof id === 'string' ? id : ''),
+		openLibrary: () => ipcRenderer.invoke('offline:openLibrary'),
+		openOfflineMode: () => ipcRenderer.invoke('offline:openOfflineMode'),
+		reconnect: () => ipcRenderer.invoke('offline:reconnect'),
+		onChange: (callback) => ipcRenderer.on('offline:changed', (_event, state) => callback(state))
+	});
+}
