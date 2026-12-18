@@ -42,6 +42,59 @@ describe('folders', () => {
 	});
 });
 
+describe('searching', () => {
+	test('typing waits 280ms after the last key and sends the final query once; Enter sends at once', async () => {
+		// A context of its own: Playwright's clock belongs to the context, and
+		// pausing it would freeze every page the shared context opens next.
+		const searchContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		const problems = [];
+		let page;
+		try {
+			const signIn = await searchContext.request.post(`${app.url}/login`, {
+				form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+				headers: { origin: app.url, accept: 'text/html' },
+				maxRedirects: 0
+			});
+			assert.equal(signIn.status(), 303);
+			page = await searchContext.newPage();
+			page.on('console', (message) => {
+				if (message.type() === 'error') problems.push(`${page.url()}: ${message.text()}`);
+			});
+			page.on('pageerror', (err) => problems.push(`${page.url()}: ${err.message}`));
+			const searched = [];
+			page.on('request', (request) => {
+				const url = new URL(request.url());
+				if (url.pathname.startsWith('/search') && url.searchParams.has('q')) searched.push(url.searchParams.get('q'));
+			});
+
+			await page.clock.install();
+			await page.goto(app.url + '/search', { waitUntil: 'networkidle' });
+			// Freeze time so the debounce can only fire when the test steps it.
+			await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+			const field = page.getByRole('searchbox', { name: 'Search your library' });
+
+			// A whole word typed quickly sends one search, 280ms after its last key.
+			await field.pressSequentially('Artist 000');
+			await page.clock.runFor(200);
+			assert.equal(new URL(page.url()).searchParams.get('q'), null, 'a search went out before the debounce');
+			assert.deepEqual(searched, [], 'a request went out before the debounce');
+			await page.clock.runFor(81);
+			await page.waitForURL((url) => url.searchParams.get('q') === 'Artist 000', { timeout: 3000 });
+			assert.deepEqual(searched, ['Artist 000'], 'rapid typing sent more than one search');
+
+			// Enter sends the query at once and cancels the pending debounce.
+			await field.fill('Artist 0003');
+			await field.press('Enter');
+			await page.waitForURL((url) => url.searchParams.get('q') === 'Artist 0003', { timeout: 3000 });
+			await page.clock.runFor(500);
+			assert.deepEqual(searched, ['Artist 000', 'Artist 0003'], 'Enter left a duplicate search behind');
+		} finally {
+			await searchContext.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
 describe('star ratings', () => {
 	test('the album and the playing song are rated with a press, and the player\'s stars follow the song', async (t) => {
 		playable(t);
