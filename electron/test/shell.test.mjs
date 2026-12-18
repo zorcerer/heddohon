@@ -574,7 +574,7 @@ describe('the shell', () => {
 		}
 	);
 
-	test('offline downloads store audio in the profile, play it in the Downloads window and go on sign-out', async () => {
+	test('offline downloads store audio in the profile, play it in the offline Downloads view and go on sign-out', async () => {
 		const seen = [];
 		const audio = silentWav(5);
 		const cover = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>');
@@ -665,13 +665,17 @@ describe('the shell', () => {
 			// Nothing below needs the server: close it and let the main window fall into offline mode.
 			await new Promise((done) => testServer.close(done));
 			await page.goto(`${base}/?offline=1`).catch(() => undefined);
-			await page.waitForURL((url) => url.protocol === 'file:');
+			await page.waitForURL((url) => url.protocol === 'heddohon-offline:');
+			await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 860));
+			await page.waitForFunction(() => innerWidth >= 1200);
 			const window = page;
+			assert.equal(await window.locator('nav.rail').isVisible(), true);
+			assert.equal(await window.locator('aside.panel').isVisible(), true);
 			await window.getByRole('heading', { name: 'Downloaded music' }).waitFor();
-			assert.equal(await window.getByRole('button', { name: 'Reconnect', exact: true }).isVisible(), true);
-			const tab = (name) => window.getByRole('button', { name });
+			await window.getByRole('button', { name: 'Reconnect', exact: true }).waitFor();
+			const tab = (name) => window.getByRole('radio', { name });
 			await tab('Albums (1)').waitFor();
-			assert.equal(await tab('Albums (1)').getAttribute('aria-pressed'), 'true');
+			assert.equal(await tab('Albums (1)').getAttribute('aria-checked'), 'true');
 			const row = window.locator('li.collection', { hasText: 'First Album' });
 			await row.getByText(/2 tracks.*OPUS 128 kbps/).waitFor();
 			assert.equal(await window.locator('li.collection', { hasText: 'Playlist One' }).count(), 0);
@@ -687,30 +691,28 @@ describe('the shell', () => {
 			await tab('Albums (1)').click();
 
 			await row.getByRole('button', { name: 'Play', exact: true }).click();
+			await window.waitForFunction((title) => document.querySelector('aside.panel h2.title')?.textContent === title, 'Song A');
 			await window.waitForFunction(() => {
-				const element = document.getElementById('audio');
-				return element && !element.paused && element.currentTime > 0.05;
+				const elements = [...document.querySelectorAll('audio')];
+				return elements.some((element) => element.src.startsWith('heddohon-media://audio/') && !element.paused && element.currentTime > 0.05);
 			});
-			assert.equal(await window.locator('#now-title').textContent(), 'Song A');
+			await waitFor(() => window.locator('aside.panel .art img.current').evaluate((image) => image.complete && image.src.startsWith('heddohon-media://cover/') && image.naturalWidth > 0));
 			await window.getByRole('button', { name: 'Next track' }).click();
-			await window.waitForFunction(() => document.getElementById('now-title')?.textContent === 'Song B');
-			await window.waitForFunction(() => {
-				const element = document.getElementById('audio');
-				return element && !element.paused;
-			});
-			await window.getByRole('button', { name: 'Pause' }).click();
-			await window.waitForFunction(() => document.getElementById('audio')?.paused === true);
+			await window.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song B');
+			await window.waitForFunction(() => [...document.querySelectorAll('audio')].some((element) => element.src.startsWith('heddohon-media://audio/') && !element.paused));
+			await window.getByRole('button', { name: 'Pause', exact: true }).click();
+			await window.waitForFunction(() => [...document.querySelectorAll('audio')].every((element) => element.paused));
 
 			await row.getByRole('button', { name: 'Remove' }).click();
-			await waitFor(async () => (await window.evaluate(() => window.heddohonDownloads.offlineState())).collections.length === 2);
-			await window.waitForFunction(() => document.getElementById('player')?.hidden === true);
+			await waitFor(async () => (await window.evaluate(() => window.heddohonOffline.state())).collections.length === 2);
+			await window.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent !== 'Song A' && document.querySelector('aside.panel h2.title')?.textContent !== 'Song B');
 
 			// Starting again with no server opens the Downloads view with Reconnect.
 			await app.close();
 			({ app, page } = await launch(data));
-			await page.waitForURL((url) => url.protocol === 'file:');
+			await page.waitForURL((url) => url.protocol === 'heddohon-offline:');
 			await page.getByRole('heading', { name: 'Downloaded music' }).waitFor();
-			assert.equal(await page.getByRole('button', { name: 'Reconnect', exact: true }).isVisible(), true);
+			await page.getByRole('button', { name: 'Reconnect', exact: true }).waitFor();
 			await page.locator('li.collection', { hasText: 'Playlist One' }).waitFor();
 		} finally {
 			await app.close();
@@ -838,7 +840,7 @@ describe('the shell', () => {
 			assert.equal(logs.some((line) => line.includes('CORS access restrictions')), false, 'the local stream is silent through the audio graph');
 
 			await page.goto(`${server.url}/offline.html`);
-			await page.waitForURL((url) => url.protocol === 'file:');
+			await page.waitForURL((url) => url.protocol === 'heddohon-offline:');
 			await page.getByRole('heading', { name: 'Downloaded music' }).waitFor();
 			await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
 			await page.waitForURL((url) => url.origin === server.url && url.pathname === '/');

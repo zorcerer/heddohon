@@ -326,6 +326,6 @@ export function songsOf(collection: OfflineCollection): Song[] {
 			lossless: false
 		},
 		replayGain: null,
-		offline: { src: song.src }
+		offline: { src: song.src, cover: collection.cover }
 	}));
 }

@@ -36,9 +36,10 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImage(src: string, cors = false): Promise<HTMLImageElement> {
 	return new Promise((resolve, reject) => {
 		const image = new Image();
+		if (cors) image.crossOrigin = 'anonymous';
 		image.decoding = 'async';
 		image.onload = () => resolve(image);
 		image.onerror = () => reject(new Error(`Could not load ${src}`));
@@ -136,16 +137,20 @@ function analyse(pixels: Uint8ClampedArray): ArtworkColor | null {
  * loaded depends on the display.
  */
 function onPage(coverArt: string): HTMLImageElement | null {
+	const direct = coverArt.startsWith('heddohon-media://');
 	const prefix = `/api/cover/${encodeURIComponent(coverArt)}?`;
 	for (const image of document.images) {
 		if (!image.complete || image.naturalWidth === 0) continue;
-		if ((image.currentSrc || image.src).includes(prefix)) return image;
+		const src = image.currentSrc || image.src;
+		if (direct ? src === coverArt : src.includes(prefix)) return image;
 	}
 	return null;
 }
 
 async function extract(coverArt: string): Promise<ArtworkColor | null> {
-	return colorOfImage(onPage(coverArt) ?? (await loadImage(coverUrl(coverArt, 96))));
+	const direct = coverArt.startsWith('heddohon-media://');
+	const image = onPage(coverArt) ?? (await loadImage(direct ? coverArt : coverUrl(coverArt, 96), direct));
+	return colorOfImage(image);
 }
 
 /**

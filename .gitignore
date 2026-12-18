@@ -27,8 +27,9 @@ vite.config.ts.timestamp-*
 # And the one `npm run dev:mock` keeps
 /.dev-mock-data/
 
-# The desktop app: its own dependencies and what electron-builder makes
+# The desktop app: its own dependencies, the bundled offline page and what electron-builder makes
 /electron/node_modules
+/electron/offline-ui
 /electron/dist
 
 # The Android app: what Gradle makes and caches

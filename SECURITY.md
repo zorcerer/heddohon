@@ -1413,17 +1413,31 @@ Decided on 2026-12-16 for the desktop app (issue #408). The app can keep
 tracks and covers it downloads from the saved server's page in the profile's
 `offline/` folder. The Downloads tab in the main window plays downloaded
 collections through the app's player while the server answers; when the server
-is unreachable the main window opens the limited offline view, with its own
-local player. The web app, PWA and Android app have no offline audio store.
+is unreachable the main window opens the packaged offline Downloads page,
+built from the app's own layout and player and served from the package. The
+web app, PWA and Android app have no offline audio store.
 
 - **Only the saved server's main frame can add, remove or list them.**
   `heddohonOffline` answers `identify`, `state`, `download`, `remove`,
   `cancel` and `openLibrary` only from that frame; a sign-in page on another
-  origin gets null, an error or false. The Downloads tab's file controls
-  (`heddohonDownloads`: state, cancel, open, reveal, saveAs, chooseFolder) and
-  the opening of the tab answer only from that frame or the package's own
-  `downloads.html`. The Downloads window's library calls answer only the
-  package's own `downloads.html`.
+  origin gets null, an error or false. The packaged offline page
+  (`heddohon-offline://ui`) may call `identify`, `state`, `remove`, `cancel`
+  and `reconnect`, and `heddohonOutput` for the computer's audio output;
+  adding a collection stays with the saved server. The Downloads tab's file
+  controls (`heddohonDownloads`: state, cancel, open, reveal, saveAs,
+  chooseFolder) and the opening of the tab answer only from the saved server
+  or the package's own `downloads.html`. The Downloads window's library calls
+  answer only the package's own `downloads.html`.
+- **The offline page is the package's own bundle.** `heddohon-offline://ui`
+  serves only files under the packaged `offline-ui/` directory, built from the
+  same Svelte layout, player, downloads page and stylesheet as the served app.
+  Paths outside that directory answer 404. `/api/*` and
+  `/manifest.webmanifest` answer an empty JSON object with status 200 so the
+  layout's requests and player writes fail quietly; no account data is in the
+  bundle, and the account it displays comes from `offline:state`. The page
+  carries a Content-Security-Policy of `default-src 'none'` with `'self'` for
+  scripts, styles, fonts and connections, and `heddohon-media:` for covers and
+  audio.
 - **The page supplies bounded metadata only.** Track and collection ids,
   titles, artists, album fields, durations, cover ids and one quality choice
   are accepted; text is cut to 300 characters (256 for ids), at most 1,000
@@ -1448,9 +1462,10 @@ local player. The web app, PWA and Android app have no offline audio store.
   id, backend, username and label in `offlineAccount`. Signing out, a
   different account signing in or changing the saved server deletes that
   account's `offline/` folder. While the server is unreachable the app shows
-  its offline page and can open the last account's library; when a page from
-  the server reports no account, the folder is removed. Files are readable by
-  the same operating-system user as the rest of the profile.
+  its offline page and can open the last account's library in the packaged
+  Downloads page; when a page from the server reports no account, the folder
+  is removed. Files are readable by the same operating-system user as the
+  rest of the profile.
 - **No automatic eviction.** The Downloads tab shows the total size and
   removes a collection on request, deleting tracks and covers no other
   collection uses. There is no size cap or age expiry in this first slice;
@@ -1458,16 +1473,16 @@ local player. The web app, PWA and Android app have no offline audio store.
 - **Playback stays local.** The `heddohon-media://` scheme serves only files
   in the active account's manifest, with byte ranges and a sandboxed CSP. It
   is CORS-enabled for the audio graph, and answers only the saved server's
-  origin with `access-control-allow-origin` (other origins get 403). The
-  Downloads tab plays downloaded collections through the app's player, which
-  sends playback reports, saves the queue and reports remote-control state to
-  the server as it does for any track while the server answers. When the
-  server stops answering, the tab opens itself and offers Reconnect; a start
-  with no server and downloaded music loads the package's own `downloads.html`
-  in its offline view. That view's local player sends no scrobbles, playback
-  reports, remote-control messages or queue saves, and reconnecting does not
-  replay them. Its library calls and the Reconnect call use the same own-file
-  checks as the Downloads window.
+  origin and `heddohon-offline://ui` with `access-control-allow-origin` (other
+  origins get 403). The Downloads tab plays downloaded collections through
+  the app's player, which sends playback reports, saves the queue and reports
+  remote-control state to the server as it does for any track while the
+  server answers. When the server stops answering, the tab opens itself and
+  offers Reconnect; a start with no server and downloaded music loads the
+  packaged offline Downloads page, with the same layout and player. Its
+  requests to `/api/*` reach the package's empty answers, so it sends no
+  scrobbles or reports, and reconnecting does not replay them. Its library
+  calls and the Reconnect call use the same origin checks as the main frame.
 
 ## Listening together
 

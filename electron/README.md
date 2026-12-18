@@ -107,16 +107,15 @@ saved server stops answering, the tab opens itself and shows **Reconnect**;
 pressing it loads the server again.
 
 When the server cannot be reached and the active account has downloaded
-music, the main window opens a limited offline Heddohon view: the
-**Downloaded music** tabs and player, with **Reconnect** to load the server
-again. With nothing downloaded, the usual offline page or address screen
-answers instead. Playback in the offline view is local: scrobbles, remote
-control and queue sync stay off until the server answers again. Its player
-uses the same glass panel, cover, title block, transport glyphs and scrubber
-shapes as the app's player, with the downloaded collection as the queue.
-Downloads store the stream the account's server settings send, with the saved
-proxy headers, and leave the server's response headers and attachment
-handling unchanged.
+music, the main window opens the packaged offline Downloads page: the app's
+own layout, rail, Downloads tab and player, served from the Electron package
+at `heddohon-offline://ui`, with **Reconnect** to load the server again. With
+nothing downloaded, the usual offline page or address screen answers instead.
+Playback in the offline view is local: the player receives the downloaded
+collection, and requests to server endpoints reach the package's empty answers
+rather than the server. Downloads store the stream the account's server
+settings send, with the saved proxy headers, and leave the server's response
+headers and attachment handling unchanged.
 
 ## Running it from here
 

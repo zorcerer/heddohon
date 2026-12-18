@@ -44,6 +44,8 @@ const SETUP = path.join(__dirname, 'setup.html');
 const LOGIN = path.join(__dirname, 'login.html');
 const UPDATE = path.join(__dirname, 'update.html');
 const DOWNLOADS = path.join(__dirname, 'downloads.html');
+const OFFLINE_UI = path.join(__dirname, 'offline-ui');
+const OFFLINE_UI_ORIGIN = 'heddohon-offline://ui';
 /** What the server's page may ask the desktop for. `media` is not among them; see where the handlers are set. */
 const ALLOWED_PERMISSIONS = new Set(['speaker-selection', 'fullscreen', 'clipboard-sanitized-write', 'screen-wake-lock']);
 const CHECK_TIMEOUT_MS = 8000;
@@ -80,7 +82,8 @@ protocol.registerSchemesAsPrivileged([
 		scheme: 'heddohon-media',
 		// The app page needs CORS for Web Audio; the handler allows only the saved server's origin.
 		privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
-	}
+	},
+	{ scheme: 'heddohon-offline', privileges: { standard: true, secure: true, supportFetchAPI: true } }
 ]);
 
 // The id Windows groups the window, its taskbar button and its notifications under; the installer's shortcut carries the same.
@@ -246,6 +249,16 @@ function isOwnFile(url, file) {
 	}
 }
 
+/** Whether `url` is the desktop app's bundled offline Downloads page. */
+function isOfflineUi(url) {
+	try {
+		const parsed = new URL(url);
+		return parsed.protocol === 'heddohon-offline:' && parsed.hostname === 'ui';
+	} catch {
+		return false;
+	}
+}
+
 function openOutside(url) {
 	try {
 		const { protocol } = new URL(url);
@@ -274,7 +287,7 @@ function hasOfflineLibrary() {
 /** The limited offline Heddohon view: downloaded music and its player in the main window. */
 function showOfflineLibrary() {
 	if (!win || win.isDestroyed() || !hasOfflineLibrary()) return false;
-	void win.loadFile(DOWNLOADS, { query: { offline: '1' } });
+	void win.loadURL(`${OFFLINE_UI_ORIGIN}/`);
 	return true;
 }
 
@@ -377,7 +390,7 @@ function sendDownloads() {
 function broadcastOfflineState(state = offline?.state() ?? null) {
 	if (!state) return;
 	const winUrl = win && !win.isDestroyed() ? win.webContents.getURL() : '';
-	if (win && !win.isDestroyed() && (isSavedServer(winUrl) || isOwnFile(winUrl, DOWNLOADS))) {
+	if (win && !win.isDestroyed() && (isSavedServer(winUrl) || isOwnFile(winUrl, DOWNLOADS) || isOfflineUi(winUrl))) {
 		win.webContents.send('offline:changed', state);
 	}
 	if (downloadsWindow && !downloadsWindow.isDestroyed()) downloadsWindow.webContents.send('offline:changed', state);
@@ -409,9 +422,12 @@ async function handleOfflineMedia(request) {
 	const kind = url.hostname;
 	const [key, file] = url.pathname.split('/').filter(Boolean);
 	if ((kind !== 'audio' && kind !== 'cover') || !key || !file || !offline) return new Response('Not found', { status: 404 });
-	const allowed = config.server ? originOrNull(config.server) : null;
+	const saved = config.server ? originOrNull(config.server) : null;
 	const origin = request.headers.get('origin');
-	if (origin && origin !== 'null' && (!allowed || origin !== allowed)) return new Response('Forbidden', { status: 403 });
+	if (origin && origin !== 'null' && origin !== OFFLINE_UI_ORIGIN && (!saved || origin !== saved)) {
+		return new Response('Forbidden', { status: 403 });
+	}
+	const allowOrigin = origin && origin !== 'null' ? origin : saved;
 	const info = offline.mediaInfo(key, kind, file);
 	if (!info) return new Response('Not found', { status: 404 });
 	let stat;
@@ -429,7 +445,7 @@ async function handleOfflineMedia(request) {
 		'x-content-type-options': 'nosniff'
 	});
 	// The app's page is an http origin: Web Audio silences a media element whose stream lacks CORS approval.
-	if (allowed) headers.set('access-control-allow-origin', allowed);
+	if (allowOrigin) headers.set('access-control-allow-origin', allowOrigin);
 	const range = parseByteRange(request.headers.get('range'), stat.size);
 	if (range === false) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${stat.size}` } });
 	const start = range ? range.start : 0;
@@ -438,6 +454,61 @@ async function handleOfflineMedia(request) {
 	headers.set('content-length', String(Math.max(0, end - start + 1)));
 	const body = request.method === 'HEAD' || stat.size === 0 ? null : Readable.toWeb(fs.createReadStream(info.path, { start, end }));
 	return new Response(body, { status: range ? 206 : 200, headers });
+}
+
+const OFFLINE_UI_TYPES = {
+	'.html': 'text/html; charset=utf-8',
+	'.js': 'text/javascript; charset=utf-8',
+	'.css': 'text/css; charset=utf-8',
+	'.svg': 'image/svg+xml',
+	'.png': 'image/png',
+	'.woff2': 'font/woff2',
+	'.woff': 'font/woff',
+	'.wav': 'audio/wav',
+	'.json': 'application/json'
+};
+/** The app's own pages' policy, with the local downloaded files allowed. */
+const OFFLINE_UI_CSP =
+	"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; " +
+	"img-src 'self' heddohon-media:; font-src 'self'; media-src 'self' heddohon-media:; connect-src 'self'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+/** The bundled offline Downloads page: the app's own layout and player, served from the package. */
+async function handleOfflineUi(request) {
+	const url = new URL(request.url);
+	if (url.hostname !== 'ui') return new Response('Not found', { status: 404 });
+	// The app's player and layout ask for server data as they do online; answer them empty so nothing logs a failed request.
+	if (url.pathname === '/manifest.webmanifest' || url.pathname.startsWith('/api/')) {
+		return new Response('{}', {
+			status: 200,
+			headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': '2' }
+		});
+	}
+	let relative;
+	try {
+		relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
+	} catch {
+		return new Response('Bad request', { status: 400 });
+	}
+	const root = path.resolve(OFFLINE_UI);
+	const file = path.resolve(root, relative);
+	if (file !== root && !file.startsWith(root + path.sep)) return new Response('Not found', { status: 404 });
+	let stat;
+	try {
+		stat = await fs.promises.stat(file);
+	} catch {
+		return new Response('Not found', { status: 404 });
+	}
+	if (!stat.isFile()) return new Response('Not found', { status: 404 });
+	const ext = path.extname(file).toLowerCase();
+	const headers = {
+		'content-type': OFFLINE_UI_TYPES[ext] ?? 'application/octet-stream',
+		'cache-control': 'no-store',
+		'x-content-type-options': 'nosniff'
+	};
+	if (ext === '.html') headers['content-security-policy'] = OFFLINE_UI_CSP;
+	const body = request.method === 'HEAD' || stat.size === 0 ? null : Readable.toWeb(fs.createReadStream(file));
+	return new Response(body, { status: 200, headers });
 }
 
 function createDownloadsWindow() {
@@ -501,7 +572,7 @@ function showDownloads() {
 				.catch(() => openDownloadsWindow());
 			return;
 		}
-		if (isOwnFile(current, DOWNLOADS)) {
+		if (isOwnFile(current, DOWNLOADS) || isOfflineUi(current)) {
 			if (win.isMinimized()) win.restore();
 			win.show();
 			win.focus();
@@ -784,7 +855,7 @@ async function verifyPending(contents) {
  */
 function confine(contents) {
 	contents.on('will-navigate', (event, url) => {
-		if (isServer(url) || isOwnFile(url, SETUP) || isOwnFile(url, DOWNLOADS)) return;
+		if (isServer(url) || isOwnFile(url, SETUP) || isOwnFile(url, DOWNLOADS) || isOfflineUi(url)) return;
 		const to = originOrNull(url);
 		const from = originOrNull(contents.getURL());
 		if (to && to !== 'null' && (signInOrigins.has(to) || (from && signInOrigins.has(from)))) {
@@ -1503,6 +1574,9 @@ async function coverFor(contents, state) {
 
 /** Whether a call came from the saved server's own page, its main frame. */
 const fromSavedServer = (event) => event.senderFrame === event.sender.mainFrame && isSavedServer(event.senderFrame?.url ?? '');
+/** Whether a call came from the bundled offline Downloads page in the main window. */
+const fromOfflineUi = (event) => event.senderFrame === event.sender.mainFrame && isOfflineUi(event.senderFrame?.url ?? '');
+const fromOfflineApp = (event) => fromSavedServer(event) || fromOfflineUi(event);
 
 /*
  * The switch, kept per computer in the profile's config.json and off until
@@ -1525,7 +1599,7 @@ ipcMain.handle('discord:set', (event, on) => {
  * saved server's page alone.
  */
 ipcMain.handle('output:describe', (event, label) => {
-	if (!fromSavedServer(event)) return null;
+	if (!fromOfflineApp(event)) return null;
 	return describeOutput(typeof label === 'string' ? label.slice(0, 200) : '').catch(() => null);
 });
 
@@ -1619,7 +1693,7 @@ ipcMain.handle('downloads:chooseFolder', (event) => (fromDownloadsControl(event)
 
 /* Offline downloads, answered only to the saved server's main frame or the Downloads window. */
 ipcMain.handle('offline:identify', (event, raw) => {
-	if (!fromSavedServer(event) || !offline) return null;
+	if (!fromOfflineApp(event) || !offline) return null;
 	const state = offline.setAccount(raw);
 	if (state.account) {
 		config.offlineAccount = state.account;
@@ -1630,12 +1704,12 @@ ipcMain.handle('offline:identify', (event, raw) => {
 	}
 	return state;
 });
-ipcMain.handle('offline:state', (event) => (fromSavedServer(event) && offline ? offline.state() : null));
+ipcMain.handle('offline:state', (event) => (fromOfflineApp(event) && offline ? offline.state() : null));
 ipcMain.handle('offline:download', (event, raw) => (fromSavedServer(event) && offline ? offline.download(raw) : { error: 'Not allowed.' }));
 ipcMain.handle('offline:remove', (event, id) =>
-	fromSavedServer(event) && offline ? offline.remove(typeof id === 'string' ? id : '') : { error: 'Not allowed.' }
+	fromOfflineApp(event) && offline ? offline.remove(typeof id === 'string' ? id : '') : { error: 'Not allowed.' }
 );
-ipcMain.handle('offline:cancel', (event, id) => (fromSavedServer(event) && offline ? offline.cancel(typeof id === 'string' ? id : '') : false));
+ipcMain.handle('offline:cancel', (event, id) => (fromOfflineApp(event) && offline ? offline.cancel(typeof id === 'string' ? id : '') : false));
 ipcMain.handle('offline:openLibrary', (event) => {
 	if (!fromSavedServer(event)) return false;
 	showDownloads();
@@ -1643,7 +1717,7 @@ ipcMain.handle('offline:openLibrary', (event) => {
 });
 ipcMain.handle('offline:openOfflineMode', (event) => (fromSavedServer(event) ? showOfflineLibrary() : false));
 ipcMain.handle('offline:reconnect', (event) => {
-	if (!(fromDownloadsPage(event) || fromSavedServer(event)) || !config.server) return false;
+	if (!(fromDownloadsPage(event) || fromOfflineApp(event)) || !config.server) return false;
 	void win?.loadURL(config.server);
 	return true;
 });
@@ -1686,6 +1760,7 @@ if (!app.requestSingleInstanceLock()) {
 		});
 		if (config.offlineAccount) offline.setAccount(config.offlineAccount);
 		protocol.handle('heddohon-media', handleOfflineMedia);
+		protocol.handle('heddohon-offline', handleOfflineUi);
 
 		/*
 		 * Electron has no prompt of its own: what is granted here is granted

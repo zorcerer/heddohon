@@ -98,10 +98,10 @@ export interface Song {
 	addedBy?: { entry: string; name: string };
 	/**
 	 * Set on a track played from the desktop app's downloaded music: its file
-	 * in the app's `heddohon-media://` scheme. The server never sends it and
-	 * the saved queue keeps ids alone.
+	 * and cover in the app's `heddohon-media://` scheme. The server never sends
+	 * it and the saved queue keeps ids alone.
 	 */
-	offline?: { src: string };
+	offline?: { src: string; cover?: string | null };
 }
 
 export interface Album {

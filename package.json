@@ -11,7 +11,8 @@
 	"scripts": {
 		"dev": "vite dev",
 		"dev:mock": "node tests/dev-mock.mjs",
-		"build": "vite build",
+		"build": "vite build && vite build --config vite.offline.config.ts",
+		"build:offline-ui": "vite build --config vite.offline.config.ts",
 		"preview": "vite preview",
 		"start": "node build/index.js",
 		"prepare": "svelte-kit sync || echo ''",

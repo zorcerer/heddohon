@@ -97,7 +97,7 @@
 	 */
 	let duotone = $state<string | null>(null);
 	$effect(() => {
-		const coverArt = song?.coverArt ?? null;
+		const coverArt = song?.offline?.cover ?? song?.coverArt ?? null;
 		const drawn = page.data.settings?.theme === 'terminal' && page.data.settings?.playerArt === 'duotone';
 		if (!drawn) return;
 		let current = true;
@@ -483,7 +483,7 @@
 										<Icon name="grip" size={14} />
 									</button>
 									<button class="row-art" onclick={() => player.jumpTo(index)} aria-label="Play {track.title}">
-										<Cover coverArt={track.coverArt} size={96} alt="" radius="var(--r-sm)" />
+										<Cover coverArt={track.coverArt} offlineSrc={track.offline?.cover ?? null} size={96} alt="" radius="var(--r-sm)" />
 										<span class="row-play"><Icon name="play" size={12} /></span>
 									</button>
 									<span class="row-text">
@@ -553,6 +553,7 @@
 				-->
 				<Cover
 					coverArt={song?.coverArt ?? null}
+					offlineSrc={song?.offline?.cover ?? null}
 					size={768}
 					alt=""
 					radius="var(--r-xl) var(--r-xl) 0 0"
