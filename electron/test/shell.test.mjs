@@ -766,6 +766,10 @@ describe('the shell', () => {
 				await page.getByRole('heading', { name: 'Downloaded music' }).waitFor();
 				const reconnect = page.getByRole('button', { name: 'Reconnect', exact: true });
 				await reconnect.waitFor();
+				await page.getByRole('radio', { name: 'Albums (0)' }).click();
+				await page.getByText('No albums downloaded.').waitFor();
+				await page.getByRole('radio', { name: 'Singles (1)' }).click();
+				await page.locator('li.collection', { hasText: 'Song 1a' }).waitFor();
 				await page.evaluate(() => {
 					window.fetch = window.__hhFetch;
 				});
