@@ -701,6 +701,60 @@ describe('the settings tabs', () => {
 	});
 });
 
+describe('finding a setting', () => {
+	test('searches every tab, shows the command-line path, and opens the section with the keyboard', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const find = page.getByRole('searchbox', { name: 'Find a setting' });
+			assert.ok(await find.isVisible());
+
+			// A label inside a card on another tab finds it, with the path `cd` uses.
+			await find.fill('volume normal');
+			const listed = page.locator('#settings-found .found a');
+			assert.equal(await listed.count(), 1);
+			assert.match(await listed.first().innerText(), /Playback/);
+			assert.match(await listed.first().innerText(), /~\/settings\/playback/);
+
+			// Escape clears the field and puts the tabs back.
+			await find.press('Escape');
+			assert.equal(await find.inputValue(), '');
+			assert.equal(await page.locator('#settings-found').count(), 0);
+
+			// Enter opens the first match, switching tabs and focusing the heading.
+			await find.fill('transcoding');
+			await find.press('Enter');
+			await page.waitForURL(/\/settings\?tab=playback#transcoding$/);
+			const transcoding = page.getByRole('heading', { name: 'Transcoding', exact: true });
+			assert.ok(await transcoding.isVisible());
+			assert.equal(await transcoding.evaluate((el) => el === document.activeElement), true);
+			const playback = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true }).first();
+			assert.equal(await playback.getAttribute('aria-current'), 'page');
+			assert.equal(await find.inputValue(), '');
+
+			// The arrow keys move between the field and the results; Escape returns.
+			await find.fill('history');
+			await find.press('ArrowDown');
+			const first = page.locator('#settings-found .found a').first();
+			assert.equal(await first.evaluate((el) => el === document.activeElement), true);
+			await page.keyboard.press('ArrowUp');
+			assert.equal(await find.evaluate((el) => el === document.activeElement), true);
+
+			await find.fill('zzzz');
+			await page.getByText('No settings match.').waitFor();
+			await find.press('Escape');
+			assert.equal(await find.inputValue(), '');
+
+			// The existing tabs still switch after a search.
+			await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Look', exact: true }).click();
+			assert.ok(await page.getByRole('heading', { name: 'Appearance', exact: true }).isVisible());
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
 describe('the signed-in browsers list', () => {
 	test('shows five browsers and the rest on a press, with this browser always listed', async () => {
 		const phones = [];
