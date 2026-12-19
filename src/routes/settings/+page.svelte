@@ -505,6 +505,126 @@
 	const group = $derived(groups.find((entry) => entry.sections.some((section) => section.id === shown)) ?? groups[0]);
 
 	/*
+	 * The search field above the tabs (#413). The settings cards are the
+	 * sections it finds, each by its heading and the labels inside it, and its
+	 * command-line path is shown beside it. It searches every tab without
+	 * leaving this page.
+	 */
+	interface FoundSection {
+		id: string;
+		tab: Tab;
+		label: string;
+		path: string;
+		terms: string;
+	}
+	let settingsBody = $state<HTMLElement | null>(null);
+	let findInput = $state<HTMLInputElement | null>(null);
+	let findQuery = $state('');
+	let found = $state<FoundSection[]>([]);
+
+	const fold = (text: string) =>
+		text
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.replace(/\s+/g, ' ')
+			.trim()
+			.toLowerCase();
+
+	function allSections(): FoundSection[] {
+		if (!settingsBody) return [];
+		const sections: FoundSection[] = [];
+		for (const element of settingsBody.querySelectorAll<HTMLElement>('section[data-settings-tab]')) {
+			const sectionTab = element.dataset.settingsTab as Tab;
+			const heading = element.querySelector<HTMLElement>('.group-head h2');
+			const label = fold(heading?.textContent ?? '');
+			if (!element.id || !label || !offered(sectionTab)) continue;
+			const path = `~/settings/${sectionTab}`;
+			const terms = fold(
+				[
+					label,
+					path,
+					element.id.replace(/-/g, ' '),
+					...[...element.querySelectorAll('.subhead, .label, dt')].map((node) => node.textContent ?? '')
+				].join(' ')
+			);
+			sections.push({
+				id: element.id,
+				tab: sectionTab,
+				label: heading?.textContent?.replace(/\s+/g, ' ').trim() ?? label,
+				path,
+				terms
+			});
+		}
+		return sections;
+	}
+
+	function findSections() {
+		const words = fold(findQuery)
+			.split(/[^a-z0-9]+/)
+			.filter(Boolean);
+		found = words.length === 0 ? [] : allSections().filter((section) => words.every((word) => section.terms.includes(word)));
+	}
+
+	function typeFind(event: Event) {
+		findQuery = (event.currentTarget as HTMLInputElement).value;
+		findSections();
+	}
+
+	function resultLinks(): HTMLAnchorElement[] {
+		return [...(document.getElementById('settings-found')?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])];
+	}
+
+	function keyFind(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			findQuery = '';
+			found = [];
+			return;
+		}
+		if (found.length === 0) return;
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			resultLinks()[0]?.focus();
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+			void openSection(found[0]);
+		}
+	}
+
+	function keyResult(event: KeyboardEvent, index: number) {
+		const links = resultLinks();
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			findQuery = '';
+			found = [];
+			findInput?.focus();
+		} else if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			links[index + 1]?.focus();
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			if (index === 0) findInput?.focus();
+			else links[index - 1]?.focus();
+		}
+	}
+
+	async function openSection(section: FoundSection, event?: MouseEvent) {
+		if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)) return;
+		event?.preventDefault();
+		findQuery = '';
+		found = [];
+		tab = section.tab;
+		await goto(`?tab=${section.tab}#${section.id}`, { shallow: true, replace: true, state: page.state });
+		await tick();
+		const target = document.getElementById(section.id);
+		if (!target) return;
+		const heading = target.querySelector<HTMLElement>('.group-head h2');
+		heading?.setAttribute('tabindex', '-1');
+		target.scrollIntoView({ block: 'start' });
+		heading?.focus({ preventScroll: true });
+	}
+
+	/*
 	 * The features that are off and that this administrator has not been told
 	 * of (`features.ts`): a dot on the Server tab, as on the rail's link here
 	 * (`notices.svelte.ts`), until the tab is opened, which marks them seen.
@@ -590,6 +710,8 @@
 		// A modified click opens the tab's link as a link would.
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
 		event.preventDefault();
+		findQuery = '';
+		found = [];
 		tab = next;
 		goto(`?tab=${next}`, { shallow: true, replace: true, state: page.state });
 	}
@@ -876,6 +998,44 @@
 
 	<div class="layout">
 		<div class="side">
+			<div class="find" role="search">
+				<input
+					class="hh-input"
+					type="search"
+					bind:this={findInput}
+					value={findQuery}
+					placeholder="Find a setting"
+					aria-label="Find a setting"
+					aria-controls={findQuery.trim().length > 0 ? 'settings-found' : undefined}
+					autocomplete="off"
+					oninput={typeFind}
+					onkeydown={keyFind}
+				/>
+				{#if findQuery.trim().length > 0}
+					<div id="settings-found">
+						{#if found.length === 0}
+							<p class="find-empty hh-muted" role="status">No settings match.</p>
+						{:else}
+							<ul class="found" aria-label="Settings found">
+								{#each found as section, index (section.id)}
+									<li>
+										<a
+											href="?tab={section.tab}#{section.id}"
+											data-sveltekit-reset="false"
+											data-sveltekit-preload-data="false"
+											onclick={(event) => void openSection(section, event)}
+											onkeydown={(event) => keyResult(event, index)}
+										>
+											<span>{section.label}</span>
+											<span class="find-path hh-numeric">{section.path}</span>
+										</a>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+				{/if}
+			</div>
 			<nav class="tabs" class:measured={tabMeasured} aria-label="Settings" bind:this={tabRow}>
 				<span
 					class="marker"
@@ -939,7 +1099,7 @@
 			{/if}
 		</div>
 
-		<div class="body">
+		<div class="body" bind:this={settingsBody}>
 			{#if form?.saved}
 				<FadeContent duration={300} threshold={0}>
 					<p class="saved" role="status">Settings saved.</p>
@@ -964,7 +1124,7 @@
 					};
 				}}
 			>
-				<section class="hh-card hh-glass group" hidden={shown !== 'appearance'}>
+				<section class="hh-card hh-glass group" id="appearance" data-settings-tab="appearance" hidden={shown !== 'appearance'}>
 					<div class="group-head">
 						<h2>Appearance</h2>
 					</div>
@@ -1067,7 +1227,7 @@
 					{/if}
 				</section>
 
-				<section class="hh-card hh-glass group" hidden={shown !== 'playback'}>
+				<section class="hh-card hh-glass group" id="playback" data-settings-tab="playback" hidden={shown !== 'playback'}>
 					<div class="group-head">
 						<h2>Playback</h2>
 					</div>
@@ -1129,7 +1289,7 @@
 					</label>
 				</section>
 
-				<section class="hh-card hh-glass group" hidden={shown !== 'playback'}>
+				<section class="hh-card hh-glass group" id="transcoding" data-settings-tab="playback" hidden={shown !== 'playback'}>
 					<div class="group-head">
 						<h2>Transcoding</h2>
 					</div>
@@ -1162,7 +1322,7 @@
 				applied as they are changed. Outside the save form; its inputs have no
 				names either way.
 			-->
-			<section class="hh-card hh-glass group" id="this-browser" hidden={shown !== 'playback'}>
+			<section class="hh-card hh-glass group" id="this-browser" data-settings-tab="playback" hidden={shown !== 'playback'}>
 				<div class="group-head">
 					<h2>This browser</h2>
 				</div>
@@ -1292,7 +1452,7 @@
 			</section>
 
 			<!-- Outside the save form: nothing here is posted with it. -->
-			<section class="hh-card hh-glass group" id="home-page" hidden={shown !== 'appearance'}>
+			<section class="hh-card hh-glass group" id="home-page" data-settings-tab="appearance" hidden={shown !== 'appearance'}>
 				<div class="group-head">
 					<h2>Home page</h2>
 				</div>
@@ -1335,7 +1495,7 @@
 				</ol>
 			</section>
 
-			<section class="hh-card hh-glass group" id="install" hidden={shown !== 'appearance'}>
+			<section class="hh-card hh-glass group" id="install" data-settings-tab="appearance" hidden={shown !== 'appearance'}>
 				<div class="group-head">
 					<h2>Install the app</h2>
 				</div>
@@ -1367,7 +1527,7 @@
 				{/if}
 			</section>
 
-			<section class="hh-card hh-glass group" hidden={shown !== 'account'}>
+			<section class="hh-card hh-glass group" id="session" data-settings-tab="account" hidden={shown !== 'account'}>
 				<div class="group-head">
 					<h2>Session &amp; security</h2>
 				</div>
@@ -1487,7 +1647,7 @@
 
 			<!-- The account's second factors; see `twofactor.ts`. Mounted while shown,
 			     since it reads them from the server when it starts. -->
-			<section class="hh-card hh-glass group" id="security" hidden={shown !== 'security'}>
+			<section class="hh-card hh-glass group" id="security" data-settings-tab="security" hidden={shown !== 'security'}>
 				<div class="group-head">
 					<h2>Two-step sign-in</h2>
 				</div>
@@ -1499,7 +1659,7 @@
 			<!-- Only where the music server keeps more than one library (issue #365). -->
 			{#await data.libraries then libraries}
 				{#if libraries && libraries.length > 1}
-					<section class="hh-card hh-glass group" id="libraries" hidden={shown !== 'account'}>
+					<section class="hh-card hh-glass group" id="libraries" data-settings-tab="account" hidden={shown !== 'account'}>
 						<div class="group-head">
 							<h2>Libraries</h2>
 						</div>
@@ -1519,7 +1679,7 @@
 
 			<!-- Only where the operator has left it on; see `HEDDOHON_LISTENERS`. -->
 			{#if profile}
-				<section class="hh-card hh-glass group" id="listening" hidden={shown !== 'account'}>
+				<section class="hh-card hh-glass group" id="listening" data-settings-tab="account" hidden={shown !== 'account'}>
 					<div class="group-head">
 						<h2>Listening now</h2>
 					</div>
@@ -1604,7 +1764,7 @@
 			     with Last.fm or ListenBrainz turned on. -->
 			{#await data.scrobblerLinks then links}
 				{#if links && (links.lastfm.available || links.listenbrainz.available)}
-					<section class="hh-card hh-glass group" id="scrobbling" hidden={shown !== 'connections'}>
+					<section class="hh-card hh-glass group" id="scrobbling" data-settings-tab="connections" hidden={shown !== 'connections'}>
 						<div class="group-head">
 							<h2>Scrobbling</h2>
 						</div>
@@ -1679,7 +1839,7 @@
 
 			<!-- Only where the operator has turned one of them on; see `integrations.ts`. -->
 			{#if data.integrations.offered.discord || data.integrations.offered.listenbrainz}
-				<section class="hh-card hh-glass group" id="activity" hidden={shown !== 'connections'}>
+				<section class="hh-card hh-glass group" id="activity" data-settings-tab="connections" hidden={shown !== 'connections'}>
 					<div class="group-head">
 						<h2>Your plays, elsewhere</h2>
 					</div>
@@ -1767,7 +1927,7 @@
 
 			{#if data.nowPlaying}
 				{@const madeLink = form && 'nowPlayingToken' in form ? form.nowPlayingToken : null}
-				<section class="hh-card hh-glass group" id="now-playing" hidden={shown !== 'account'}>
+				<section class="hh-card hh-glass group" id="now-playing" data-settings-tab="account" hidden={shown !== 'account'}>
 					<div class="group-head">
 						<h2>Now-playing link</h2>
 					</div>
@@ -1817,7 +1977,7 @@
 				{@const mcp = data.mcp}
 				{@const made = form && 'mcpToken' in form ? form.mcpToken : null}
 				{#if mcp.admin}
-					<section class="hh-card hh-glass group" id="assistants-server" hidden={shown !== 'ai'}>
+					<section class="hh-card hh-glass group" id="assistants-server" data-settings-tab="ai" hidden={shown !== 'ai'}>
 						<div class="group-head">
 							<h2>AI assistants on this server</h2>
 						</div>
@@ -1857,7 +2017,7 @@
 				{/if}
 
 				{#if mcp.on || mcp.tokens.length > 0}
-					<section class="hh-card hh-glass group" id="assistants" hidden={shown !== 'ai'}>
+					<section class="hh-card hh-glass group" id="assistants" data-settings-tab="ai" hidden={shown !== 'ai'}>
 						<div class="group-head">
 							<h2>AI assistants</h2>
 						</div>
@@ -1958,7 +2118,7 @@
 			<!-- Kept while sharing is off if the account still has links, so they can
 			     be withdrawn before the operator turns it back on. -->
 			{#if data.sharing || data.shares.length > 0}
-			<section class="hh-card hh-glass group" hidden={shown !== 'sharing'}>
+			<section class="hh-card hh-glass group" id="sharing" data-settings-tab="sharing" hidden={shown !== 'sharing'}>
 				<div class="group-head">
 					<h2>Shared links</h2>
 				</div>
@@ -2047,7 +2207,7 @@
 			</section>
 			{/if}
 
-			<section class="hh-card hh-glass group" hidden={shown !== 'storage'}>
+			<section class="hh-card hh-glass group" id="cover-cache" data-settings-tab="storage" hidden={shown !== 'storage'}>
 				<div class="group-head">
 					<h2>Cover cache</h2>
 				</div>
@@ -2152,7 +2312,7 @@
 				rows.
 			-->
 			{#if data.isAdmin}
-				<section class="hh-card hh-glass group" id="backup" hidden={shown !== 'storage'}>
+				<section class="hh-card hh-glass group" id="backup" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>Database backup</h2>
 					</div>
@@ -2171,7 +2331,7 @@
 			{/if}
 
 			{#if report}
-				<section class="hh-card hh-glass group" id="library-report" hidden={shown !== 'storage'}>
+				<section class="hh-card hh-glass group" id="library-report" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>Library report</h2>
 					</div>
@@ -2277,7 +2437,7 @@
 			-->
 			{#if data.server}
 				{@const server = data.server}
-				<section class="hh-card hh-glass group" id="server" hidden={shown !== 'storage'}>
+				<section class="hh-card hh-glass group" id="server" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>This server</h2>
 					</div>
@@ -2350,7 +2510,7 @@
 			{/if}
 
 			{#if data.features}
-				<section class="hh-card hh-glass group" id="features" hidden={shown !== 'storage'}>
+				<section class="hh-card hh-glass group" id="features" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>Features</h2>
 					</div>
@@ -2389,7 +2549,7 @@
 
 			{#if data.analysis}
 				<!-- What the job is doing, and its controls. Mounted while shown, since it asks the server every 5 seconds. -->
-				<section class="hh-card hh-glass group" id="analysis" hidden={shown !== 'analysis'}>
+				<section class="hh-card hh-glass group" id="analysis" data-settings-tab="analysis" hidden={shown !== 'analysis'}>
 					<div class="group-head">
 						<h2>Sound analysis</h2>
 					</div>
@@ -2404,7 +2564,7 @@
 					The account sound analysis reads the library as (`analysis/account.ts`).
 					Its password goes to the server once and is not shown again.
 				-->
-				<section class="hh-card hh-glass group" id="analysis-account" hidden={shown !== 'analysis'}>
+				<section class="hh-card hh-glass group" id="analysis-account" data-settings-tab="analysis" hidden={shown !== 'analysis'}>
 					<div class="group-head">
 						<h2>Account</h2>
 					</div>
@@ -2482,7 +2642,7 @@
 				</section>
 			{/if}
 
-			<section class="hh-card hh-glass group" hidden={shown !== 'history'}>
+			<section class="hh-card hh-glass group" id="history" data-settings-tab="history" hidden={shown !== 'history'}>
 				<div class="group-head">
 					<h2>Listening history</h2>
 				</div>
@@ -2653,6 +2813,57 @@
 		display: grid;
 		gap: var(--space-4);
 		align-content: start;
+	}
+
+	/* The settings search (#413): above the tabs, on the phone and down the side. */
+	.find {
+		display: grid;
+		gap: var(--space-2);
+	}
+
+	.find input {
+		min-width: 0;
+		width: 100%;
+		font-size: 0.8125rem;
+	}
+
+	.find-empty {
+		margin: 0;
+		padding: 0.35rem 0.55rem;
+		font-size: 0.8125rem;
+	}
+
+	.found {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 2px;
+	}
+
+	.found a {
+		display: grid;
+		gap: 0.1rem;
+		padding: 0.4rem 0.55rem;
+		border-radius: var(--r-md);
+		color: var(--text-default);
+		font-size: 0.8125rem;
+		line-height: 1.25;
+		transition:
+			color var(--transition),
+			background var(--transition);
+	}
+
+	.found a:hover,
+	.found a:focus-visible {
+		color: var(--text-strong);
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
+	}
+
+	.find-path {
+		color: var(--text-faint);
+		font-size: 0.6875rem;
+		overflow-wrap: anywhere;
 	}
 
 	/* Under the side list only; on a narrow page the chips hold the sections. */
