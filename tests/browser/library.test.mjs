@@ -531,6 +531,55 @@ describe('the volume slider', () => {
 		}
 		assert.deepEqual(problems, []);
 	});
+
+	test('is kept per device and not synced across browsers', async () => {
+		const first = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		const second = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		try {
+			for (const device of [first, second]) {
+				const signIn = await device.request.post(`${app.url}/login`, {
+					form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+					headers: { origin: app.url, accept: 'text/html' },
+					maxRedirects: 0
+				});
+				assert.equal(signIn.status(), 303);
+			}
+			const left = await first.newPage();
+			const right = await second.newPage();
+			await left.goto(app.url + '/albums', { waitUntil: 'networkidle' });
+			await right.goto(app.url + '/albums', { waitUntil: 'networkidle' });
+			const level = async (page) =>
+				parseInt((await page.locator('[role="slider"][aria-label="Volume"]').getAttribute('aria-valuetext')) ?? '', 10);
+			const clickAt = async (page, fraction) => {
+				const box = await page.locator('[role="slider"][aria-label="Volume"]').boundingBox();
+				await page.mouse.click(box.x + box.width * fraction, box.y + box.height / 2);
+				await page.waitForFunction(() => localStorage.getItem('heddohon:volume') !== null);
+			};
+			assert.equal(await level(left), 85);
+			assert.equal(await level(right), 85);
+
+			await clickAt(left, 0.5);
+			const leftLevel = await level(left);
+			assert.ok(Math.abs(leftLevel - 50) < 10, `the slider landed at ${leftLevel}`);
+
+			// The other browser of the same account keeps its own level.
+			await right.reload({ waitUntil: 'networkidle' });
+			assert.equal(await level(right), 85);
+			await clickAt(right, 0.25);
+			const rightLevel = await level(right);
+			assert.ok(Math.abs(rightLevel - 25) < 10, `the slider landed at ${rightLevel}`);
+
+			await left.reload({ waitUntil: 'networkidle' });
+			assert.equal(await level(left), leftLevel);
+			await right.reload({ waitUntil: 'networkidle' });
+			assert.equal(await level(right), rightLevel);
+			await left.close();
+			await right.close();
+		} finally {
+			await second.close();
+			await first.close();
+		}
+	});
 });
 
 describe('a volume limit on the server', () => {
@@ -545,6 +594,7 @@ describe('a volume limit on the server', () => {
 		const limited = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_VOLUME_LIMIT: '50' } });
 		const view = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 		const visitor = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+		await view.addInitScript(() => localStorage.setItem('heddohon:volume', '1'));
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(6) };
 		try {
 			const signIn = await view.request.post(`${limited.url}/login`, {
@@ -554,7 +604,7 @@ describe('a volume limit on the server', () => {
 			});
 			assert.equal(signIn.status(), 303);
 			const saved = await view.request.patch(`${limited.url}/api/settings`, {
-				data: { volume: 1, transition: 'crossfade', crossfadeSeconds: 3, crossfadeWithinAlbum: true, installCardDismissed: true, aurora: 'off' },
+				data: { transition: 'crossfade', crossfadeSeconds: 3, crossfadeWithinAlbum: true, installCardDismissed: true, aurora: 'off' },
 				headers: { origin: limited.url }
 			});
 			assert.equal(saved.status(), 200);
