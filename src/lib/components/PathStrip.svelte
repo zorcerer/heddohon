@@ -105,10 +105,11 @@
 		justify-content: space-between;
 		gap: var(--space-4);
 		margin: calc(var(--space-5) * -1) calc(var(--space-5) * -1) var(--space-5);
-		padding: 0.4rem var(--space-4);
+		padding: 0.45rem var(--space-4);
 		background: var(--bg-surface);
-		border-bottom: 1px solid var(--border-strong);
+		border-bottom: 1px solid var(--border-hairline);
 		border-radius: var(--r-xl) var(--r-xl) 0 0;
+		font-family: var(--font-mono);
 		font-size: 0.75rem;
 		color: var(--text-muted);
 	}

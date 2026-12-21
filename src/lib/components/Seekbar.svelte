@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
 	 * A scrub bar: Svelte Bits' ElasticSlider, which stretches like a band when
-	 * dragged past an end. Terminal's bar is a row of cells and keeps its
-	 * length there (`transform: none` below). The row does not swell under the
+	 * dragged past an end. Terminal's rounded bar keeps its length there
+	 * (`transform: none` below). The row does not swell under the
 	 * pointer; in Liquid the bar alone thickens, as Apple's does. It reports a
 	 * position when it is let go, or at once from the keys, and draws the
 	 * buffered-ahead band.
@@ -93,42 +93,37 @@
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
 	/*
-	 * A row of segments, 6px with 2px between, at one height: the played ones in
-	 * the accent over the buffered ones over the rest. The three share an origin,
-	 * so their segments coincide. The swell keeps the height.
+	 * A slim rounded bar: a 6px track with the buffered and played portions
+	 * lying on the same origin, as in a modern player's scrubber. The bar keeps
+	 * its length when a drag is held past either end: the stretch is written on
+	 * the wrapper as an inline transform by ElasticSlider, and the other themes
+	 * keep it.
 	 */
 	:global([data-theme='terminal'] .seek .slider-track-wrapper) {
-		height: 0.5rem !important;
+		height: 6px !important;
 		margin: 0 !important;
+		transform: none !important;
 	}
 
 	:global([data-theme='terminal'] .seek .slider-track) {
-		border-radius: 0;
-		background: repeating-linear-gradient(to right, var(--bg-active) 0 6px, transparent 6px 8px);
+		overflow: hidden;
+		border-radius: var(--r-pill);
+		background: var(--bg-active);
 	}
 
 	:global([data-theme='terminal'] .seek .slider-buffered),
 	:global([data-theme='terminal'] .seek .slider-range) {
-		border-radius: 0;
+		border-radius: var(--r-pill);
 		background: none;
 		background-size: 100vw 100%;
 	}
 
 	:global([data-theme='terminal'] .seek .slider-buffered) {
-		background-image: repeating-linear-gradient(to right, var(--border-strong) 0 6px, transparent 6px 8px);
+		background-image: linear-gradient(var(--border-strong), var(--border-strong));
 	}
 
 	:global([data-theme='terminal'] .seek .slider-range) {
-		background-image: repeating-linear-gradient(to right, var(--accent) 0 6px, transparent 6px 8px);
-	}
-
-	/*
-	 * The cells keep their length when a drag is held past either end. The
-	 * stretch is written on the wrapper as an inline transform by
-	 * ElasticSlider, and the other themes keep it.
-	 */
-	:global([data-theme='terminal'] .seek .slider-track-wrapper) {
-		transform: none !important;
+		background-image: linear-gradient(var(--accent), var(--accent));
 	}
 
 	/* ── Phosphor ────────────────────────────────────────────────────────────── */

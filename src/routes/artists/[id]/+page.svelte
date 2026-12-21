@@ -321,16 +321,4 @@
 		}
 	}
 
-	/* ── Terminal ────────────────────────────────────────────────────────────── */
-
-	/* The spacing of the album page's actions: words between brackets want more
-	   room between them than buttons with a face. */
-	:global([data-theme='terminal']) .actions {
-		gap: var(--space-1) var(--space-4);
-		flex-wrap: wrap;
-	}
-
-	:global([data-theme='terminal']) .actions .hh-button--primary {
-		margin-inline-end: var(--space-1);
-	}
 </style>

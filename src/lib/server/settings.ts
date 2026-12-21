@@ -85,9 +85,9 @@ export interface UserSettings {
 	/** The dot grid behind the page in Terminal. See `[data-dots]` in terminal.css. */
 	dots: (typeof DOTS)[number];
 	/**
-	 * The player's artwork in Terminal: dissolved into the dot grid at its foot
-	 * (`dither`), faded as Liquid fades it (`plain`), crossed by scanlines, or
-	 * in two tones, the accent and black. See `[data-art]` in
+	 * The player's artwork in Terminal: faded plainly into the panel (`plain`,
+	 * the default), dissolved into the dot grid at its foot (`dither`), crossed
+	 * by scanlines, or in two tones, the accent and black. See `[data-art]` in
 	 * `NowPlayingPanel.svelte`.
 	 */
 	playerArt: (typeof PLAYER_ART)[number];
@@ -244,7 +244,7 @@ const DEFAULT_SETTINGS: UserSettings = {
 	scheme: 'heddohon',
 	accent: 'artwork',
 	dots: 'faint',
-	playerArt: 'scanlines',
+	playerArt: 'plain',
 	volume: 0.85,
 	transition: 'gapless',
 	crossfadeSeconds: 4,

@@ -1193,7 +1193,7 @@
 							name="font"
 							bind:value={settings.font}
 							options={[
-								{ value: 'manrope', label: settings.theme === 'terminal' ? 'JetBrains Mono' : settings.theme === 'phosphor' ? 'Barlow' : 'Manrope' },
+								{ value: 'manrope', label: settings.theme === 'terminal' ? 'Geist' : settings.theme === 'phosphor' ? 'Barlow' : 'Manrope' },
 								...FONTS
 							]}
 						/>
@@ -2995,6 +2995,25 @@
 		background: color-mix(in srgb, var(--accent) 14%, transparent);
 	}
 
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	/* Quiet section hierarchy and a soft accent for the chosen chip. */
+	:global([data-theme='terminal']) .group-head h2 {
+		font-size: 1rem;
+		font-weight: 600;
+	}
+
+	:global([data-theme='terminal']) .label {
+		color: var(--text-default);
+		font-size: 0.875rem;
+	}
+
+	:global([data-theme='terminal']) .chip.active {
+		border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
+		color: var(--accent);
+	}
+
 	/* `.group` and `form` set `display`, which the `hidden` attribute alone does not win against. */
 	[hidden] {
 		display: none !important;
@@ -3606,58 +3625,4 @@
 		}
 	}
 
-	/* ── Terminal ────────────────────────────────────────────────────────────── */
-
-	/* The keys that move a shelf are glyphs alone: square, without the
-	   brackets a labelled button takes, as a shelf's own arrows are. */
-	:global([data-theme='terminal']) .step {
-		border-radius: var(--r-sm);
-		color: var(--text-muted);
-	}
-
-	:global([data-theme='terminal']) .step::before,
-	:global([data-theme='terminal']) .step::after {
-		content: none;
-	}
-
-	/* The tab that is open: the accent, on a rule of it. The other themes light
-	   the label, and this one has no glow to do it with. */
-	/* The buttons' corner: Terminal's pill radius is 3px, which reads as square. */
-	:global([data-theme='terminal']) .chip {
-		border-radius: var(--r-md);
-	}
-
-	:global([data-theme='terminal']) .chip.active {
-		background: var(--accent-quiet);
-	}
-
-	:global([data-theme='terminal']) .tab.active {
-		color: var(--accent);
-	}
-
-	:global([data-theme='terminal']) .marker,
-	:global([data-theme='terminal']) .tabs:not(.measured) .tab.active {
-		box-shadow: inset 0 -2px 0 var(--accent);
-	}
-
-	:global([data-theme='terminal']) .marker.settled {
-		transition:
-			translate var(--dur-state) var(--ease-out),
-			width var(--dur-state) var(--ease-out),
-			height var(--dur-state) var(--ease-out),
-			opacity var(--dur-hover) var(--ease-out);
-	}
-
-	/* In the side list the open tab is a rounded block of the accent, as the
-	   buttons are, with the rule along its left edge. */
-	@container (min-width: 50rem) {
-		:global([data-theme='terminal']) .marker,
-		:global([data-theme='terminal']) .tabs:not(.measured) .tab.active {
-			box-shadow: inset 2px 0 0 var(--accent);
-		}
-
-		:global([data-theme='terminal']) .sub.active {
-			color: var(--accent);
-		}
-	}
 </style>

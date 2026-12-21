@@ -416,9 +416,4 @@
 		border-radius: var(--r-md);
 	}
 
-	/* A glyph alone, so Terminal draws no brackets round it. */
-	:global([data-theme='terminal']) .remove::before,
-	:global([data-theme='terminal']) .remove::after {
-		content: none;
-	}
 </style>

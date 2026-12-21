@@ -34,8 +34,8 @@
 
 	/*
 	 * The button names the line and its shortcut, so it is found without the
-	 * README. Until the line has been opened once in this browser it is drawn in
-	 * the accent and glows three times; after that it is drawn as the strip is.
+	 * README. Until the line has been opened once in this browser it is marked
+	 * as fresh; after that it is drawn as the strip is.
 	 */
 	const KNOWN_KEY = 'hh-command-known';
 	let known = $state(true);
@@ -107,7 +107,7 @@
 			try {
 				localStorage.setItem(KNOWN_KEY, '1');
 			} catch {
-				// Private browsing: it glows again next time.
+				// Private browsing: it is marked as fresh again next time.
 			}
 		}
 	}
@@ -356,12 +356,15 @@
 	/* Under the strip, across the pane, as the strip is. */
 	.panel {
 		position: absolute;
-		top: 100%;
-		left: 0;
-		right: 0;
+		top: calc(100% + 0.3rem);
+		left: var(--space-2);
+		right: var(--space-2);
 		z-index: 4;
+		overflow: hidden;
 		background: var(--bg-surface);
-		border-bottom: 1px solid var(--border-strong);
+		border: 1px solid var(--border-hairline);
+		border-radius: var(--r-lg);
+		box-shadow: var(--float-shadow);
 	}
 
 	.refused {
@@ -388,8 +391,8 @@
 
 	li.selected,
 	li:hover {
-		background: var(--accent);
-		color: var(--bg-base);
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+		color: var(--text-strong);
 	}
 
 	.text {
@@ -418,16 +421,17 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.6ch;
-		padding: 0.1rem 0.3rem 0.1rem 0.6ch;
-		border: 1px solid var(--border-strong);
-		border-radius: var(--r-sm);
-		background: none;
+		padding: 0.15rem 0.55rem 0.15rem 0.65ch;
+		border: 1px solid var(--border-hairline);
+		border-radius: var(--r-pill);
+		background: var(--bg-raised);
 		color: var(--text-muted);
 		font: inherit;
 		cursor: pointer;
 		transition:
 			color var(--transition),
-			border-color var(--transition);
+			border-color var(--transition),
+			background-color var(--transition);
 	}
 
 	.mark {
@@ -447,8 +451,9 @@
 
 	.open:hover,
 	.open.fresh {
-		color: var(--accent);
-		border-color: var(--accent);
+		color: var(--text-strong);
+		border-color: var(--border-strong);
+		background: var(--bg-hover);
 	}
 
 	.open:hover kbd,
@@ -456,20 +461,5 @@
 		color: var(--text-muted);
 	}
 
-	/* Three slow pulses, a second after the page is drawn, then still. */
-	.open.fresh {
-		animation: hh-command-glow 1.6s var(--ease-colour) 1s 3;
-	}
-
-	@keyframes hh-command-glow {
-		50% {
-			box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.open.fresh {
-			animation: none;
-		}
-	}
+	/* A fresh discovery is the accent rule only; no pulse. */
 </style>

@@ -10,10 +10,10 @@
 	 *
 	 * Each theme draws it in its own manner:
 	 *
-	 *  - Terminal: columns of the seek bar's own cells, 6px squares with 2px
-	 *    between, the unlit ones in the track's colour and the lit ones in the
-	 *    accent. Until 2026-11-28 it was block characters in the mono face, whose
-	 *    rows met with a seam between them and left a column in two empty.
+	 *  - Terminal: slim rounded bars on an even pitch, with a quiet unlit track
+	 *    and the lit portion in the accent. Until 2026-11-28 it was block
+	 *    characters in the mono face, whose rows met with a seam between them
+	 *    and left a column in two empty.
 	 *  - Phosphor: a dot-matrix display of a hi-fi unit. Segments are always
 	 *    there, unlit ones faint as a display's are; lit ones glow in the accent
 	 *    and the peak holds in `--led`.
@@ -47,7 +47,7 @@
 	 * the beat still shows at once, and a bin's flicker no longer does.
 	 */
 	const RISE = 0.6;
-	/** Terminal's cell and the gap after it, in CSS pixels, as the seek bar's (`Seekbar.svelte`). */
+	/** Terminal's bar width and the gap after it, in CSS pixels. */
 	const CELL = 6;
 	const GAP = 2;
 	/** How often the theme and its colours are read again, as they follow the cover. */
@@ -94,7 +94,7 @@
 		theme: string;
 		ink: string;
 		peak: string;
-		/** Terminal's unlit cell, the seek bar's track. */
+		/** Terminal's unlit track. */
 		unlit: string;
 	}
 
@@ -154,7 +154,7 @@
 		return Math.max(1, Math.floor(width / (place === 'screen' ? 14 : 7) / ratio));
 	}
 
-	/** Terminal's cell and its pitch in device pixels; twice the size on the living-room screen. */
+	/** Terminal's bar width and its pitch in device pixels; twice the size on the living-room screen. */
 	const terminalScale = () => (place === 'screen' ? 2 : 1);
 	const terminalGap = (ratio: number) => Math.round(GAP * terminalScale() * ratio);
 	const terminalPitch = (ratio: number) => Math.round(CELL * terminalScale() * ratio) + terminalGap(ratio);
@@ -232,33 +232,30 @@
 		function drawTerminal(context: CanvasRenderingContext2D, style: Style, width: number, height: number, ratio: number) {
 			const gap = terminalGap(ratio);
 			const pitch = terminalPitch(ratio);
-			const cell = pitch - gap;
-			const rows = Math.max(1, Math.floor((height + gap) / pitch));
+			const barWidth = pitch - gap;
+			const radius = Math.min(barWidth / 2, 3 * ratio);
 			const offset = Math.floor((width - (pitch * levels.length - gap)) / 2);
-			// From the bottom edge up, so the lowest row sits on it as the seek bar's does.
-			const square = (i: number, row: number) => context.rect(offset + i * pitch, height - cell - row * pitch, cell, cell);
-			const lit = (level: number) => Math.round(level * rows);
+			const bar = (i: number, barHeight: number) =>
+				context.roundRect(offset + i * pitch, height - barHeight, barWidth, barHeight, radius);
 
+			// The unlit track stays quiet behind the lit portion, as the scrubber's does.
 			context.fillStyle = style.unlit;
 			context.beginPath();
-			levels.forEach((level, i) => {
-				for (let row = lit(level); row < rows; row++) square(i, row);
-			});
+			levels.forEach((_, i) => bar(i, height));
 			context.fill();
 
 			context.fillStyle = style.ink;
 			context.beginPath();
-			levels.forEach((level, i) => {
-				for (let row = 0; row < lit(level); row++) square(i, row);
-			});
+			levels.forEach((level, i) => bar(i, Math.max(barWidth, level * height)));
 			context.fill();
 
-			// The peak, a lit cell that holds above the bar a moment, at half strength.
-			context.globalAlpha = 0.5;
+			// A short rounded cap holds the peak above the bar for a moment.
+			context.globalAlpha = 0.45;
 			context.beginPath();
 			peaks.forEach((peak, i) => {
-				const row = lit(peak) - 1;
-				if (row >= lit(levels[i])) square(i, row);
+				if (peak <= levels[i]) return;
+				const y = Math.max(0, height - peak * height - 2 * ratio);
+				context.roundRect(offset + i * pitch, y, barWidth, Math.min(2 * ratio, height - y), radius);
 			});
 			context.fill();
 			context.globalAlpha = 1;
@@ -362,7 +359,7 @@
 		display: block;
 		width: 100%;
 		pointer-events: none;
-		/* What the drawing reads (see `readStyle`): the lit colour, the second one, and Terminal's unlit cell. */
+		/* What the drawing reads (see `readStyle`): the lit colour, the second one, and Terminal's unlit track. */
 		color: var(--accent);
 		text-decoration-color: var(--accent);
 		caret-color: var(--bg-active);

@@ -372,18 +372,25 @@
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
 	/*
-	 * The destination stands in the square brackets the theme's buttons wear,
-	 * `[shuffle]`, around a glyph at full strength. They travel as a pair with
-	 * the marker. A block filled with the accent came first, then a step of
-	 * the ground with a 2px accent edge.
+	 * A modern sidebar: the active destination is a soft pill of the accent on
+	 * the rail, the crest is a small matte key, and hover is a neutral plate.
 	 */
 	:global([data-theme='terminal']) .mark {
-		background: none;
-		border-color: transparent;
+		background: var(--bg-raised);
+		border-color: var(--border-hairline);
+		color: var(--accent);
+	}
+
+	:global([data-theme='terminal']) .link {
+		transition:
+			background-color var(--transition),
+			border-color var(--transition),
+			color var(--transition);
 	}
 
 	:global([data-theme='terminal']) .link:hover {
 		color: var(--text-strong);
+		background: var(--bg-hover);
 	}
 
 	:global([data-theme='terminal']) .signout:hover {
@@ -391,45 +398,19 @@
 	}
 
 	:global([data-theme='terminal']) .link:active {
-		background: var(--bg-hover);
+		background: var(--bg-active);
 	}
 
 	:global([data-theme='terminal']) .rail:not(.measured) .link.active,
 	:global([data-theme='terminal']) .foot .link.active,
 	:global([data-theme='terminal']) .marker {
-		background: none;
-		box-shadow: none;
+		background: color-mix(in srgb, var(--accent) 10%, transparent);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
 	}
 
-	:global([data-theme='terminal']) .rail:not(.measured) .link.active::before,
-	:global([data-theme='terminal']) .rail:not(.measured) .link.active::after,
-	:global([data-theme='terminal']) .foot .link.active::before,
-	:global([data-theme='terminal']) .foot .link.active::after,
-	:global([data-theme='terminal']) .marker::before,
-	:global([data-theme='terminal']) .marker::after {
-		position: absolute;
-		top: 50%;
-		translate: 0 -50%;
-		font-family: var(--font-mono);
-		font-size: 1.125rem;
-		line-height: 1;
+	:global([data-theme='terminal']) .rail:not(.measured) .link.active,
+	:global([data-theme='terminal']) .foot .link.active {
 		color: var(--accent);
-	}
-
-	:global([data-theme='terminal']) .rail:not(.measured) .link.active::before,
-	:global([data-theme='terminal']) .foot .link.active::before,
-	:global([data-theme='terminal']) .marker::before {
-		content: '[';
-		content: '[' / '';
-		left: 0.25rem;
-	}
-
-	:global([data-theme='terminal']) .rail:not(.measured) .link.active::after,
-	:global([data-theme='terminal']) .foot .link.active::after,
-	:global([data-theme='terminal']) .marker::after {
-		content: ']';
-		content: ']' / '';
-		right: 0.25rem;
 	}
 
 	:global([data-theme='terminal']) .marker.settled {

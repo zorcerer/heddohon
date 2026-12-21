@@ -36,12 +36,3 @@
 	aria-label={label}
 	className="hh-segment"
 />
-
-<style>
-	/* Terminal draws no round controls: square, as its keys are. The radii are
-	   the component's own variables, set on the element. */
-	:global([data-theme='terminal'] .hh-segment) {
-		--rs-radius: 0px !important;
-		--rs-thumb-radius: 0px !important;
-	}
-</style>

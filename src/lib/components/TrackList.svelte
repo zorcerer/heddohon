@@ -990,22 +990,21 @@
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
 	/*
-	 * Rows as lines of a listing. Hover is a flat step of the ground, with
-	 * nothing in the row moving. The playing row is a step of the ground with its
-	 * title and its number in the accent, as the queue's is. It was the accent
-	 * as the whole row's ground, which on an album of a few tracks was the
-	 * largest area of colour on the screen.
+	 * Rows as lines of a modern list: a neutral rounded hover plate, the playing
+	 * row one step of the ground with its title and number in the accent. Hover
+	 * does not move or scale the row; the glow layers of the other themes are
+	 * off.
 	 */
 	:global([data-theme='terminal']) .track::before {
 		background: var(--bg-hover);
 		scale: none;
+		border-radius: var(--r-sm);
 		transition: opacity var(--dur-hover) var(--ease-out);
 	}
 
-	/* A picked row is the accent's ground, faint, with its edge. */
 	:global([data-theme='terminal']) .track.selected::before {
-		background: color-mix(in srgb, var(--accent) 20%, transparent);
-		box-shadow: inset 3px 0 0 var(--accent);
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
 	}
 
 	:global([data-theme='terminal']) .track:hover .meta {
@@ -1036,6 +1035,7 @@
 		background: var(--bg-raised);
 		border-top-color: transparent;
 		border-radius: var(--r-sm);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
 	}
 
 	:global([data-theme='terminal']) .track.current .title,
@@ -1052,19 +1052,7 @@
 		border-top-color: transparent;
 	}
 
-	:global([data-theme='terminal']) .actions > :global(*) {
-		translate: none;
-		transition: opacity var(--dur-hover) var(--ease-out);
-		transition-delay: 0s !important;
-	}
-
 	:global([data-theme='terminal']) .tracks.reorderable > li.dragged .track {
-		box-shadow: inset 0 0 0 1px var(--accent);
-	}
-
-	/* The bars move in three hard steps. */
-	:global([data-theme='terminal']) .bars i {
-		border-radius: 0;
-		animation-timing-function: steps(3, jump-none);
+		box-shadow: 0 0 0 1px var(--accent), var(--shadow-mid);
 	}
 </style>
