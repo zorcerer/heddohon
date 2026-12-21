@@ -1697,7 +1697,7 @@
 	 */
 	@media (min-width: 60.0625rem) {
 		:global([data-theme='terminal']) .content {
-			border: 1px solid var(--border-strong);
+			border: 1px solid var(--border-hairline);
 			border-radius: var(--r-xl);
 		}
 

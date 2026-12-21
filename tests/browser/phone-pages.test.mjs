@@ -914,7 +914,7 @@ describe('the bars a phone paints around the page', () => {
 	/*
 	 * iOS zooms in on a field under 16px as it is focused and stays zoomed:
 	 * signing in on a phone left the home page a little too large. Every field
-	 * shown on a touch screen is at least 16px, in Terminal's mono as well.
+	 * shown on a touch screen is at least 16px, in Terminal as well.
 	 */
 	test('on a touch screen no field is small enough for iOS to zoom in on', async () => {
 		const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });

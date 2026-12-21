@@ -614,4 +614,39 @@
 	:global([data-theme='phosphor']) .progress {
 		box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent);
 	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	/* Modern dock: the active tab takes the accent on the soft lens; the press
+	   stays subtle, and the progress line is a rounded accent bar. */
+	:global([data-theme='terminal']) .tab.active {
+		color: var(--accent);
+	}
+
+	:global([data-theme='terminal']) .lens {
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
+	}
+
+	:global([data-theme='terminal']) .tab {
+		font-weight: 500;
+		letter-spacing: 0;
+	}
+
+	:global([data-theme='terminal']) .control:active {
+		scale: 0.96;
+	}
+
+	:global([data-theme='terminal']) .tab:active :global(svg) {
+		scale: 0.96;
+	}
+
+	:global([data-theme='terminal']) .art {
+		box-shadow: var(--shadow-mid);
+	}
+
+	:global([data-theme='terminal']) .progress {
+		height: 3px;
+		background: var(--accent);
+	}
 </style>

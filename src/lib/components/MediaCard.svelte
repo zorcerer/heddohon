@@ -431,14 +431,21 @@
 
 	:global([data-theme='terminal']) .card:hover .art :global(.cover),
 	:global([data-theme='terminal']) .card:focus-visible .art :global(.cover) {
-		box-shadow: 0 0 0 1px var(--accent);
+		box-shadow:
+			0 0 0 1px var(--border-strong),
+			var(--shadow-mid);
+	}
+
+	:global([data-theme='terminal']) .card:hover .title {
+		color: var(--accent);
 	}
 
 	:global([data-theme='terminal']) .play {
-		border-radius: var(--r-sm);
+		border-radius: 50%;
 		background: var(--accent);
 		color: var(--accent-contrast);
-		padding-left: 0;
+		padding-left: 2px;
+		box-shadow: var(--shadow-mid);
 		transform: none;
 	}
 

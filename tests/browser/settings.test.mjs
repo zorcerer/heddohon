@@ -947,7 +947,7 @@ describe("the themes' own colours", () => {
 
 			// The other two set every one of them, over the root's.
 			for (const [theme, base, faint] of [
-				['terminal', '#08090a', '#7c828a'],
+				['terminal', '#08090a', '#858c99'],
 				['phosphor', '#0a0b0c', '#80868e']
 			]) {
 				await settings({ theme });

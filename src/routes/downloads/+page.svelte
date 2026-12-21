@@ -513,9 +513,4 @@
 		}
 	}
 
-	/* Terminal draws no round controls: square, as its keys are. */
-	:global([data-theme='terminal'] .hh-segment) {
-		--rs-radius: 0px !important;
-		--rs-thumb-radius: 0px !important;
-	}
 </style>

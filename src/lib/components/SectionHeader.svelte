@@ -119,7 +119,7 @@
 	}
 
 	:global([data-theme='terminal']) .rule {
-		background: var(--border-strong);
+		background: var(--border-hairline);
 	}
 
 	:global([data-theme='terminal']) .link:hover :global(svg) {

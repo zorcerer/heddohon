@@ -408,10 +408,9 @@
 	}
 
 	/*
-	 * The buttons keep the theme's own layout: Terminal draws `[` and `]` as
-	 * the button's ::before and ::after, which a grid, a fixed width or
-	 * padding of the other themes put out of place. Size and shape are set
-	 * for the other themes only.
+	 * Size and shape are set for the other themes only. Terminal uses the
+	 * shared matte key, so a grid, a fixed width or padding does not displace
+	 * generated brackets here.
 	 */
 	.back,
 	.add,
@@ -423,11 +422,6 @@
 
 	.back {
 		align-items: center;
-	}
-
-	/* The closing bracket as far from the label as the opening one is from the icon. */
-	:global([data-theme='terminal']) .back::after {
-		margin-left: 0.15rem;
 	}
 
 	:global(:root:not([data-theme='terminal'])) .back {

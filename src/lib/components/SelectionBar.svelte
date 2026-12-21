@@ -221,31 +221,4 @@
 		}
 	}
 
-	/* ── Terminal ────────────────────────────────────────────────────────────── */
-
-	/* Squared, in lower case, the chosen action the accent on the pane, as in the right-click menu. */
-	:global([data-theme='terminal']) .bar,
-	:global([data-theme='terminal']) .clear,
-	:global([data-theme='terminal']) .action {
-		border-radius: var(--r-sm);
-	}
-
-	:global([data-theme='terminal']) .bar {
-		border: 1px solid var(--border-strong);
-	}
-
-	:global([data-theme='terminal']) .action {
-		text-transform: lowercase;
-	}
-
-	:global([data-theme='terminal']) .action:hover,
-	:global([data-theme='terminal']) .action:focus-visible {
-		background: var(--accent);
-		color: var(--accent-contrast);
-	}
-
-	:global([data-theme='terminal']) .action:hover :global(svg),
-	:global([data-theme='terminal']) .action:focus-visible :global(svg) {
-		color: var(--accent-contrast);
-	}
 </style>

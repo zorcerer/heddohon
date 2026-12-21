@@ -1143,10 +1143,11 @@
 		color: var(--accent);
 	}
 
-	/* The play button as a square key, as the player's is, and without the glow
-	   under it: nothing is round or casts a shadow in this theme. */
+	/* A normal round accent key, raised a little off the panel. */
 	:global([data-theme='terminal']) .play {
-		border-radius: var(--r-md);
-		box-shadow: none;
+		border-radius: 50%;
+		background: var(--accent);
+		color: var(--accent-contrast);
+		box-shadow: var(--shadow-mid);
 	}
 </style>

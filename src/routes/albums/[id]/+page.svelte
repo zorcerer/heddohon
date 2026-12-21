@@ -543,16 +543,24 @@
 		cursor: default;
 	}
 
-	/* The word between brackets, beside Favourite (see FavouriteButton). */
+	/* A normal matte key beside Favourite in Terminal (see FavouriteButton). */
 	:global([data-theme='terminal']) .share {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
-		padding: 0.5rem 0.125rem;
-		border-radius: 0;
+		padding: 0.5rem 0.8rem;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--r-sm);
+		background: var(--bg-raised);
 		color: var(--text-strong);
-		font-size: 0.875rem;
+		font-size: 0.8125rem;
+		font-weight: 500;
+		text-transform: capitalize;
 		white-space: nowrap;
+		transition:
+			background-color var(--transition),
+			border-color var(--transition),
+			color var(--transition);
 	}
 
 	:global([data-theme='terminal']) .share-label {
@@ -561,33 +569,14 @@
 
 	:global([data-theme='terminal']) .share::before,
 	:global([data-theme='terminal']) .share::after {
-		color: var(--text-faint);
-		transition: color var(--transition);
-	}
-
-	:global([data-theme='terminal']) .share::before {
-		content: '[';
-		content: '[' / '';
-		margin-right: -0.35rem;
-	}
-
-	:global([data-theme='terminal']) .share::after {
-		content: ']';
-		content: ']' / '';
-		margin-left: -0.35rem;
+		content: none;
 	}
 
 	:global([data-theme='terminal']) .share:hover,
-	:global([data-theme='terminal']) .share:focus-visible,
-	:global([data-theme='terminal']) .share:hover::before,
-	:global([data-theme='terminal']) .share:hover::after {
-		color: var(--accent);
-	}
-
-	:global([data-theme='terminal']) .badge-row .download-action {
-		gap: 0.4rem;
-		padding: 0.5rem 0.125rem;
-		font-size: 0.875rem;
+	:global([data-theme='terminal']) .share:focus-visible {
+		border-color: var(--text-faint);
+		background: var(--bg-hover);
+		color: var(--text-strong);
 	}
 
 	.actions {
@@ -731,6 +720,23 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
+	/* The action row's keys keep the album page to one line at 1440px. */
+	@media (min-width: 36.0625rem) {
+		:global([data-theme='terminal']) .actions {
+			gap: 0.375rem;
+		}
+
+		:global([data-theme='terminal']) .actions .hh-button {
+			padding: 0.45rem 0.55rem;
+			font-size: 0.8125rem;
+		}
+
+		:global([data-theme='terminal']) .actions .hh-button--primary {
+			padding: 0.45rem 0.8rem;
+			margin-inline-end: 0;
+		}
+	}
+
 	/* The cover lies flat: no tilt under the pointer, and no light or shadow
 	   following it. */
 	:global([data-theme='terminal']) .holder,
@@ -743,40 +749,4 @@
 		display: none;
 	}
 
-	:global([data-theme='terminal']) .actions {
-		gap: var(--space-1) var(--space-3);
-	}
-
-	:global([data-theme='terminal']) .actions .hh-button {
-		padding: 0.5rem 0.125rem;
-	}
-
-	:global([data-theme='terminal']) .actions .hh-button--primary {
-		padding: 0.5rem 1rem;
-		margin-inline-end: var(--space-1);
-	}
-
-	/* On a phone the actions are glyphs alone, where brackets around each would
-	   be seven pairs in a row. */
-	@media (max-width: 36rem) {
-		:global([data-theme='terminal']) .actions {
-			gap: var(--space-2);
-		}
-
-		:global([data-theme='terminal']) .actions :global(.hh-button) {
-			padding: 0;
-			border: 1px solid var(--border-strong);
-		}
-
-		:global([data-theme='terminal']) .actions :global(.hh-button)::before,
-		:global([data-theme='terminal']) .actions :global(.hh-button)::after {
-			content: none;
-		}
-
-		:global([data-theme='terminal']) .actions .hh-button--primary {
-			margin-inline-end: 0;
-			border-color: transparent;
-			border-radius: var(--r-md);
-		}
-	}
 </style>

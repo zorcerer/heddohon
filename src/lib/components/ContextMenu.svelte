@@ -718,24 +718,38 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
-	/* In lower case, as its buttons are, and the chosen item is the accent on
-	   the pane: there is no lighter face to raise it to. */
+	/* A modern matte menu: rounded, hairline edge, soft shadow, and a subtle
+	   accent tint gliding behind the item under the pointer. */
+	:global([data-theme='terminal']) .menu {
+		border-color: var(--border-hairline);
+		border-radius: var(--r-lg);
+		box-shadow: var(--float-shadow);
+	}
+
+	:global([data-theme='terminal']) .head {
+		border-bottom: 1px solid var(--border-hairline);
+	}
+
 	:global([data-theme='terminal']) .item {
-		text-transform: lowercase;
+		text-transform: none;
 	}
 
 	:global([data-theme='terminal']) .glide {
-		border-radius: 0;
-		background: var(--accent);
+		border-radius: var(--r-sm);
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+	}
+
+	:global([data-theme='terminal']) .rule {
+		background: var(--border-hairline);
 	}
 
 	:global([data-theme='terminal']) .item:hover,
 	:global([data-theme='terminal']) .item:focus-visible {
-		color: var(--accent-contrast);
+		color: var(--text-strong);
 	}
 
 	:global([data-theme='terminal']) .item:hover :global(svg),
 	:global([data-theme='terminal']) .item:focus-visible :global(svg) {
-		color: var(--accent-contrast);
+		color: var(--accent);
 	}
 </style>

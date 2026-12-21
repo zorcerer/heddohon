@@ -55,7 +55,7 @@ describe('Terminal, a theme', () => {
 	 * the canvas stays the ground while a red cover plays, where Liquid's takes
 	 * the cover's colour (the test of `theme-color` above).
 	 */
-	test('is opaque panes in a mono face over the ground alone, whatever plays', async () => {
+	test('is opaque matte panels over the ground alone, whatever plays', async () => {
 		await settings({ theme: 'terminal' });
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
 		subsonic.state.coverColors.set('al-37', [220, 60, 30]);
@@ -84,15 +84,38 @@ describe('Terminal, a theme', () => {
 			assert.deepEqual(seen.blur, ['none', 'none']);
 			assert.match(seen.ground, /^rgb\(/, `the rail's ground is see-through: ${seen.ground}`);
 			assert.deepEqual(seen.tint, ['none', 'none'], 'a tint layer is painted');
-			assert.equal(seen.radius, '6px');
-			assert.equal(seen.shadow, 'none');
+			assert.equal(seen.radius, '14px');
+			assert.notEqual(seen.shadow, 'none', 'a floating panel lost its soft shadow');
 			assert.equal(seen.canvas, 'rgb(8, 9, 10)', 'the canvas took the cover\'s colour');
 			assert.equal(seen.bar, '#08090a');
-			assert.equal(seen.face, 'Heddohon Terminal');
+			assert.equal(seen.face, 'Geist Variable');
 		} finally {
 			await liquid();
 			subsonic.state.audio = null;
 			subsonic.state.coverColors.delete('al-37');
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('keeps button feedback matte, without Liquid\'s ripple or ring', async () => {
+		await settings({ theme: 'terminal' });
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			const seen = await page.locator('.actions .hh-button').first().evaluate((button) => {
+				button.classList.add('pressed');
+				return {
+					animation: getComputedStyle(button).animationName,
+					ripple: getComputedStyle(button, '::after').content,
+					childScale: getComputedStyle(button.firstElementChild).scale
+				};
+			});
+			assert.equal(seen.animation, 'none');
+			assert.equal(seen.ripple, 'none');
+			assert.equal(seen.childScale, 'none');
+		} finally {
+			await liquid();
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
@@ -230,25 +253,20 @@ describe('Terminal, a theme', () => {
 				assert.ok(ratio >= 4.5, `the ${part} on the playing row: ${ratio.toFixed(1)} to 1`);
 			}
 
-			// The title resolves out of other glyphs, in place, and is the title when it is done.
+			// The proportional title uses the ordinary track-change transition, not
+			// the fixed-width scramble. Read the animation rather than timing a wait.
 			const title = page.locator('aside.panel h2.title');
-			const frames = await page.evaluate(async () => {
-				const heading = document.querySelector('aside.panel h2.title');
-				const seen = [];
-				document.querySelector('aside.panel button[aria-label="Next track"]').click();
-				const until = performance.now() + 2500;
-				let settled = 0;
-				while (performance.now() < until && settled < 20) {
-					await new Promise((done) => requestAnimationFrame(done));
-					seen.push(heading.textContent);
-					settled = heading.textContent === 'Song 1b' ? settled + 1 : 0;
-				}
-				return seen;
+			await page.locator('aside.panel button[aria-label="Next track"]').click();
+			await page.waitForFunction(() => document.querySelector('aside.panel .text')?.getAnimations().length > 0);
+			const motion = await page.evaluate(() => {
+				const animation = document.querySelector('aside.panel .text').getAnimations()[0];
+				animation.pause();
+				return { duration: animation.effect.getTiming().duration, playState: animation.playState };
 			});
-			assert.equal(frames.at(-1), 'Song 1b');
-			assert.ok(frames.some((text) => text !== 'Song 1a' && text !== 'Song 1b'), 'the title changed in one step');
-			assert.ok(frames.every((text) => text === 'Song 1a' || text.length === 'Song 1b'.length), 'a frame of it was a different length');
-			await page.waitForTimeout(500);
+			assert.equal(motion.duration, 480);
+			assert.equal(motion.playState, 'paused');
+			await page.evaluate(() => document.querySelector('aside.panel .text').getAnimations().forEach((animation) => animation.play()));
+			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 1b');
 			assert.equal(await title.textContent(), 'Song 1b');
 			assert.equal(await title.getAttribute('data-text'), 'Song 1b');
 		} finally {
@@ -260,8 +278,8 @@ describe('Terminal, a theme', () => {
 	});
 
 	/*
-	 * Terminal's bar is a row of cells: held past either end it stays its
-	 * length. Liquid's stretches there, as library.test.mjs also reads.
+	 * Terminal's bar is a continuous rounded track: held past either end it
+	 * stays its length. Liquid's stretches there, as library.test.mjs also reads.
 	 */
 	test('the volume and seek bars keep their length when held past an end', async () => {
 		await settings({ theme: 'terminal' });
@@ -413,7 +431,7 @@ describe('Terminal, a theme', () => {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
 			assert.equal(await page.locator('input[name=\"theme\"]').inputValue(), 'terminal');
 			assert.equal(new Map(await optionsOf(select(page, 'theme'))).get('terminal'), 'Terminal');
-			assert.deepEqual(await rows(), { scheme: 1, accent: 1, dots: 1, art: 1, aurora: 0, backdrop: 0, face: 'JetBrains Mono' });
+			assert.deepEqual(await rows(), { scheme: 1, accent: 1, dots: 1, art: 1, aurora: 0, backdrop: 0, face: 'Geist' });
 			// The rows follow the theme picked, and it saves as it is picked.
 			await autosaved(page, () => pick(select(page, 'theme'), 'dark'));
 			assert.deepEqual(await rows(), { scheme: 0, accent: 0, dots: 0, art: 0, aurora: 1, backdrop: 1, face: 'Manrope' });
@@ -432,29 +450,32 @@ describe('Terminal, a theme', () => {
 	});
 
 	/*
-	 * The album page's actions as one row of words between brackets: the mix
-	 * button and the heart are components of their own, and kept their own
-	 * padding and their own look.
+	 * The album page's actions as one row of matte keys: the mix button and the
+	 * heart are components of their own, and keep the same frame and radius.
 	 */
-	test('the album page\'s actions line up, and the heart and share sit by the rating', async () => {
+	test('the album page\'s actions line up as flat keys, and the heart and share sit by the rating', async () => {
 		await settings({ theme: 'terminal' });
 		const { page, problems } = await watchedPage();
 		const row = () =>
 			page.evaluate(() => {
 				const actions = document.querySelector('.hero .actions, header .actions');
-				const edge = (el) => {
-					// Where its first bracket is drawn: the box, less the padding before it.
-					const box = el.getBoundingClientRect();
-					return Math.round(box.left + Number.parseFloat(getComputedStyle(el).paddingLeft));
-				};
 				const fav = document.querySelector('.badge-row .fav');
 				const share = document.querySelector('.badge-row .share');
+				const sty = (el) => getComputedStyle(el);
 				// The ones drawn: More is there on a phone only.
 				const shown = [...actions.children].filter((el) => el.getClientRects().length > 0);
+				const keys = [...shown, fav, share].filter((el) => !el.classList.contains('hh-button--primary'));
 				return {
-					brackets: [...shown, fav, share].filter((el) => !el.classList.contains('hh-button--primary')).map((el) => edge(el) - Math.round(el.getBoundingClientRect().left)),
-					heart: [getComputedStyle(fav, '::before').content, getComputedStyle(fav, '::after').content].join(' '),
-					word: fav.querySelector('.label') ? getComputedStyle(fav.querySelector('.label')).display : 'absent',
+					keys: keys.map((el) => ({
+						radius: sty(el).borderTopLeftRadius,
+						border: [sty(el).borderTopWidth, sty(el).borderLeftWidth],
+						ground: sty(el).backgroundColor
+					})),
+					pseudos: [
+						[sty(fav, '::before').content, sty(fav, '::after').content].join(' '),
+						[sty(share, '::before').content, sty(share, '::after').content].join(' ')
+					],
+					word: fav.querySelector('.label') ? sty(fav.querySelector('.label')).display : 'absent',
 					// PulseHeart names itself by a visually hidden span.
 					name: fav.querySelector('.sr-only')?.textContent,
 					lefts: shown.map((el) => Math.round(el.getBoundingClientRect().left)),
@@ -464,10 +485,15 @@ describe('Terminal, a theme', () => {
 		try {
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
 			let drawn = await row();
-			assert.deepEqual([...new Set(drawn.brackets)], [2], 'an action\'s bracket is not 2px inside its box');
-			assert.match(drawn.heart, /^"\[".* "\]"/);
+			assert.ok(drawn.keys.length >= 6, `expected the action keys, got ${drawn.keys.length}`);
+			for (const key of drawn.keys) {
+				assert.equal(key.radius, '8px', 'an action key has the wrong radius');
+				assert.deepEqual(key.border, ['1px', '1px'], 'an action key has no 1px frame');
+			}
+			assert.equal(new Set(drawn.keys.map((key) => key.ground)).size, 1, 'the action keys have different grounds');
+			assert.ok(drawn.pseudos.every((pseudo) => !pseudo.includes('"')), 'a heart or share key draws brackets');
 			assert.notEqual(drawn.word, 'none', 'the word is not drawn');
-			assert.equal(drawn.name, 'Add to favourites', 'the brackets or the word are in its name');
+			assert.equal(drawn.name, 'Add to favourites', 'the word is in its name');
 			assert.equal(new Set(drawn.tops).size, 1, 'the actions do not fit on one line at 1440px');
 			// Narrow enough to wrap: what starts the second line is under the play key.
 			await page.setViewportSize({ width: 1000, height: 900 });
@@ -482,7 +508,7 @@ describe('Terminal, a theme', () => {
 			await page.reload({ waitUntil: 'networkidle' });
 			drawn = await row();
 			assert.equal(drawn.word, 'none');
-			assert.match(drawn.heart, /^none none$/);
+			assert.ok(drawn.pseudos.every((pseudo) => !pseudo.includes('"')));
 		} finally {
 			await liquid();
 			await page.close();

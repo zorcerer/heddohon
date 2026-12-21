@@ -132,12 +132,14 @@
 			const direction = untrack(() => player.direction);
 			arrivedFor = key;
 			if (first || !changed || prefersReducedMotion()) return;
-			// Terminal has its own: the title resolves in place, and nothing slides.
-			// Only in the theme's mono face; see `scramble.ts`.
+			// Terminal's fixed-width title resolves in place. A proportional face
+			// uses the ordinary slide below: `scramble.ts` requires fixed width.
 			const root = document.documentElement.dataset;
 			if (root.theme === 'terminal') {
 				const title = node.querySelector<HTMLElement>('.title');
-				return title && root.font === 'manrope' ? scramble(title, DUR.state) : undefined;
+				if (title && getComputedStyle(title).fontFamily.includes('Heddohon Terminal')) {
+					return scramble(title, DUR.state);
+				}
 			}
 			const animation = node.animate(
 				[
@@ -2096,10 +2098,10 @@
 	 * carries the grain in the other themes, inside the mask on `.art` that ends
 	 * the picture.
 	 *
-	 * Dots, the default: the artwork dissolves into the dot grid. The layer is a
-	 * sheet of the pane's colour with a hole every 7px, faded in over the last
-	 * third of its height, so the picture is whole at the top, then seen through
-	 * the holes, then gone. The colours of the cover are untouched.
+	 * Dots: the artwork dissolves into the dot grid. The layer is a sheet of the
+	 * pane's colour with a hole every 7px, faded in over the last third of its
+	 * height, so the picture is whole at the top, then seen through the holes,
+	 * then gone. The colours of the cover are untouched. Plain is the default.
 	 */
 	:global([data-theme='terminal']) .art::after {
 		background: radial-gradient(circle, transparent 2px, var(--bg-surface) 2.7px) 0 0 / 7px 7px;
@@ -2144,18 +2146,47 @@
 		mask-image: none;
 	}
 
+	/* A modern player chrome: quiet type, a round accent play key and the
+	   circular rounds the other themes use, all on the matte panel. */
 	:global([data-theme='terminal']) .title {
-		font-size: 1.0625rem;
-		line-height: 1.35;
+		font-size: 1.25rem;
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		line-height: 1.25;
 	}
 
 	:global([data-theme='terminal']) .artist,
 	:global([data-theme='terminal']) .album {
-		font-size: 0.8125rem;
+		font-size: 0.875rem;
 	}
 
 	:global([data-theme='terminal']) .artist a {
+		color: var(--text-default);
+		text-decoration-color: transparent;
+	}
+
+	:global([data-theme='terminal']) .artist a:hover {
 		color: var(--accent);
+		text-decoration-color: currentColor;
+	}
+
+	:global([data-theme='terminal']) .round,
+	:global([data-theme='terminal']) .round :global(button) {
+		border-color: var(--border-hairline);
+		background: var(--bg-raised);
+		color: var(--text-muted);
+		transition:
+			background-color var(--transition),
+			border-color var(--transition),
+			color var(--transition);
+	}
+
+	:global([data-theme='terminal']) .round:hover,
+	:global([data-theme='terminal']) .round :global(button:hover),
+	:global([data-theme='terminal']) .round :global(button:focus-visible) {
+		border-color: var(--text-faint);
+		background: var(--bg-hover);
+		color: var(--text-strong);
 	}
 
 	:global([data-theme='terminal']) .album {
@@ -2163,90 +2194,61 @@
 		line-clamp: 1;
 	}
 
-	/* The two actions beside the title, as square keys with a hairline. */
-	:global([data-theme='terminal']) .round,
-	:global([data-theme='terminal']) .round :global(button) {
-		width: 2.5rem;
-		height: 2.5rem;
-		border-radius: var(--r-sm);
-		background: none;
-		color: var(--text-strong);
-	}
-
-	/* On a touch screen the heart's button (PulseHeart) holds 44px at least,
-	   the size a finger needs, and the key beside it was left at 40px. Both 44. */
-	@media (pointer: coarse) {
-		:global([data-theme='terminal']) .round,
-		:global([data-theme='terminal']) .round :global(button) {
-			width: 2.75rem;
-			height: 2.75rem;
-		}
-	}
-
 	:global([data-theme='terminal']) .times > :first-child {
 		color: var(--text-strong);
 	}
 
-	/*
-	 * The transport as one row of five keys that share their edges, the middle
-	 * one filled. A press changes the key's ground; nothing scales.
-	 */
-	:global([data-theme='terminal']) .transport {
-		display: grid;
-		grid-template-columns: repeat(5, minmax(0, 1fr));
-		gap: 0;
+	:global([data-theme='terminal']) .edge,
+	:global([data-theme='terminal']) .step {
+		width: 2.5rem;
+		height: 2.5rem;
 		padding: 0;
-		border: 1px solid var(--border-strong);
 		border-radius: var(--r-md);
-		overflow: hidden;
+		color: var(--text-muted);
+		transition:
+			background-color var(--transition),
+			color var(--transition),
+			scale var(--dur-press) var(--ease-out);
 	}
 
-	:global([data-theme='terminal']) .edge,
-	:global([data-theme='terminal']) .step,
+	:global([data-theme='terminal']) .edge:hover:not(:disabled),
+	:global([data-theme='terminal']) .step:hover:not(:disabled) {
+		background: var(--bg-hover);
+		color: var(--text-strong);
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .edge.on {
+		color: var(--accent);
+	}
+
 	:global([data-theme='terminal']) .play {
+		width: 2.75rem;
 		height: 2.75rem;
 		padding: 0;
-		border-radius: 0;
-		scale: none;
-	}
-
-	:global([data-theme='terminal']) .transport > :global(button + button) {
-		border-left: 1px solid var(--border-strong);
-	}
-
-	:global([data-theme='terminal']) .step :global(svg),
-	:global([data-theme='terminal']) .play :global(svg) {
-		width: 1.25rem;
-		height: 1.25rem;
-	}
-
-	:global([data-theme='terminal']) .edge:active:not(:disabled),
-	:global([data-theme='terminal']) .step:active:not(:disabled),
-	:global([data-theme='terminal']) .tool:active:not(:disabled) {
-		scale: none;
-		background: var(--bg-hover);
-	}
-
-	:global([data-theme='terminal']) .play,
-	:global([data-theme='terminal']) .play:hover {
+		border-radius: 50%;
 		background: var(--accent);
 		color: var(--accent-contrast);
+		box-shadow: var(--shadow-mid);
 	}
 
-	:global([data-theme='terminal']) .play:hover,
+	:global([data-theme='terminal']) .play:hover {
+		background: var(--accent-strong);
+		color: var(--accent-contrast);
+		filter: none;
+	}
+
 	:global([data-theme='terminal']) .play:active:not(:disabled) {
-		scale: none;
 		background: var(--accent-strong);
 	}
 
-	/* The count on the queue button, squared like everything else here. */
-	:global([data-theme='terminal']) .count {
-		border-radius: var(--r-pill);
-		animation: none;
+	:global([data-theme='terminal']) .play :global(svg) {
+		width: 1.35rem;
+		height: 1.35rem;
 	}
 
 	:global([data-theme='terminal']) .queue-list > li.dragged {
-		box-shadow: inset 0 0 0 1px var(--accent);
+		box-shadow: 0 0 0 1px var(--accent), var(--shadow-mid);
 	}
 
 	/* The track that is playing, in the queue: the accent, where the other
