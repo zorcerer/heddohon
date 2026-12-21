@@ -352,6 +352,13 @@ describe('settings', () => {
 		await user.json('/api/settings', 'PATCH', { installCardDismissed: false });
 	});
 
+	test('the volume is not an account setting', async () => {
+		const before = await (await user.request('/api/settings')).json();
+		assert.equal('volume' in before, false);
+		const saved = await (await user.json('/api/settings', 'PATCH', { volume: 0.2 })).json();
+		assert.equal('volume' in saved, false);
+	});
+
 	test('a saved theme is in the first byte of HTML', async () => {
 		await user.json('/api/settings', 'PATCH', { theme: 'light' });
 		const { html } = await user.page('/albums');
@@ -705,14 +712,14 @@ describe('settings', () => {
 		try {
 			client.base = app.url;
 			await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
-			await client.json('/api/settings', 'PATCH', { volume: 0.5 });
+			await client.json('/api/settings', 'PATCH', { gridSize: 'compact' });
 			await app.stop({ keepData: true });
 
 			// `dark` was the one dark theme and was written with every save, so it is not a choice of Liquid.
 			storeOld('dark');
 			app = await start('terminal');
 			assert.equal(await theme(app), 'terminal');
-			assert.equal((await (await client.json('/api/settings', 'GET')).json()).volume, 0.5, 'the rest of the settings are as stored');
+			assert.equal((await (await client.json('/api/settings', 'GET')).json()).gridSize, 'compact', 'the rest of the settings are as stored');
 			// Chosen now, and stored with `dots`: it stays.
 			await client.json('/api/settings', 'PATCH', { theme: 'dark' });
 			assert.equal(await theme(app), 'dark');
@@ -4996,7 +5003,7 @@ describe('a backup of the database', () => {
 	test('holds the database in one file, without the sign-ins, and leaves nothing behind', async () => {
 		const { default: Database } = await import('better-sqlite3');
 		const before = await (await user.request('/api/settings')).json();
-		await user.json('/api/settings', 'PATCH', { volume: 0.37 });
+		await user.json('/api/settings', 'PATCH', { gridSize: 'compact' });
 		// A token, as one is kept: this app has the MCP endpoint off, so none can be made here.
 		const live = new Database(join(app.dataDir, 'heddohon.db'));
 		const owner = live.prepare("SELECT id FROM accounts WHERE username = 'testuser'").get().id;
@@ -5025,7 +5032,7 @@ describe('a backup of the database', () => {
 				assert.ok(account, 'the account is not in the copy');
 				assert.doesNotMatch(account.credential, /testpass/, 'the credential is not sealed');
 				const saved = JSON.parse(copy.prepare('SELECT data FROM settings WHERE account_id = ?').get(account.id).data);
-				assert.equal(saved.volume, 0.37);
+				assert.equal(saved.gridSize, 'compact');
 
 				const manifest = JSON.parse(files.get('backup.json').toString());
 				assert.equal(manifest.from, 'sqlite');
@@ -5044,7 +5051,7 @@ describe('a backup of the database', () => {
 			assert.equal((await user.request('/api/settings')).status, 200, 'making a backup signed the account out');
 			assert.match(app.output(), /backup-made/, 'the log does not say a backup was made');
 		} finally {
-			await user.json('/api/settings', 'PATCH', { volume: before.volume });
+			await user.json('/api/settings', 'PATCH', { gridSize: before.gridSize });
 			live.prepare("DELETE FROM mcp_tokens WHERE id = 'backup-token'").run();
 			live.close();
 		}
@@ -5066,7 +5073,7 @@ describe('a backup of the database', () => {
 	 */
 	test('restores: the file in a data directory is the server it came from, and everyone signs in once', async () => {
 		const before = await (await user.request('/api/settings')).json();
-		await user.json('/api/settings', 'PATCH', { volume: 0.21 });
+		await user.json('/api/settings', 'PATCH', { gridSize: 'compact' });
 		let restored;
 		try {
 			const { files } = await backup();
@@ -5085,12 +5092,12 @@ describe('a backup of the database', () => {
 			const client = new Client(restored.url);
 			const signIn = await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
 			assert.equal(signIn.status, 303, restored.output());
-			assert.equal((await (await client.request('/api/settings')).json()).volume, 0.21, 'the settings did not come back');
+			assert.equal((await (await client.request('/api/settings')).json()).gridSize, 'compact', 'the settings did not come back');
 			// The credential opened with the secret: a page that reads the library.
 			assert.equal((await client.page('/albums')).response.status, 200, restored.output());
 		} finally {
 			await restored?.stop();
-			await user.json('/api/settings', 'PATCH', { volume: before.volume });
+			await user.json('/api/settings', 'PATCH', { gridSize: before.gridSize });
 		}
 	});
 });

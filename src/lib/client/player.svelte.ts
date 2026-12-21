@@ -22,6 +22,7 @@ import { AudioChain } from './audiochain';
 import { coverUrl, karaokeUrl, streamUrl } from './format';
 import { radioStreamUrl } from './radio';
 import { fadeSeconds } from './transition';
+import { DEFAULT_VOLUME, keepVolume, storedVolume } from './volume';
 
 type RepeatMode = 'off' | 'all' | 'one';
 
@@ -210,7 +211,7 @@ class Player {
 	currentTime = $state(0);
 	duration = $state(0);
 	buffered = $state(0);
-	volume = $state(0.85);
+	volume = $state(DEFAULT_VOLUME);
 	muted = $state(false);
 	/** The server's `HEDDOHON_VOLUME_LIMIT`: what a full slider plays at. */
 	volumeLimit = 1;
@@ -400,7 +401,7 @@ class Player {
 		probe.volume = 0.5;
 		this.rampsVolume = probe.volume === 0.5;
 		this.settings = settings;
-		this.volume = settings.volume;
+		this.volume = storedVolume();
 		this.#bind(primary);
 		this.#applyVolume();
 		this.#declarePlayback();
@@ -1194,7 +1195,7 @@ class Player {
 		this.volume = Math.min(1, Math.max(0, value));
 		this.muted = false;
 		this.#applyVolume();
-		this.#persistSettings({ volume: this.volume });
+		keepVolume(this.volume);
 	}
 
 	toggleMute() {

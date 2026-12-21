@@ -681,7 +681,7 @@ describe('what you are hearing, in detail', () => {
 	// Issue #370: the level, the volume, and in the desktop app the computer's output.
 	test('names levelling, a lowered volume, and the output the app reports, marking a resampled output', async () => {
 		const origin = { origin: app.url };
-		await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { transcode: false, showQualityBadge: true, normalizeVolume: true, volume: 0.5 } });
+		await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { transcode: false, showQualityBadge: true, normalizeVolume: true } });
 		// An album no other test reads: an album's songs are held per account once read.
 		// Both of its songs: the mock's track is short, and the second may be playing when the path is read.
 		subsonic.state.replayGains.set('s39a', { trackGain: -6.2, trackPeak: 0.9 });
@@ -695,6 +695,7 @@ describe('what you are hearing, in detail', () => {
 		const page = await visit.newPage();
 		const problems = [];
 		page.on('pageerror', (err) => problems.push(err.message));
+		await page.addInitScript(() => localStorage.setItem('heddohon:volume', '0.5'));
 		// What the desktop app's preload gives the page (`electron/preload.js`), as the app would answer.
 		await page.addInitScript(() => {
 			window.__asked = [];
@@ -726,7 +727,7 @@ describe('what you are hearing, in detail', () => {
 			assert.equal(await path.getByRole('link', { name: "Show the output's rate" }).count(), 0);
 		} finally {
 			subsonic.state.replayGains.clear();
-			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { normalizeVolume: false, volume: 0.85 } });
+			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { normalizeVolume: false } });
 			await visit.close();
 		}
 		assert.deepEqual(problems, []);

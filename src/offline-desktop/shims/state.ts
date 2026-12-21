@@ -8,7 +8,6 @@ const settings = {
 	accent: 'artwork',
 	dots: 'faint',
 	playerArt: 'dither',
-	volume: 0.85,
 	transition: 'gapless',
 	crossfadeSeconds: 4,
 	crossfadeWithinAlbum: false,

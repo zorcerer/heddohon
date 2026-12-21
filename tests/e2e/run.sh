@@ -157,7 +157,7 @@ expect_eq 'null origin refused' "$(http "$A" PATCH /api/settings -H 'origin: nul
 expect_eq 'same-origin write accepted' "$(json "$A" PATCH /api/settings '{"theme":"light","uiScale":"<x>","volume":7}')" 200
 expect_eq 'settings sanitised: theme' "$(body | jq -r .theme)" light
 expect_eq 'settings sanitised: scale' "$(body | jq -r .uiScale)" 100
-expect_eq 'settings sanitised: volume' "$(body | jq -r .volume)" 1
+expect_eq 'volume is not an account setting' "$(body | jq -r .volume)" null
 expect_eq 'prototype key refused as theme' "$(json "$A" PATCH /api/settings '{"theme":"constructor"}'; body | jq -r .theme)" '200light'
 expect_eq 'logout without Origin refused' "$(http "$A" POST /logout)" 403
 

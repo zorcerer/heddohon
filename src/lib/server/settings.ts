@@ -1,6 +1,7 @@
 /**
  * Per-account preferences and playback state. Stored on the server, not in
- * localStorage, so they follow the account to every browser.
+ * localStorage, so they follow the account to every browser. The player's
+ * volume is kept per device (`client/volume.ts`).
  */
 import { config } from './config';
 import { now, store } from './db';
@@ -91,8 +92,6 @@ export interface UserSettings {
 	 * `NowPlayingPanel.svelte`.
 	 */
 	playerArt: (typeof PLAYER_ART)[number];
-	/** 0…1, applied to the audio element. */
-	volume: number;
 	/**
 	 * How consecutive tracks are joined: `off` cuts with no pre-buffering,
 	 * `gapless` buffers ahead so the cut does not wait on the network,
@@ -245,7 +244,6 @@ const DEFAULT_SETTINGS: UserSettings = {
 	accent: 'artwork',
 	dots: 'faint',
 	playerArt: 'plain',
-	volume: 0.85,
 	transition: 'gapless',
 	crossfadeSeconds: 4,
 	crossfadeWithinAlbum: false,
@@ -355,7 +353,6 @@ function sanitizeSettings(input: unknown, base: UserSettings = defaultSettings()
 		accent: pick('accent', ACCENTS, base.accent),
 		dots: pick('dots', DOTS, base.dots),
 		playerArt: pick('playerArt', PLAYER_ART, base.playerArt),
-		volume: clamp(Number(raw.volume ?? base.volume), 0, 1, base.volume),
 		transition: pick('transition', ['off', 'gapless', 'crossfade'] as const, base.transition),
 		crossfadeSeconds: clamp(Number(raw.crossfadeSeconds ?? base.crossfadeSeconds), 1, 12, base.crossfadeSeconds),
 		crossfadeWithinAlbum: flag('crossfadeWithinAlbum'),
