@@ -33,6 +33,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
 	[MARKER]: '1'
 };
 
+/** The headers once, as pairs, for the per-response loop in `harden`. */
+export const SECURITY_HEADER_ENTRIES = Object.entries(SECURITY_HEADERS);
+
 /**
  * The policy for the HTML files in `static/`, which SvelteKit does not render:
  * `offline.html`, with its stylesheet inline and its script from

@@ -29,7 +29,7 @@
  * The answers are third-party text, rendered only as text, capped in size, and
  * fetched with redirects refused.
  */
-import { readFileSync, renameSync, writeFileSync, chmodSync } from 'node:fs';
+import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mapLimited } from './backends/http';
 import { config } from './config';
@@ -338,7 +338,7 @@ function make(context: LibraryContext, now: number) {
  */
 export async function newReleases(context: LibraryContext, now = Date.now()): Promise<NewRelease[]> {
 	if (!config().musicbrainzUrl) return [];
-	load();
+	await load();
 	const kept = shelves.get(keyOf(context));
 	const fresh = kept && now - kept.madeAt < DAY_MS;
 	if (fresh) return kept.shelf;
@@ -359,7 +359,7 @@ export async function newReleases(context: LibraryContext, now = Date.now()): Pr
 /** Starts the account's shelf, where it has none that is fresh: as it turns the shelf on, before its next visit. */
 export async function prepareNewReleases(context: LibraryContext, now = Date.now()): Promise<void> {
 	if (!config().musicbrainzUrl) return;
-	load();
+	await load();
 	const kept = shelves.get(keyOf(context));
 	if (kept && now - kept.madeAt < DAY_MS) return;
 	await make(context, now).library;
@@ -376,8 +376,9 @@ export async function prepareNewReleases(context: LibraryContext, now = Date.now
 const STORE_FILE = 'new-releases.json';
 const SAVE_DELAY_MS = 5000;
 
-let loaded = false;
+let loading: Promise<void> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let saving: Promise<void> = Promise.resolve();
 
 const isRelease = (value: unknown): value is NewRelease =>
 	!!value && typeof value === 'object' && typeof (value as NewRelease).id === 'string' && typeof (value as NewRelease).title === 'string';
@@ -385,46 +386,54 @@ const isGroups = (value: unknown): value is ReleaseGroup[] =>
 	Array.isArray(value) && value.every((group) => group && typeof group.id === 'string' && typeof group.date === 'string');
 const isId = (value: unknown): value is string | null => value === null || (typeof value === 'string' && MBID.test(value));
 
-function load() {
-	if (loaded) return;
-	loaded = true;
-	let kept: Record<string, unknown>;
-	try {
-		kept = JSON.parse(readFileSync(join(config().dataDir, STORE_FILE), 'utf8')) as Record<string, unknown>;
-	} catch {
-		return;
-	}
-	idsByName.restore(kept.ids, isId);
-	groupsByArtist.restore(kept.groups, isGroups);
-	if (Array.isArray(kept.shelves)) {
-		for (const row of kept.shelves.slice(-MAX_SHELVES)) {
-			if (!Array.isArray(row) || typeof row[0] !== 'string' || typeof row[1] !== 'number' || !Array.isArray(row[2])) continue;
-			if (!row[2].every(isRelease)) continue;
-			shelves.set(row[0], { madeAt: row[1], shelf: row[2] });
+/** Reads the kept answers and shelves once, shared by callers arriving together. */
+function load(): Promise<void> {
+	loading ??= (async () => {
+		let kept: Record<string, unknown>;
+		try {
+			kept = JSON.parse(await readFile(join(config().dataDir, STORE_FILE), 'utf8')) as Record<string, unknown>;
+		} catch {
+			return;
 		}
-	}
+		idsByName.restore(kept.ids, isId);
+		groupsByArtist.restore(kept.groups, isGroups);
+		if (Array.isArray(kept.shelves)) {
+			for (const row of kept.shelves.slice(-MAX_SHELVES)) {
+				if (!Array.isArray(row) || typeof row[0] !== 'string' || typeof row[1] !== 'number' || !Array.isArray(row[2])) continue;
+				if (!row[2].every(isRelease)) continue;
+				shelves.set(row[0], { madeAt: row[1], shelf: row[2] });
+			}
+		}
+	})();
+	return loading;
 }
 
 function saveSoon() {
 	if (saveTimer) return;
-	saveTimer = setTimeout(save, SAVE_DELAY_MS);
+	saveTimer = setTimeout(() => {
+		saveTimer = undefined;
+		void save();
+	}, SAVE_DELAY_MS);
 	saveTimer.unref?.();
 }
 
-function save() {
-	saveTimer = undefined;
-	try {
-		const path = join(config().dataDir, STORE_FILE);
-		const body = JSON.stringify({
-			ids: idsByName.saved(),
-			groups: groupsByArtist.saved(),
-			shelves: [...shelves].map(([key, { madeAt, shelf }]) => [key, madeAt, shelf])
-		});
-		const scratch = `${path}.${process.pid}.tmp`;
-		writeFileSync(scratch, body, { mode: 0o600 });
-		chmodSync(scratch, 0o600);
-		renameSync(scratch, path);
-	} catch (err) {
-		log.warn('new-releases-failed', { detail: reason(err) });
-	}
+/** Writes the cache in order, each write taking the state as it is then. */
+function save(): Promise<void> {
+	saving = saving.then(async () => {
+		try {
+			const path = join(config().dataDir, STORE_FILE);
+			const body = JSON.stringify({
+				ids: idsByName.saved(),
+				groups: groupsByArtist.saved(),
+				shelves: [...shelves].map(([key, { madeAt, shelf }]) => [key, madeAt, shelf])
+			});
+			const scratch = `${path}.${process.pid}.tmp`;
+			await writeFile(scratch, body, { mode: 0o600 });
+			await chmod(scratch, 0o600);
+			await rename(scratch, path);
+		} catch (err) {
+			log.warn('new-releases-failed', { detail: reason(err) });
+		}
+	});
+	return saving;
 }

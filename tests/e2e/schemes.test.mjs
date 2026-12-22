@@ -63,6 +63,7 @@ const {
 	MAX_SCHEME_FILES,
 	MAX_SCHEME_STORE_BYTES,
 	OWN_GROUND,
+	colourStyle,
 	contrast,
 	customSchemes,
 	deleteCustomScheme,
@@ -466,11 +467,13 @@ describe('the administrator scheme store', { skip }, () => {
 		const themes = join(dir, 'themes');
 		const target = join(themes, 'rose-pine.json');
 		assert.deepEqual(customSchemes(), []);
+		assert.doesNotMatch(colourStyle(), /data-scheme='rose-pine'/, 'the empty scheme list left a held stylesheet');
 		const saved = saveCustomScheme('rose-pine', terminalDark());
 		assert.equal(saved.ground, '#191724');
 		assert.equal(statSync(target).mode & 0o777, 0o600);
 		assert.deepEqual(readdirSync(themes), ['rose-pine.json']);
 		assert.equal(customSchemes()[0].name, 'Rosé Pine');
+		assert.match(colourStyle(), /data-scheme='rose-pine'/, 'a saved scheme did not reach the held stylesheet');
 
 		saveCustomScheme('rose-pine', terminalDark({ name: 'Updated scheme' }));
 		assert.equal(customSchemes()[0].name, 'Updated scheme');
@@ -486,6 +489,7 @@ describe('the administrator scheme store', { skip }, () => {
 		assert.equal(removed.polarity, 'dark');
 		assert.equal(existsSync(target), false);
 		assert.deepEqual(customSchemes(), []);
+		assert.doesNotMatch(colourStyle(), /data-scheme='rose-pine'/, 'a deleted scheme stayed in the held stylesheet');
 		assert.deepEqual(readdirSync(themes), []);
 	});
 

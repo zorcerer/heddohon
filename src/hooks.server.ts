@@ -8,7 +8,7 @@ import { getSettings, defaultSettings, groundOf } from '#lib/server/settings.ts'
 import { colourStyle } from '#lib/server/schemes.ts';
 import { ConfigError, SetupRequired, config } from '#lib/server/config.ts';
 import { announceSetup, forgetPending } from '#lib/server/setup.ts';
-import { FALLBACK_HTML_CSP, SECURITY_HEADERS } from '#lib/headers.ts';
+import { FALLBACK_HTML_CSP, SECURITY_HEADER_ENTRIES } from '#lib/headers.ts';
 import {
 	isEnabled,
 	log,
@@ -88,7 +88,7 @@ function isPublic(pathname: string): boolean {
  * `lib/headers.ts`.
  */
 function harden(headers: Headers): void {
-	for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+	for (const [name, value] of SECURITY_HEADER_ENTRIES) headers.set(name, value);
 
 	if (headers.get('content-type')?.startsWith('text/html') && !headers.has('content-security-policy')) {
 		headers.set('content-security-policy', FALLBACK_HTML_CSP);
@@ -125,6 +125,56 @@ function sealedRedirect(event: RequestEvent, location: string): Response {
 	const response = new Response(null, { status: 303, headers: { location } });
 	harden(response.headers);
 	return response;
+}
+
+const SHELL_TOKENS =
+	/data-theme="dark"|name="theme-color" content="#0b0c0f"|href="\/manifest\.webmanifest"|data-scheme="heddohon"|data-accent="artwork"|data-dots="faint"|data-art="scanlines"|data-scale="100"|data-font="manrope"|<\/head>/g;
+
+/**
+ * The shell tokens in the page's HTML, set from the account's settings in one
+ * pass over the chunk rather than ten. Everything here comes from allowlisted
+ * settings (`sanitizeSettings`), and the colour schemes from checked files
+ * alone (`schemes.ts`).
+ */
+function transformShell(
+	html: string,
+	shown: ReturnType<typeof defaultSettings>,
+	theme: string,
+	defaultTheme: string
+): string {
+	return html.replace(SHELL_TOKENS, (token) => {
+		switch (token) {
+			case 'data-theme="dark"':
+				return `data-theme="${theme}"`;
+			case 'name="theme-color" content="#0b0c0f"':
+				// The bars a phone paints around the page take the ground too:
+				// the theme's, or in Terminal the colour scheme's.
+				return `name="theme-color" content="${groundOf(shown)}"`;
+			case 'href="/manifest.webmanifest"':
+				// The manifest is fetched without a cookie, so it is asked for by
+				// theme, and an installed app opens on the theme's own ground
+				// whatever the scheme.
+				return theme === defaultTheme
+					? 'href="/manifest.webmanifest"'
+					: `href="/manifest.webmanifest?theme=${theme}"`;
+			case 'data-scheme="heddohon"':
+				return `data-scheme="${shown.scheme}"`;
+			case 'data-accent="artwork"':
+				return `data-accent="${shown.accent}"`;
+			case 'data-dots="faint"':
+				return `data-dots="${shown.dots}"`;
+			case 'data-art="scanlines"':
+				return `data-art="${shown.playerArt}"`;
+			case 'data-scale="100"':
+				return `data-scale="${shown.uiScale}"`;
+			case 'data-font="manrope"':
+				return `data-font="${shown.font}"`;
+			case '</head>':
+				return `${colourStyle()}</head>`;
+			default:
+				return token;
+		}
+	});
 }
 
 /**
@@ -508,34 +558,7 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event, {
 		// The theme is known on the server, so the first byte of HTML carries the
 		// right palette.
-		transformPageChunk: ({ html }) =>
-			html
-				.replace('data-theme="dark"', `data-theme="${theme}"`)
-				// The bars a phone paints around the page take the ground too: the
-				// theme's, or in Terminal the colour scheme's. The manifest is fetched
-				// without a cookie, so it is asked for by theme, and an installed app
-				// opens on the theme's own ground whatever the scheme.
-				.replace('name="theme-color" content="#0b0c0f"', `name="theme-color" content="${groundOf(shown)}"`)
-				.replace(
-					'href="/manifest.webmanifest"',
-					theme === defaultSettings().theme
-						? 'href="/manifest.webmanifest"'
-						: `href="/manifest.webmanifest?theme=${theme}"`
-				)
-				// Terminal's colour scheme, accent, dot grid and how it draws the
-				// player's artwork, which the stylesheet reads from the root like the
-				// theme.
-				.replace('data-scheme="heddohon"', `data-scheme="${shown.scheme}"`)
-				.replace('data-accent="artwork"', `data-accent="${shown.accent}"`)
-				.replace('data-dots="faint"', `data-dots="${shown.dots}"`)
-				.replace('data-art="scanlines"', `data-art="${shown.playerArt}"`)
-				// The scale and the font likewise: applied after hydration, they
-				// would resize the page in front of the reader.
-				.replace('data-scale="100"', `data-scale="${shown.uiScale}"`)
-				.replace('data-font="manrope"', `data-font="${shown.font}"`)
-				// Liquid's and Paper's colours and the colour schemes from files, from
-				// checked colours alone (`schemes.ts`).
-				.replace('</head>', `${colourStyle()}</head>`)
+		transformPageChunk: ({ html }) => transformShell(html, shown, theme, config().defaultTheme)
 	});
 
 	harden(response.headers);

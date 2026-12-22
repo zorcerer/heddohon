@@ -1014,19 +1014,23 @@ export function deleteCustomScheme(id: string): StoredScheme {
 	}
 }
 
-/** The custom schemes' stylesheet for the page's head, or nothing when there are none. */
-function customSchemeStyle(): string {
-	const schemes = customSchemes();
-	return schemes.length ? `<style id="hh-schemes">\n${schemes.map((scheme) => scheme.css).join('\n')}\n</style>` : '';
-}
+/** The complete stylesheet, held against the scheme list it was made from. */
+let heldStyle: { schemes: StoredScheme[]; css: string } | null = null;
 
 /**
  * What the page's head takes: Liquid's and Paper's own colours, Liquid's
  * first as they stood in `app.css`, then registered and file-based schemes.
+ * Held until the scheme list changes: `customSchemes` returns the same array
+ * while its cache is fresh, and a save or delete replaces it.
  */
 export function colourStyle(): string {
+	const schemes = customSchemes();
+	if (heldStyle?.schemes === schemes) return heldStyle.css;
 	const builtIn = BUILT_IN_SCHEME_CSS.length
 		? `<style id="hh-builtin-schemes">\n${BUILT_IN_SCHEME_CSS.join('\n')}\n</style>`
 		: '';
-	return `<style id="hh-themes">\n${OWN.dark.css}\n${OWN.light.css}\n</style>${builtIn}${customSchemeStyle()}`;
+	const custom = schemes.length ? `<style id="hh-schemes">\n${schemes.map((scheme) => scheme.css).join('\n')}\n</style>` : '';
+	const css = `<style id="hh-themes">\n${OWN.dark.css}\n${OWN.light.css}\n</style>${builtIn}${custom}`;
+	heldStyle = { schemes, css };
+	return css;
 }
