@@ -366,8 +366,8 @@ function sanitizeSettings(input: unknown, base: UserSettings = defaultSettings()
 }
 
 /*
- * Read on every request, so on PostgreSQL settings are remembered for five
- * seconds per account and dropped when saved. See the session cache in auth.ts.
+ * Read on every request, so settings are remembered for five seconds per
+ * account and dropped when saved. See the session cache in auth.ts.
  */
 const SETTINGS_CACHE_MS = 5000;
 const settingsCache = new Map<string, { settings: UserSettings; until: number }>();
@@ -387,7 +387,7 @@ export async function getSettings(accountId: string): Promise<UserSettings> {
 	} catch {
 		settings = defaultSettings();
 	}
-	if (database.kind === 'postgres' && epoch === settingsEpoch) {
+	if (epoch === settingsEpoch) {
 		settingsCache.set(accountId, { settings, until: now() + SETTINGS_CACHE_MS });
 		if (settingsCache.size > 5000) settingsCache.delete(settingsCache.keys().next().value!);
 	}

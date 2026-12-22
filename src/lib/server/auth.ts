@@ -469,7 +469,7 @@ export async function resolveSession(event: CookieContext): Promise<Authenticate
 			digest
 		);
 		if (row) account = await database.get<AccountRow>('SELECT * FROM accounts WHERE id = ?', row.account_id);
-		if (row && account && database.kind === 'postgres' && epoch === sessionEpoch) {
+		if (row && account && epoch === sessionEpoch) {
 			sessionCache.set(digest, { row, account, until: now() + SESSION_CACHE_MS });
 			if (sessionCache.size > SESSION_CACHE_MAX) sessionCache.delete(sessionCache.keys().next().value!);
 		}
@@ -517,14 +517,15 @@ export async function resolveSession(event: CookieContext): Promise<Authenticate
 const LAST_SEEN_RESOLUTION_MS = 60_000;
 
 /*
- * On PostgreSQL a resolved session is remembered for five seconds.
+ * A resolved session is remembered for five seconds.
  *
- * Every request resolves the session, and against a database on the network
- * that was two round trips per cover. Expiry is still checked on every request
- * from the remembered row, and everything in this process that ends a session
- * or changes an account drops the entry. A second Heddohon process on the same
- * database sees a sign-out up to five seconds late. SQLite is in-process and
- * is not cached.
+ * Every request resolves the session: against PostgreSQL that was two round
+ * trips per cover, and on SQLite it still repeated two reads and the session
+ * handle per cover. Expiry is still checked on every request from the
+ * remembered row, the stored credential is still opened per request, and
+ * everything in this process that ends a session or changes an account drops
+ * the entry. A second Heddohon process on the same database sees a sign-out up
+ * to five seconds late.
  */
 const SESSION_CACHE_MS = 5000;
 const SESSION_CACHE_MAX = 5000;
