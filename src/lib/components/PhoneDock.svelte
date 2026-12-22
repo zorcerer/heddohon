@@ -617,24 +617,28 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
-	/* Modern dock: the active tab takes the accent on the soft lens; the press
-	   stays subtle, and the progress line is a rounded accent bar. */
-	:global([data-theme='terminal']) .tab.active {
-		color: var(--accent);
-	}
-
-	:global([data-theme='terminal']) .lens {
-		background: color-mix(in srgb, var(--accent) 12%, transparent);
-		box-shadow: inset 0 0 0 1px var(--border-hairline);
-	}
-
+	/* Modern dock: the active tab takes semantic accent text on the quiet
+	   selected lens; the progress line remains an accent fill. */
 	:global([data-theme='terminal']) .tab {
+		color: var(--text-muted);
 		font-weight: 500;
 		letter-spacing: 0;
 	}
 
+	:global([data-theme='terminal']) .tab.active,
+	:global([data-theme='terminal']) .tab:active {
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .lens {
+		background: var(--accent-selected);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
+	}
+
 	:global([data-theme='terminal']) .control:active {
 		scale: 0.96;
+		background: var(--bg-active);
+		color: var(--text-strong-raised);
 	}
 
 	:global([data-theme='terminal']) .tab:active :global(svg) {
@@ -648,5 +652,9 @@
 	:global([data-theme='terminal']) .progress {
 		height: 3px;
 		background: var(--accent);
+	}
+
+	:global([data-theme='terminal']) .artist.failed {
+		color: var(--danger);
 	}
 </style>

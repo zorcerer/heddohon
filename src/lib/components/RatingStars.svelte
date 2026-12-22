@@ -33,11 +33,20 @@
 />
 
 <style>
-	/* As the row of stars was: each star its own width, without the 44px a
-	   touch screen gives PeekRating's, which spread the five across the hero. */
-	:global(.stars [role='radio']) {
-		min-width: 0;
-		min-height: 0;
+	/* A mouse can use the compact row. Any attached finger gets PeekRating's 44px
+	   target around the same small glyph, including on a hybrid device. */
+	@media (pointer: fine) {
+		:global(.stars [role='radio']) {
+			min-width: 0;
+			min-height: 0;
+		}
+	}
+
+	@media (any-pointer: coarse) {
+		:global(.stars [role='radio']) {
+			min-width: max(2.75rem, 44px);
+			min-height: max(2.75rem, 44px);
+		}
 	}
 
 	/* Outlined until lit, as Navidrome's are. */

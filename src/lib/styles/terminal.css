@@ -112,25 +112,52 @@
 	--bg-hover: #222731;
 	--bg-active: #2b323d;
 
-	/* Three text roles on one cool graphite ramp. The faint one holds 5.5:1
-	   on a pane, leaving room for small metadata without losing it. */
+	/* Four text roles on one cool graphite ramp. The ordinary tones keep the
+	   panel palette. Every raised variant also serves the fixed-accent and
+	   artwork selected surfaces, alongside the neutral raised controls. */
 	--text-strong: #edf0f4;
 	--text-default: #c2c7d0;
 	--text-muted: #949ba8;
 	--text-faint: #858c99;
+	--text-strong-raised: #edf0f4;
+	--text-default-raised: #c2c7d0;
+	--text-muted-raised: #9ea4b0;
+	--text-faint-raised: #9fa4ae;
 
 	--border-hairline: #252a33;
 	--border-strong: #363e4a;
 
-	/* The artwork's hue, by the formula and the limits Liquid uses; see the
-	   note on a derived accent in `app.css`. `[data-accent]` below replaces it. */
+	/* The artwork fill keeps Terminal's original 70% and 80% lightnesses.
+	   Independent text rules serve the panel and raised controls. Raised text
+	   also holds on the selected surface made from the same artwork fill. Fixed
+	   accents below replace both the fills and the text tokens. */
 	--accent: hsl(var(--art-h) min(calc(var(--art-s) + 14%), 52%) 70%);
 	--accent-strong: hsl(var(--art-h) min(calc(var(--art-s) + 18%), 56%) 80%);
 	--accent-quiet: hsl(var(--art-h) min(calc(var(--art-s) + 6%), 44%) 30%);
+	--accent-text-l: 70%;
+	--accent-text: hsl(var(--art-h) min(calc(var(--art-s) + 14%), 52%) var(--accent-text-l));
+	--accent-text-raised-l: 72%;
+	--accent-text-raised: hsl(var(--art-h) min(calc(var(--art-s) + 14%), 52%) var(--accent-text-raised-l));
+	/* Quiet washes are mixed with the scheme's own surfaces, so a file-based
+	   scheme inherits them without a second palette. Selected surfaces are a
+	   step stronger than a wash and stay distinct from the neutral hover. Their
+	   text derivations target 4.6:1 to leave room for channel rounding. */
+	--accent-wash: color-mix(in srgb, var(--accent) 8%, var(--bg-surface));
+	--accent-selected: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
+	/* Favourite and listening indicators are signals, not destructive actions. */
+	--favourite: var(--accent-text);
+	--favourite-raised: var(--accent-text-raised);
+	--live: var(--positive);
+	--live-raised: var(--positive-raised);
+	/* The installed status bar reads this token. Light schemes use an ink
+	   scrim because their status icons stay white. */
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #0a0b0c;
 
 	--positive: #8ff0a4;
 	--danger: #ff8b8b;
+	--positive-raised: #8ff0a4;
+	--danger-raised: #ff8b8b;
 	--highres: var(--accent-strong);
 
 	/* Floating panels sit a little off the page: a tight contact shadow and a
@@ -149,6 +176,9 @@
 	--glass-base-deep: 100%;
 	--glass-edge: var(--border-hairline);
 	--glass-sheen: transparent;
+	/* Panels, cards and controls keep their established neutral tones. The
+	   owned chips use the sunken tone below, and the current row uses the
+	   accent-selected surface instead of another grey rectangle. */
 	--control-face: var(--bg-raised);
 	--control-blur: none;
 	--field-face: var(--bg-sunken);
@@ -218,7 +248,8 @@
  * The fixed accents. Each sets the three accent tokens outright, at more
  * chroma than the artwork formula allows: the formula has to stay legible for
  * any cover, and these six are known. The lowest contrast under the dark
- * label is rose at 9.9:1.
+ * label is rose at 9.9:1. Each block also sets `--accent-text` for the panel
+ * and `--accent-text-raised` for raised controls, derived independently.
  *
  * `--art-*` follow, for whatever else reads the room's hue. `artwork.ts`
  * writes them on the root as inline styles, which only `!important` in a
@@ -228,6 +259,8 @@
 	--accent: #8ff0a4;
 	--accent-strong: #b9f7c6;
 	--accent-quiet: #1f4a2b;
+	--accent-text: #8ff0a4;
+	--accent-text-raised: #8ff0a4;
 	--art-h: 133 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -237,6 +270,8 @@
 	--accent: #ffb454;
 	--accent-strong: #ffcb87;
 	--accent-quiet: #5a3a10;
+	--accent-text: #ffb454;
+	--accent-text-raised: #ffb454;
 	--art-h: 34 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -246,6 +281,8 @@
 	--accent: #7ad7ff;
 	--accent-strong: #aee6ff;
 	--accent-quiet: #164458;
+	--accent-text: #7ad7ff;
+	--accent-text-raised: #7ad7ff;
 	--art-h: 198 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -255,6 +292,8 @@
 	--accent: #c0a8ff;
 	--accent-strong: #d9caff;
 	--accent-quiet: #3a2c66;
+	--accent-text: #c0a8ff;
+	--accent-text-raised: #c0a8ff;
 	--art-h: 256 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -264,6 +303,8 @@
 	--accent: #ff9db5;
 	--accent-strong: #ffc0ce;
 	--accent-quiet: #5c2434;
+	--accent-text: #ff9db5;
+	--accent-text-raised: #ff9db5;
 	--art-h: 345 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -273,6 +314,8 @@
 	--accent: #e6e8ea;
 	--accent-strong: #ffffff;
 	--accent-quiet: #3a3e44;
+	--accent-text: #e6e8ea;
+	--accent-text-raised: #e6e8ea;
 	--art-h: 210 !important;
 	--art-s: 0% !important;
 	--art-l: 60% !important;
@@ -313,8 +356,8 @@
 }
 
 [data-theme='terminal'] ::selection {
-	background: color-mix(in srgb, var(--accent) 30%, transparent);
-	color: var(--text-strong);
+	background: var(--accent-selected);
+	color: var(--text-strong-raised);
 }
 
 /* The room: the ground and the dot grid. The artwork's pools are not drawn. */
@@ -367,7 +410,7 @@
 	border-color: var(--border-strong);
 	border-radius: var(--r-sm);
 	background: var(--bg-raised);
-	color: var(--text-default);
+	color: var(--text-default-raised);
 	transition:
 		background-color var(--transition),
 		border-color var(--transition),
@@ -379,19 +422,20 @@
 }
 
 [data-theme='terminal'] .hh-button:hover {
-	border-color: var(--text-faint);
+	border-color: var(--text-faint-raised);
 	background: var(--bg-hover);
-	color: var(--text-strong);
+	color: var(--text-strong-raised);
 }
 
 [data-theme='terminal'] .hh-button:focus-visible {
 	border-color: var(--accent);
-	color: var(--text-strong);
+	color: var(--text-strong-raised);
 }
 
 [data-theme='terminal'] .hh-button:active {
-	border-color: var(--text-faint);
+	border-color: var(--text-faint-raised);
 	background: var(--bg-active);
+	color: var(--text-strong-raised);
 }
 
 [data-theme='terminal'] .hh-button.pressed {
@@ -426,6 +470,11 @@
 [data-theme='terminal'] .hh-input {
 	border-color: var(--border-strong);
 	border-radius: var(--r-sm);
+	color: var(--text-strong-raised);
+}
+
+[data-theme='terminal'] .hh-input::placeholder {
+	color: var(--text-faint-raised);
 }
 
 [data-theme='terminal'] .hh-input:focus {
@@ -438,4 +487,24 @@
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
 	background: rgb(0 0 0 / 0.62);
+}
+
+/* A MediaCard is a raised reading surface, not another control. Keep its edge
+   inside the box so the shelf's measurements do not change. */
+:root[data-theme='terminal'] a.hh-media-card {
+	background-color: var(--bg-raised);
+	box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+
+:root[data-theme='terminal'] a.hh-media-card .title {
+	color: var(--text-strong-raised);
+}
+
+:root[data-theme='terminal'] a.hh-media-card .subtitle {
+	color: var(--text-muted-raised);
+}
+
+:root[data-theme='terminal'] a.hh-media-card:hover .title,
+:root[data-theme='terminal'] a.hh-media-card:focus-visible .title {
+	color: var(--accent-text-raised);
 }

@@ -7,6 +7,7 @@ import { config } from './config';
 import { now, store } from './db';
 import { FEATURE_IDS, type FeatureId } from './features';
 import { OWN_GROUND, customSchemes } from './schemes';
+import { SCHEMES, TERMINAL_SCHEMES, schemeGround } from '../commands.ts';
 import { HOME_SHELVES, hiddenShelves, shelfOrder, type HomeShelf } from '#lib/homeshelves.ts';
 import type { AlbumSort } from '#lib/types.ts';
 
@@ -25,25 +26,10 @@ export type ThemeName = 'terminal' | 'dark' | 'light' | 'phosphor';
 const ACCENTS = ['artwork', 'green', 'amber', 'cyan', 'violet', 'rose', 'white'] as const;
 
 /**
- * Terminal's colour schemes: its own, its own turned light, and nine editor
- * themes, whose grounds, text tones and six accents are in
- * `terminal-schemes.css`. A fixed list for the reason the accents are one:
- * the name is written into the HTML. Those an administrator adds as files
- * (`schemes.ts`) are offered beside them.
+ * Terminal's schemes come from the shared registry in `lib/commands.ts`. A
+ * fixed list for the reason the accents are one: the name is written into the
+ * HTML. Those an administrator adds as files (`schemes.ts`) sit beside them.
  */
-const SCHEMES = [
-	'heddohon',
-	'heddohon-light',
-	'nord',
-	'dracula',
-	'gruvbox',
-	'catppuccin',
-	'tokyo-night',
-	'solarized',
-	'one-dark',
-	'monokai',
-	'everforest'
-] as const;
 
 /** How strongly Terminal draws the dot grid behind the page. */
 const DOTS = ['off', 'faint', 'medium', 'strong'] as const;
@@ -202,40 +188,22 @@ export interface UserSettings {
 /**
  * Each theme's ground, `--bg-base`, for what is painted before the stylesheet
  * loads: `theme-color` in the served page and the manifest's colours. Liquid's
- * and Paper's are read from their files (`schemes.ts`); the other two repeat
- * `terminal.css` and `phosphor.css`.
+ * and Paper's are read from their files (`schemes.ts`); Terminal's own ground
+ * comes from the shared scheme registry, and Phosphor repeats `phosphor.css`.
  */
 export const THEME_GROUND: Record<ThemeName, string> = {
-	terminal: '#08090a',
+	terminal: TERMINAL_SCHEMES[0].ground,
 	dark: OWN_GROUND.dark,
 	light: OWN_GROUND.light,
 	phosphor: '#0a0b0c'
 };
 
-/** The same for Terminal under a colour scheme: `--bg-base` of each in `terminal-schemes.css`. */
-const SCHEME_GROUND: Record<(typeof SCHEMES)[number], string> = {
-	heddohon: THEME_GROUND.terminal,
-	'heddohon-light': '#f4f5f6',
-	nord: '#2e3440',
-	dracula: '#282a36',
-	gruvbox: '#282828',
-	catppuccin: '#1e1e2e',
-	'tokyo-night': '#1a1b26',
-	solarized: '#002b36',
-	'one-dark': '#282c34',
-	monokai: '#272822',
-	everforest: '#2d353b'
-};
-
-/** The ground the page is drawn on, for `theme-color`: the colour scheme's, from a file or Terminal's own, else the theme's. */
+/** The ground the page is drawn on, for `theme-color`: the colour scheme's, from the registry or a file, else the theme's. */
 export function groundOf(settings: Pick<UserSettings, 'theme' | 'scheme'>): string {
 	const custom = customSchemes().find((scheme) => scheme.id === settings.scheme && scheme.base === settings.theme);
 	if (custom) return custom.ground;
 	if (settings.theme !== 'terminal') return THEME_GROUND[settings.theme];
-	if (Object.prototype.hasOwnProperty.call(SCHEME_GROUND, settings.scheme)) {
-		return SCHEME_GROUND[settings.scheme as keyof typeof SCHEME_GROUND];
-	}
-	return THEME_GROUND.terminal;
+	return schemeGround(settings.scheme) ?? THEME_GROUND.terminal;
 }
 
 const DEFAULT_SETTINGS: UserSettings = {

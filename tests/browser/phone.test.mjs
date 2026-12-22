@@ -93,6 +93,32 @@ describe('on a phone', () => {
 		await page.mouse.up();
 	}
 
+	/* A mouse drag exercises pointer handlers, but only a touch sequence makes
+	   Chromium run its native panning and scrolling. Hold still before the end
+	   so the assertion does not race a fling. */
+	async function touchPan(page, locator, dy) {
+		const box = await locator.boundingBox();
+		assert.ok(box, 'the touch pan starts outside the sheet');
+		const x = box.x + box.width / 2;
+		const y = box.y + box.height / 2;
+		const session = await page.context().newCDPSession(page);
+		const point = (y) => [{ x, y }];
+		try {
+			await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(y) });
+			for (let step = 1; step <= 10; step++) {
+				await session.send('Input.dispatchTouchEvent', {
+					type: 'touchMove',
+					touchPoints: point(y + (dy * step) / 10)
+				});
+				await page.waitForTimeout(16);
+			}
+			await page.waitForTimeout(100);
+			await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		} finally {
+			await session.detach();
+		}
+	}
+
 	const dockTitle = (page) => page.locator('.phone-dock .now .title').textContent();
 	const sheetOpen = (page) => page.evaluate(() => document.querySelector('.app').classList.contains('player-open'));
 
@@ -114,6 +140,28 @@ describe('on a phone', () => {
 			`Song ${n}a`
 		);
 		await saved;
+	}
+
+	async function openSheet(page) {
+		await tap(page, page.locator('#dock-open'));
+		await page.waitForFunction(
+			() =>
+				document.querySelector('.app').classList.contains('player-open') &&
+				Math.round(document.querySelector('aside.panel').getBoundingClientRect().top) === 12,
+			null,
+			{ timeout: 5000 }
+		);
+	}
+
+	async function revealAndTap(page, locator) {
+		await locator.evaluate((el) => el.scrollIntoView({ block: 'nearest', behavior: 'instant' }));
+		await tap(page, locator);
+	}
+
+	async function foldsSettled(page) {
+		await page.locator('aside.panel .fold').evaluateAll((folds) =>
+			Promise.all(folds.flatMap((fold) => fold.getAnimations({ subtree: true })).map((animation) => animation.finished))
+		);
 	}
 
 	test('the dock is the navigation, with the tab for the page lit', async () => {
@@ -290,7 +338,289 @@ describe('on a phone', () => {
 			assert.deepEqual(problems, []);
 		});
 
-		test('the dock shows it, and opens the sheet, which holds the page still', async () => {
+		test('a long title keeps compact type and reachable controls in Terminal and Phosphor at 393x641', async () => {
+			const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
+			const longTitle =
+				'A considerably long track title with a featured artist, a remastered edition and enough words to wrap across the sheet';
+			try {
+				for (const [theme, album] of [
+					['terminal', 19],
+					['phosphor', 24]
+				]) {
+					await phone.request.patch(`${app.url}/api/settings`, {
+						data: { theme, uiScale: '100' },
+						headers: { origin: app.url }
+					});
+					const { page, problems } = await phonePage('/');
+					const id = `s${album}a`;
+					try {
+						await playAlbum(page, album);
+						subsonic.state.songTitles.set(id, longTitle);
+						await page.reload({ waitUntil: 'networkidle' });
+						await page.waitForFunction(
+							(title) => document.querySelector('.phone-dock .now .title')?.textContent === title,
+							longTitle
+						);
+						await openSheet(page);
+
+						await revealAndTap(page, page.locator('aside.panel .tools button[aria-label="More"]'));
+						await page.locator('aside.panel .more').waitFor({ state: 'visible' });
+						await foldsSettled(page);
+						await revealAndTap(page, page.getByRole('button', { name: 'Track details', exact: true }));
+						await page.locator('aside.panel .fold.open .facts').waitFor({ state: 'visible' });
+						await foldsSettled(page);
+						// Details stays open when More is opened again; together they are the
+						// short-sheet case that used to push the footer out of the panel.
+						await revealAndTap(page, page.locator('aside.panel .tools button[aria-label="More"]'));
+						await page.locator('aside.panel .more').waitFor({ state: 'visible' });
+						await foldsSettled(page);
+
+						const laidOut = await page.evaluate(() => {
+							const panel = document.querySelector('aside.panel');
+							const stage = panel.querySelector('.stage');
+							const chrome = panel.querySelector('.chrome');
+							const title = panel.querySelector('h2.title');
+							const titleStyle = getComputedStyle(title);
+							const artist = panel.querySelector('.artist a') ?? panel.querySelector('.artist');
+							const albumLink = panel.querySelector('.album a') ?? panel.querySelector('.album');
+							return {
+								viewport: [innerWidth, innerHeight],
+								stageHeight: stage.getBoundingClientRect().height,
+								titleLines: title.getBoundingClientRect().height / parseFloat(titleStyle.lineHeight),
+								sizes: [titleStyle.fontSize, getComputedStyle(artist).fontSize, getComputedStyle(albumLink).fontSize],
+								chromeOverflow: getComputedStyle(chrome).overflowY,
+								chromeScrolls: chrome.scrollHeight > chrome.clientHeight
+							};
+						});
+						assert.deepEqual(laidOut.viewport, [393, 641]);
+						assert.ok(laidOut.stageHeight >= 80, `${theme}: the artwork collapsed to ${laidOut.stageHeight}px`);
+						assert.ok(laidOut.titleLines <= 2.1, `${theme}: the title took ${laidOut.titleLines} lines`);
+						assert.deepEqual(laidOut.sizes, ['18px', '13px', '13px'], `${theme}: the theme overrode the compact type`);
+						assert.equal(laidOut.chromeOverflow, 'auto', `${theme}: the short sheet has no chrome scroller`);
+						assert.equal(laidOut.chromeScrolls, true, `${theme}: the expanded details do not exercise the scroller`);
+
+						const chrome = page.locator('aside.panel .chrome');
+						await chrome.evaluate((el) => (el.scrollTop = 0));
+						await touchPan(page, page.locator('aside.panel .chrome .title'), -64);
+						await page.waitForFunction(
+							() => document.querySelector('aside.panel .chrome').scrollTop > 0,
+							null,
+							{ timeout: 2000 }
+						);
+
+						await page.locator('#player-hide').focus();
+						let focused = 0;
+						const reached = new Set();
+						for (let at = 0; at < 36; at++) {
+							await page.keyboard.press('Tab');
+							const state = await page.evaluate(() => {
+								const active = document.activeElement;
+								const chrome = document.querySelector('aside.panel .chrome');
+								if (!(active instanceof HTMLElement) || !chrome.contains(active)) return { inside: false };
+								const rect = active.getBoundingClientRect();
+								const scroller = chrome.getBoundingClientRect();
+								return {
+									inside: true,
+									visible: rect.height > 0 && rect.top >= scroller.top - 2 && rect.bottom <= scroller.bottom + 2,
+									section: active.closest('.transport') ? 'transport' : active.closest('.tools') ? 'tools' : null,
+									label: active.getAttribute('aria-label') ?? active.textContent?.trim(),
+									rect: { top: rect.top, bottom: rect.bottom },
+									scroller: { top: scroller.top, bottom: scroller.bottom }
+								};
+							});
+							if (!state.inside) continue;
+							focused += 1;
+							if (state.section) reached.add(state.section);
+							assert.equal(state.visible, true, `${theme}: ${state.label} is clipped: ${JSON.stringify(state)}`);
+						}
+						assert.ok(focused >= 12, `${theme}: Tab reached only ${focused} chrome controls`);
+						assert.equal(reached.has('transport'), true, `${theme}: Tab did not reach the transport`);
+						assert.equal(reached.has('tools'), true, `${theme}: Tab did not reach the tools`);
+					} finally {
+						subsonic.state.songTitles.delete(id);
+						await page.close();
+					}
+					assert.deepEqual(problems, [], theme);
+				}
+			} finally {
+				subsonic.state.songTitles.delete('s19a');
+				subsonic.state.songTitles.delete('s24a');
+				await phone.request.patch(`${app.url}/api/settings`, {
+					data: { theme: original.theme, scheme: original.scheme, uiScale: original.uiScale },
+					headers: { origin: app.url }
+				});
+			}
+		});
+
+		test('the queue keeps a complete 52px row with More and details open in every theme', async () => {
+			const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
+			const cases = [
+				['terminal', 'Terminal', 23],
+				['dark', 'Liquid', 25],
+				['light', 'Paper', 26],
+				['phosphor', 'Phosphor', 27]
+			];
+			try {
+				for (const [theme, label, album] of cases) {
+					await phone.request.patch(`${app.url}/api/settings`, {
+						data: { theme, uiScale: '100' },
+						headers: { origin: app.url }
+					});
+					const { page, problems } = await phonePage('/');
+					try {
+						await playAlbum(page, album);
+						await openSheet(page);
+						await revealAndTap(page, page.locator('aside.panel .tools button[aria-label="More"]'));
+						await page.locator('aside.panel .more').waitFor({ state: 'visible' });
+						await foldsSettled(page);
+						await revealAndTap(page, page.getByRole('button', { name: 'Track details', exact: true }));
+						await page.locator('aside.panel .fold.open .facts').waitFor({ state: 'visible' });
+						await foldsSettled(page);
+						await revealAndTap(page, page.locator('aside.panel .tools button[aria-label="More"]'));
+						await page.locator('aside.panel .more').waitFor({ state: 'visible' });
+						await foldsSettled(page);
+						assert.equal(
+							await page.locator('aside.panel .tools button[aria-label="More"]').getAttribute('aria-expanded'),
+							'true',
+							`${label}: More did not stay open`
+						);
+						const queueButton = page.locator('aside.panel .tools button[aria-label^="Queue"]');
+						await queueButton.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+						const queueHit = await queueButton.evaluate((el) => {
+							const rect = el.getBoundingClientRect();
+							const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+							return hit?.closest('button')?.getAttribute('aria-label') ?? hit?.outerHTML.slice(0, 120);
+						});
+						assert.equal(queueHit, await queueButton.getAttribute('aria-label'), `${label}: another control covers the queue key`);
+						await tap(page, queueButton);
+						await page.waitForFunction(
+							() => document.querySelector('aside.panel .tools button[aria-label^="Queue"]')?.getAttribute('aria-pressed') === 'true',
+							null,
+							{ timeout: 2000 }
+						);
+						await page.locator('aside.panel .queue').waitFor({ state: 'visible' });
+						await page.waitForFunction(() => !document.querySelector('.stage .art'));
+						await page.locator('aside.panel .queue').evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+
+						const laidOut = await page.evaluate(() => {
+							const panel = document.querySelector('aside.panel');
+							const stage = panel.querySelector('.stage');
+							const chrome = panel.querySelector('.chrome');
+							const list = panel.querySelector('.queue-list');
+							const row = list.querySelector('li');
+							const clear = panel.querySelector('.queue-clear');
+							const stageRect = stage.getBoundingClientRect();
+							const listRect = list.getBoundingClientRect();
+							const rowRect = row.getBoundingClientRect();
+							const clearRect = clear.getBoundingClientRect();
+							return {
+								stageHeight: stageRect.height,
+								listHeight: listRect.height,
+								rowHeight: rowRect.height,
+								rowComplete: rowRect.top >= listRect.top - 1 && rowRect.bottom <= listRect.bottom + 1,
+								clearComplete: clearRect.top >= stageRect.top - 1 && clearRect.bottom <= stageRect.bottom + 1,
+								clearFollowsList: clearRect.top >= listRect.bottom - 1,
+								chromeScrolls: chrome.scrollHeight > chrome.clientHeight
+							};
+						});
+						assert.ok(laidOut.stageHeight >= 192, `${label}: the queue stage is ${laidOut.stageHeight}px`);
+						assert.ok(laidOut.listHeight >= 52, `${label}: the queue list is ${laidOut.listHeight}px tall`);
+						assert.ok(laidOut.rowHeight >= 52, `${label}: the queue row is ${laidOut.rowHeight}px tall`);
+						assert.equal(laidOut.rowComplete, true, `${label}: the first queue row is clipped`);
+						assert.equal(laidOut.clearComplete, true, `${label}: Clear queue is clipped`);
+						assert.equal(laidOut.clearFollowsList, true, `${label}: Clear queue overlaps the list`);
+						assert.equal(laidOut.chromeScrolls, true, `${label}: the expanded chrome does not exercise its scroller`);
+					} finally {
+						await page.close();
+					}
+					assert.deepEqual(problems, [], label);
+				}
+			} finally {
+				await phone.request.patch(`${app.url}/api/settings`, {
+					data: { theme: original.theme, scheme: original.scheme, uiScale: original.uiScale },
+					headers: { origin: app.url }
+				});
+			}
+		});
+
+		test('Terminal\'s grabber is opaque, sharp and raised-safe over pale and dark artwork', async () => {
+			const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
+			const cases = [
+				{ album: 20, scheme: 'heddohon', colour: [245, 245, 245] },
+				{ album: 21, scheme: 'heddohon-light', colour: [12, 12, 12] }
+			];
+			try {
+				for (const { album, scheme, colour } of cases) {
+					await phone.request.patch(`${app.url}/api/settings`, {
+						data: { theme: 'terminal', scheme },
+						headers: { origin: app.url }
+					});
+					subsonic.state.coverColors.set(`al-${album}`, colour);
+					const { page, problems } = await phonePage('/');
+					try {
+						await playAlbum(page, album);
+						await openSheet(page);
+						const seen = await page.locator('aside.panel .grabber').evaluate((el, artwork) => {
+							const canvas = document.createElement('canvas');
+							canvas.width = canvas.height = 1;
+							const context = canvas.getContext('2d');
+							const rgba = (colour) => {
+								context.clearRect(0, 0, 1, 1);
+								context.fillStyle = colour;
+								context.fillRect(0, 0, 1, 1);
+								return [...context.getImageData(0, 0, 1, 1).data];
+							};
+							const probe = document.createElement('div');
+							probe.style.color = 'var(--text-strong-raised)';
+							document.body.append(probe);
+							const raisedBar = rgba(getComputedStyle(probe).color);
+							probe.remove();
+							const over = (front, back) => {
+								const alpha = front[3] / 255;
+								return [0, 1, 2].map((channel) => front[channel] * alpha + back[channel] * (1 - alpha));
+							};
+							const luminance = (colour) => {
+								const linear = colour.map((value) => {
+									value /= 255;
+									return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+								});
+								return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+							};
+							const strip = rgba(getComputedStyle(el, '::before').backgroundColor);
+							const bar = rgba(getComputedStyle(el.querySelector('span')).backgroundColor);
+							const ground = over(strip, artwork);
+							const ink = over(bar, ground);
+							const one = luminance(ground);
+							const two = luminance(ink);
+							return {
+								alpha: strip[3] / 255,
+								contrast: (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05),
+								blur: getComputedStyle(el, '::before').backdropFilter || getComputedStyle(el, '::before').webkitBackdropFilter,
+								bar,
+								raisedBar
+							};
+						}, colour);
+						assert.equal(seen.alpha, 1, `${scheme}: the grabber is not opaque`);
+						assert.equal(seen.blur, 'none', `${scheme}: the grabber still blurs the artwork`);
+						assert.deepEqual(seen.bar, seen.raisedBar, `${scheme}: the bar does not use raised ink`);
+						assert.ok(seen.contrast >= 3, `${scheme}: grabber contrast is ${seen.contrast.toFixed(2)} to 1`);
+					} finally {
+						await page.close();
+					}
+					assert.deepEqual(problems, []);
+				}
+			} finally {
+				for (const { album } of cases) subsonic.state.coverColors.delete(`al-${album}`);
+				await phone.request.patch(`${app.url}/api/settings`, {
+					data: { theme: original.theme, scheme: original.scheme },
+					headers: { origin: app.url }
+				});
+			}
+		});
+
+		test('Liquid\'s dock shows it, and opens the sheet, which holds the page still', async () => {
+			const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
+			await phone.request.patch(`${app.url}/api/settings`, { data: { theme: 'dark' }, headers: { origin: app.url } });
 			const { page, problems } = await phonePage('/');
 			try {
 				await playAlbum(page, 12);
@@ -305,7 +635,8 @@ describe('on a phone', () => {
 				await page.waitForFunction(() => document.querySelector('.app').classList.contains('player-open'), null, {
 					timeout: 5000
 				});
-				// The blur comes in with the sheet, by its radius: under 6px while the sheet still rises.
+				// Liquid's blur comes in with the sheet: under 6px while it rises.
+				// Terminal has a separate no-blur regression below.
 				const radius = () =>
 					page.locator('.sheet-backdrop').evaluate((node) => {
 						const style = getComputedStyle(node);
@@ -322,7 +653,7 @@ describe('on a phone', () => {
 				await page.mouse.wheel(0, 800);
 				await page.waitForTimeout(300);
 				assert.equal(await page.evaluate(() => scrollY), 600, 'the page scrolled under the open sheet');
-				// The page around the open sheet is blurred, by a layer under it whose opacity is never animated.
+				// Liquid's page around the open sheet is blurred by a layer whose opacity is never animated.
 				const backdrop = () =>
 					page.locator('.sheet-backdrop').evaluate((node) => {
 						const style = getComputedStyle(node);
@@ -347,6 +678,73 @@ describe('on a phone', () => {
 				assert.ok((await page.evaluate(() => scrollY)) > 600, 'the page does not scroll once the sheet is closed');
 			} finally {
 				await page.close();
+				await phone.request.patch(`${app.url}/api/settings`, {
+					data: { theme: original.theme, scheme: original.scheme },
+					headers: { origin: app.url }
+				});
+			}
+			assert.deepEqual(problems, []);
+		});
+
+		test('Terminal dims the sheet and status strip without blur, and lights its tab semantically', async () => {
+			const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
+			await phone.request.patch(`${app.url}/api/settings`, {
+				data: { theme: 'terminal', scheme: 'heddohon', accent: 'green' },
+				headers: { origin: app.url }
+			});
+			const { page, problems } = await phonePage('/albums');
+			try {
+				await playAlbum(page, 22);
+				await openSheet(page);
+				const seen = await page.evaluate(() => {
+					const probe = document.createElement('div');
+					document.body.append(probe);
+					const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+					const rgba = (value) => {
+						probe.style.color = value;
+						canvas.clearRect(0, 0, 1, 1);
+						canvas.fillStyle = getComputedStyle(probe).color;
+						canvas.fillRect(0, 0, 1, 1);
+						return [...canvas.getImageData(0, 0, 1, 1).data];
+					};
+					const backdrop = getComputedStyle(document.querySelector('.sheet-backdrop'));
+					const status = getComputedStyle(document.querySelector('.app'), '::after');
+					const tab = getComputedStyle(document.querySelector('.phone-dock .tab.active'));
+					const lens = getComputedStyle(document.querySelector('.phone-dock .lens'));
+					const content = getComputedStyle(document.querySelector('main.content'));
+					const result = {
+						backdropBlur: backdrop.backdropFilter || backdrop.webkitBackdropFilter,
+						backdropVisibility: backdrop.visibility,
+						backdropColour: rgba(backdrop.backgroundColor),
+						statusBlur: status.backdropFilter || status.webkitBackdropFilter,
+						statusColour: rgba(status.backgroundColor),
+						statusToken: rgba('var(--status-scrim)'),
+						tabColour: rgba(tab.color),
+						accentText: rgba('var(--accent-text-raised)'),
+						lensColour: rgba(lens.backgroundColor),
+						selected: rgba('var(--accent-selected)'),
+						contentColour: rgba(content.backgroundColor),
+						contentToken: rgba('var(--bg-surface)'),
+						contentImage: content.backgroundImage
+					};
+					probe.remove();
+					return result;
+				});
+				assert.equal(seen.backdropBlur, 'none');
+				assert.equal(seen.backdropVisibility, 'visible');
+				assert.ok(seen.backdropColour[3] > 0, 'the sheet has no neutral dimming');
+				assert.equal(seen.statusBlur, 'none');
+				assert.deepEqual(seen.statusColour, seen.statusToken);
+				assert.deepEqual(seen.tabColour, seen.accentText);
+				assert.deepEqual(seen.lensColour, seen.selected);
+				assert.deepEqual(seen.contentColour, seen.contentToken);
+				assert.equal(seen.contentImage, 'none');
+			} finally {
+				await page.close();
+				await phone.request.patch(`${app.url}/api/settings`, {
+					data: { theme: original.theme, scheme: original.scheme, accent: original.accent },
+					headers: { origin: app.url }
+				});
 			}
 			assert.deepEqual(problems, []);
 		});

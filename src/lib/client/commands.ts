@@ -12,7 +12,10 @@ import { setStarred } from './favourites.svelte';
 import { player } from './player.svelte';
 import { EQ_PRESETS, processing } from './processing.svelte';
 import { ratingOf, setRating } from './ratings.svelte';
+import { SCHEMES } from '../commands.ts';
 import type { Album, Artist, SearchResults, Song } from '#lib/types.ts';
+
+export { SCHEMES } from '../commands.ts';
 
 /** Something a search found, which `play`, `queue` and `mix` take. */
 export type Found =
@@ -115,21 +118,8 @@ export const SETTINGS_SECTIONS = [
 /** What `eq` takes: a preset, or the switch for audio processing. */
 export const EQ_WORDS = ['on', 'off', ...Object.keys(EQ_PRESETS)] as const;
 
-/** The themes, and Terminal's colour schemes, as Settings offers them (`SCHEMES` in `settings.ts`). */
+/** The themes, and Terminal's colour schemes from the shared registry in `commands.ts`. */
 export const THEMES = ['terminal', 'liquid', 'paper', 'phosphor'] as const;
-export const SCHEMES = [
-	'heddohon',
-	'heddohon-light',
-	'nord',
-	'dracula',
-	'gruvbox',
-	'catppuccin',
-	'tokyo-night',
-	'solarized',
-	'one-dark',
-	'monokai',
-	'everforest'
-] as const;
 
 /** What a command's argument is, for what the line suggests as it is typed. */
 export type Takes = 'search' | 'place' | 'theme' | 'scheme' | 'eq' | null;

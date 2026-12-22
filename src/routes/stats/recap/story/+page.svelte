@@ -561,4 +561,29 @@
 			display: none;
 		}
 	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	:global([data-theme='terminal']) .story {
+		background: var(--bg-base);
+	}
+
+	:global([data-theme='terminal']) .haze {
+		display: none;
+	}
+
+	:global([data-theme='terminal']) .huge,
+	:global([data-theme='terminal']) .rank {
+		color: var(--accent-text);
+	}
+
+	:global([data-theme='terminal']) .round {
+		background: var(--bg-raised);
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .round:hover {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+	}
 </style>

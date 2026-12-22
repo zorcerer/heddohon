@@ -4,7 +4,13 @@ The browser suite runs axe-core over every signed-in page in
 `tests/browser/accessibility.test.mjs`. The same file checks the viewport meta,
 the player transport, the queue, the phone sheet, the context menu, the settings
 tabs and dialogs from the keyboard. It also runs axe on the open player, queue,
-phone sheet, context menu and dialogs.
+phone sheet, context menu and dialogs. The administrator scheme editor has its
+own axe scan in `tests/browser/scheme-editor.test.mjs`.
+
+Rating and slider targets are at least 44px under coarse and hybrid pointers,
+while the visible slider rails stay 6px. The 393x641 phone sheet checks keyboard
+focus and touch scrolling through its controls in `tests/browser/phone.test.mjs`
+and `tests/browser/accessibility.test.mjs`.
 
 The page sweep covers:
 

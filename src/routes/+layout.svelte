@@ -1526,9 +1526,13 @@
 			background: rgb(38 30 22 / 0.72);
 		}
 
-		/* Terminal's light scheme the same way, smoked in its ink. */
-		:global([data-theme='terminal'][data-scheme='heddohon-light']) .app::after {
-			background: rgb(17 19 21 / 0.72);
+		/* Terminal uses the scheme's own scrim, without a frosted layer. */
+		:global([data-theme='terminal']) .app::after {
+			background: var(--status-scrim);
+			background-image: none;
+			opacity: 1;
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
 		}
 
 		/*
@@ -1689,10 +1693,26 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
+	/* Reading sits on an opaque pane. The dot grid remains in the outer
+	   gutters, rather than showing through every row and card. */
+	:global([data-theme='terminal']) .content {
+		background-color: var(--bg-surface);
+		background-image: none;
+	}
+
+	/* Navigation dims the page with the scheme's neutral ground. No blur or
+	   atmospheric image is carried by either veil. */
+	:global([data-theme='terminal']) .app .page-veil,
+	:global([data-theme='terminal']) .app .wait-veil,
+	:global([data-theme='terminal']) .app .arrival {
+		background: var(--bg-base);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+
 	/*
 	 * The page is a third pane, between the rail and the player, with the path
-	 * strip (`PathStrip.svelte`) along its top. It stays see-through to the dot
-	 * grid: nothing is behind it but the room. The layers that cover it during a
+	 * strip (`PathStrip.svelte`) along its top. The layers that cover it during a
 	 * navigation take its corners.
 	 */
 	@media (min-width: 60.0625rem) {
@@ -1711,6 +1731,23 @@
 	   (`terminal.css`). */
 	:global([data-theme='terminal']) .content.rising > :global(*) {
 		animation: none;
+	}
+
+	@media (max-width: 60rem) {
+		/* The open sheet dims the page but never blurs it in Terminal. */
+		:global([data-theme='terminal']) .sheet-backdrop {
+			background: rgb(0 0 0 / 0.28);
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+			transition: visibility 0s linear var(--sheet-out-duration);
+		}
+
+		:global([data-theme='terminal']) .app.player-open.viewport-known .sheet-backdrop {
+			background: rgb(0 0 0 / 0.28);
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+			transition: visibility 0s;
+		}
 	}
 
 	/* ── Phosphor ────────────────────────────────────────────────────────────── */

@@ -1,31 +1,21 @@
 /*
- * Terminal's colour schemes: the grounds, the text tones, the edges and the
- * six fixed accents of nine editor themes and of Terminal's own turned light
- * (at the end of the file), chosen under Settings as Colour scheme and on the
- * root as `data-scheme`. `heddohon`, the default, is the theme's own and is
- * in `terminal.css`; nothing here applies to it, or to Liquid and Paper.
+ * Terminal's nine dark editor schemes. `heddohon`, the default, is in
+ * `terminal.css`. Heddohon Light lives in the shared registry in
+ * `lib/commands.ts`, and `schemes.ts` draws it with the file reader.
  *
- * Each ground, strong tone and accent is the scheme's published colour, with
- * these made from them:
+ * The original grounds, normal panel text, fixed fills and accent labels are
+ * kept. Ordinary text tokens are checked on `--bg-surface`. The separate
+ * `--text-*-raised`, `--positive-raised`, `--danger-raised` and
+ * `--accent-text-raised` tokens are derived again from the original colours
+ * and checked on sunken, raised, hover and active surfaces. Every root raised
+ * token and the accent text also hold on the actual 14 percent accent-selected
+ * surfaces, including every artwork hue. Selected derivations target 4.6:1 to
+ * leave room for channel rounding. `--accent-text` serves the ordinary panel.
  *
- * - The pane (`--bg-surface`) is a third of the way from the ground to the
- *   scheme's next step up, as Terminal's own pane is one step above its ground.
- * - The muted and faint tones are the text tone taken toward the pane until
- *   they hold the contrast given beside each: 4.6:1 for the faint one, as in
- *   the theme's own, and more for the muted one where the scheme's ground
- *   leaves room.
- * - An accent that held under 5:1 beneath the dark label on a filled key (the
- *   playing row, the primary button) is lightened until it does, and so is a
- *   `--danger` under 4.5:1 on the pane. Those are marked.
- * - `--accent-strong` is the accent 35 percent toward white, and
- *   `--accent-quiet` is it at 30 percent over the ground.
- *
- * The accent from the artwork keeps Terminal's formula in every dark scheme:
- * at 70 percent lightness it holds 5:1 on the lightest of these grounds.
- *
- * The nine were made by a script outside the tree from their palettes, and
- * the light one at the end by hand. A change here is checked the same way:
- * every text tone on the pane, and every accent under its label.
+ * `--accent` and `--accent-strong` remain the primary and hover fills, with
+ * `--accent-contrast` checked against those fills alone. They are not forced
+ * to work as text on every surface. Artwork keeps the original 70% fill and
+ * 80% hover formula; only its independent text lightness rules change.
  */
 
 /* ── Nord ──────────────────────────────────────────────────────────────────── */
@@ -43,19 +33,30 @@
 	--text-default: #d8dee9;
 	--text-muted: #aab0bc;
 	--text-faint: #9da4af;
+	--text-strong-raised: #eceff4;
+	--text-default-raised: #d8dee9;
+	--text-muted-raised: #d0d4da;
+	--text-faint-raised: #d0d3d9;
 
 	--border-hairline: #3b4252;
 	--border-strong: #4c566a;
 
+	--accent-text-l: 75%;
+	--accent-text-raised-l: 86%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #272c36;
 	--positive: #a3be8c;
 	--danger: #d29096;
+	--positive-raised: #c9d9bb;
+	--danger-raised: #eacccf;
 }
 
 :root[data-theme='terminal'][data-scheme='nord'][data-accent='green'] {
 	--accent: #a3be8c;
 	--accent-strong: #c3d5b4;
 	--accent-quiet: #515d57;
+	--accent-text: #a3be8c;
+	--accent-text-raised: #bed1ad;
 	--art-h: 92 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -65,6 +66,8 @@
 	--accent: #ebcb8b;
 	--accent-strong: #f2ddb4;
 	--accent-quiet: #676157;
+	--accent-text: #ebcb8b;
+	--accent-text-raised: #ebcb8b;
 	--art-h: 40 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -74,6 +77,8 @@
 	--accent: #88c0d0;
 	--accent-strong: #b2d6e0;
 	--accent-quiet: #495e6b;
+	--accent-text: #88c0d0;
+	--accent-text-raised: #a8d1dd;
 	--art-h: 193 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -84,6 +89,8 @@
 	--accent: #b58fae;
 	--accent-strong: #cfb6ca;
 	--accent-quiet: #574f61;
+	--accent-text: #ba97b4;
+	--accent-text-raised: #d9c5d5;
 	--art-h: 311 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -94,6 +101,8 @@
 	--accent: #cf878e;
 	--accent-strong: #e0b1b6;
 	--accent-quiet: #5e4d57;
+	--accent-text: #d39197;
+	--accent-text-raised: #e7c2c5;
 	--art-h: 354 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -103,6 +112,8 @@
 	--accent: #eceff4;
 	--accent-strong: #f3f5f8;
 	--accent-quiet: #676c76;
+	--accent-text: #eceff4;
+	--accent-text-raised: #eceff4;
 	--art-h: 218 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -123,19 +134,30 @@
 	--text-default: #dedfd9;
 	--text-muted: #afb1af;
 	--text-faint: #969799;
+	--text-strong-raised: #f8f8f2;
+	--text-default-raised: #dedfd9;
+	--text-muted-raised: #c6c8c6;
+	--text-faint-raised: #c7c8c9;
 
 	--border-hairline: #343746;
 	--border-strong: #4d5066;
 
+	--accent-text-l: 71%;
+	--accent-text-raised-l: 84%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #21222c;
 	--positive: #50fa7b;
 	--danger: #ff5f5f;
+	--positive-raised: #50fa7b;
+	--danger-raised: #ffb4b4;
 }
 
 :root[data-theme='terminal'][data-scheme='dracula'][data-accent='green'] {
 	--accent: #50fa7b;
 	--accent-strong: #8dfca9;
 	--accent-quiet: #34684b;
+	--accent-text: #50fa7b;
+	--accent-text-raised: #50fa7b;
 	--art-h: 135 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -145,6 +167,8 @@
 	--accent: #ffb86c;
 	--accent-strong: #ffd19f;
 	--accent-quiet: #695546;
+	--accent-text: #ffb86c;
+	--accent-text-raised: #ffb86c;
 	--art-h: 31 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -154,6 +178,8 @@
 	--accent: #8be9fd;
 	--accent-strong: #b4f1fe;
 	--accent-quiet: #466372;
+	--accent-text: #8be9fd;
+	--accent-text-raised: #8be9fd;
 	--art-h: 191 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -163,6 +189,8 @@
 	--accent: #bd93f9;
 	--accent-strong: #d4b9fb;
 	--accent-quiet: #554a71;
+	--accent-text: #bd93f9;
+	--accent-text-raised: #d3b8fb;
 	--art-h: 265 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -172,6 +200,8 @@
 	--accent: #ff79c6;
 	--accent-strong: #ffa8da;
 	--accent-quiet: #694261;
+	--accent-text: #ff79c6;
+	--accent-text-raised: #ffa9db;
 	--art-h: 326 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -181,6 +211,8 @@
 	--accent: #f8f8f2;
 	--accent-strong: #fafaf7;
 	--accent-quiet: #66686e;
+	--accent-text: #f8f8f2;
+	--accent-text-raised: #f8f8f2;
 	--art-h: 60 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -201,19 +233,30 @@
 	--text-default: #ebdbb2;
 	--text-muted: #baae8f;
 	--text-faint: #9f957c;
+	--text-strong-raised: #fbf1c7;
+	--text-default-raised: #ebdbb2;
+	--text-muted-raised: #d0c8b3;
+	--text-faint-raised: #cdc8bb;
 
 	--border-hairline: #3c3836;
 	--border-strong: #5a524c;
 
+	--accent-text-l: 71%;
+	--accent-text-raised-l: 85%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #1d2021;
 	--positive: #b8bb26;
 	--danger: #fc604d;
+	--positive-raised: #ccce63;
+	--danger-raised: #feb6ad;
 }
 
 :root[data-theme='terminal'][data-scheme='gruvbox'][data-accent='green'] {
 	--accent: #b8bb26;
 	--accent-strong: #d1d372;
 	--accent-quiet: #535427;
+	--accent-text: #b8bb26;
+	--accent-text-raised: #cacd5e;
 	--art-h: 61 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -223,6 +266,8 @@
 	--accent: #fabd2f;
 	--accent-strong: #fcd478;
 	--accent-quiet: #67552a;
+	--accent-text: #fabd2f;
+	--accent-text-raised: #fabd2f;
 	--art-h: 42 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -232,6 +277,8 @@
 	--accent: #83a598;
 	--accent-strong: #aec5bc;
 	--accent-quiet: #434e4a;
+	--accent-text: #83a598;
+	--accent-text-raised: #b8ccc4;
 	--art-h: 157 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -241,6 +288,8 @@
 	--accent: #d3869b;
 	--accent-strong: #e2b0be;
 	--accent-quiet: #5b444b;
+	--accent-text: #d3869b;
+	--accent-text-raised: #e7bcc8;
 	--art-h: 344 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -251,6 +300,8 @@
 	--accent: #fb533f;
 	--accent-strong: #fc8f82;
 	--accent-quiet: #67352f;
+	--accent-text: #fb614e;
+	--accent-text-raised: #fdb5ac;
 	--art-h: 6 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -260,6 +311,8 @@
 	--accent: #fbf1c7;
 	--accent-strong: #fcf6db;
 	--accent-quiet: #676458;
+	--accent-text: #fbf1c7;
+	--accent-text-raised: #fbf1c7;
 	--art-h: 48 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -280,19 +333,30 @@
 	--text-default: #bac2de;
 	--text-muted: #9299b1;
 	--text-faint: #888da5;
+	--text-strong-raised: #cdd6f4;
+	--text-default-raised: #bac2de;
+	--text-muted-raised: #b6bbcb;
+	--text-faint-raised: #b8bbc9;
 
 	--border-hairline: #313244;
 	--border-strong: #45475a;
 
+	--accent-text-l: 70%;
+	--accent-text-raised-l: 81%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #181825;
 	--positive: #a6e3a1;
 	--danger: #f38ba8;
+	--positive-raised: #a6e3a1;
+	--danger-raised: #f6a5bb;
 }
 
 :root[data-theme='terminal'][data-scheme='catppuccin'][data-accent='green'] {
 	--accent: #a6e3a1;
 	--accent-strong: #c5edc2;
 	--accent-quiet: #475951;
+	--accent-text: #a6e3a1;
+	--accent-text-raised: #a6e3a1;
 	--art-h: 115 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -302,6 +366,8 @@
 	--accent: #fab387;
 	--accent-strong: #fcceb1;
 	--accent-quiet: #604b49;
+	--accent-text: #fab387;
+	--accent-text-raised: #fab387;
 	--art-h: 23 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -311,6 +377,8 @@
 	--accent: #89dceb;
 	--accent-strong: #b2e8f2;
 	--accent-quiet: #3e5767;
+	--accent-text: #89dceb;
+	--accent-text-raised: #89dceb;
 	--art-h: 189 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -320,6 +388,8 @@
 	--accent: #cba6f7;
 	--accent-strong: #ddc5fa;
 	--accent-quiet: #52476a;
+	--accent-text: #cba6f7;
+	--accent-text-raised: #cca7f7;
 	--art-h: 267 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -329,6 +399,8 @@
 	--accent: #f38ba8;
 	--accent-strong: #f7b4c6;
 	--accent-quiet: #5e3f53;
+	--accent-text: #f38ba8;
+	--accent-text-raised: #f59eb6;
 	--art-h: 343 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -338,6 +410,8 @@
 	--accent: #cdd6f4;
 	--accent-strong: #dfe4f8;
 	--accent-quiet: #535569;
+	--accent-text: #cdd6f4;
+	--accent-text-raised: #cdd6f4;
 	--art-h: 226 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -358,19 +432,30 @@
 	--text-default: #a9b1d6;
 	--text-muted: #8a90b0;
 	--text-faint: #8087a5;
+	--text-strong-raised: #c0caf5;
+	--text-default-raised: #a9b1d6;
+	--text-muted-raised: #a8adc5;
+	--text-faint-raised: #a9adc2;
 
 	--border-hairline: #24283b;
 	--border-strong: #343a55;
 
+	--accent-text-l: 70%;
+	--accent-text-raised-l: 76%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #16161e;
 	--positive: #9ece6a;
 	--danger: #f7768e;
+	--positive-raised: #9ece6a;
+	--danger-raised: #f88fa2;
 }
 
 :root[data-theme='terminal'][data-scheme='tokyo-night'][data-accent='green'] {
 	--accent: #9ece6a;
 	--accent-strong: #c0df9e;
 	--accent-quiet: #42513a;
+	--accent-text: #9ece6a;
+	--accent-text-raised: #9ece6a;
 	--art-h: 89 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -380,6 +465,8 @@
 	--accent: #e0af68;
 	--accent-strong: #ebcb9d;
 	--accent-quiet: #55473a;
+	--accent-text: #e0af68;
+	--accent-text-raised: #e0af68;
 	--art-h: 36 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -389,6 +476,8 @@
 	--accent: #7dcfff;
 	--accent-strong: #abe0ff;
 	--accent-quiet: #385167;
+	--accent-text: #7dcfff;
+	--accent-text-raised: #7dcfff;
 	--art-h: 202 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -398,6 +487,8 @@
 	--accent: #bb9af7;
 	--accent-strong: #d3bdfa;
 	--accent-quiet: #4a4165;
+	--accent-text: #bb9af7;
+	--accent-text-raised: #bb9af7;
 	--art-h: 261 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -407,6 +498,8 @@
 	--accent: #f7768e;
 	--accent-strong: #faa6b6;
 	--accent-quiet: #5c3645;
+	--accent-text: #f7768e;
+	--accent-text-raised: #f88096;
 	--art-h: 349 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -416,6 +509,8 @@
 	--accent: #c0caf5;
 	--accent-strong: #d6ddf9;
 	--accent-quiet: #4c5064;
+	--accent-text: #c0caf5;
+	--accent-text-raised: #c0caf5;
 	--art-h: 229 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -436,19 +531,30 @@
 	--text-default: #b4bfbf;
 	--text-muted: #8da0a2;
 	--text-faint: #829699;
+	--text-strong-raised: #eee8d5;
+	--text-default-raised: #b4bfbf;
+	--text-muted-raised: #b0bdbf;
+	--text-faint-raised: #b0bdbf;
 
 	--border-hairline: #073642;
 	--border-strong: #15505e;
 
+	--accent-text-l: 70%;
+	--accent-text-raised-l: 81%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #00212b;
 	--positive: #869a01;
 	--danger: #e66a67;
+	--positive-raised: #b5c164;
+	--danger-raised: #f0a7a5;
 }
 
 :root[data-theme='terminal'][data-scheme='solarized'][data-accent='green'] {
 	--accent: #859900;
 	--accent-strong: #b0bd59;
 	--accent-quiet: #284c26;
+	--accent-text: #869a03;
+	--accent-text-raised: #b3c061;
 	--art-h: 68 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -458,6 +564,8 @@
 	--accent: #b58900;
 	--accent-strong: #cfb259;
 	--accent-quiet: #364726;
+	--accent-text: #b68a03;
+	--accent-text-raised: #d1b661;
 	--art-h: 45 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -467,6 +575,8 @@
 	--accent: #2aa198;
 	--accent-strong: #75c2bc;
 	--accent-quiet: #0d4e53;
+	--accent-text: #2aa198;
+	--accent-text-raised: #7bc5bf;
 	--art-h: 175 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -477,6 +587,8 @@
 	--accent: #8287cd;
 	--accent-strong: #aeb1df;
 	--accent-quiet: #274763;
+	--accent-text: #878ccf;
+	--accent-text-raised: #b2b5e0;
 	--art-h: 236 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -487,6 +599,8 @@
 	--accent: #dd619d;
 	--accent-strong: #e998bf;
 	--accent-quiet: #423b55;
+	--accent-text: #df69a2;
+	--accent-text-raised: #eba3c6;
 	--art-h: 331 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -496,6 +610,8 @@
 	--accent: #eee8d5;
 	--accent-strong: #f4f0e4;
 	--accent-quiet: #476466;
+	--accent-text: #eee8d5;
+	--accent-text-raised: #eee8d5;
 	--art-h: 46 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -516,19 +632,30 @@
 	--text-default: #abb2bf;
 	--text-muted: #9ca3af;
 	--text-faint: #9299a5;
+	--text-strong-raised: #d7dae0;
+	--text-default-raised: #c0c5cf;
+	--text-muted-raised: #c1c5cd;
+	--text-faint-raised: #c1c5cc;
 
 	--border-hairline: #333842;
 	--border-strong: #4b5263;
 
+	--accent-text-l: 72%;
+	--accent-text-raised-l: 84%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #21252b;
 	--positive: #98c379;
 	--danger: #e2777f;
+	--positive-raised: #adcf94;
+	--danger-raised: #f0b7bb;
 }
 
 :root[data-theme='terminal'][data-scheme='one-dark'][data-accent='green'] {
 	--accent: #98c379;
 	--accent-strong: #bcd8a8;
 	--accent-quiet: #4a5949;
+	--accent-text: #98c379;
+	--accent-text-raised: #adcf94;
 	--art-h: 95 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -538,6 +665,8 @@
 	--accent: #e5c07b;
 	--accent-strong: #eed6a9;
 	--accent-quiet: #615849;
+	--accent-text: #e5c07b;
+	--accent-text-raised: #e5c07b;
 	--art-h: 39 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -547,6 +676,8 @@
 	--accent: #56b6c2;
 	--accent-strong: #91d0d7;
 	--accent-quiet: #36555f;
+	--accent-text: #56b6c2;
+	--accent-text-raised: #91d0d7;
 	--art-h: 187 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -556,6 +687,8 @@
 	--accent: #c678dd;
 	--accent-strong: #daa7e9;
 	--accent-quiet: #574367;
+	--accent-text: #c779dd;
+	--accent-text-raised: #e1b7ed;
 	--art-h: 286 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -566,6 +699,8 @@
 	--accent: #e17179;
 	--accent-strong: #eca3a8;
 	--accent-quiet: #604149;
+	--accent-text: #e2777e;
+	--accent-text-raised: #f0b7bb;
 	--art-h: 356 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -575,6 +710,8 @@
 	--accent: #d7dae0;
 	--accent-strong: #e5e7eb;
 	--accent-quiet: #5d6068;
+	--accent-text: #d7dae0;
+	--accent-text-raised: #d7dae0;
 	--art-h: 220 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -595,19 +732,30 @@
 	--text-default: #d9d9d2;
 	--text-muted: #acaca5;
 	--text-faint: #93948d;
+	--text-strong-raised: #f8f8f2;
+	--text-default-raised: #d9d9d2;
+	--text-muted-raised: #c3c3be;
+	--text-faint-raised: #c3c3bf;
 
 	--border-hairline: #34352d;
 	--border-strong: #49483e;
 
+	--accent-text-l: 70%;
+	--accent-text-raised-l: 80%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #1e1f1c;
 	--positive: #a6e22e;
 	--danger: #fa5490;
+	--positive-raised: #a6e22e;
+	--danger-raised: #fdadca;
 }
 
 :root[data-theme='terminal'][data-scheme='monokai'][data-accent='green'] {
 	--accent: #a6e22e;
 	--accent-strong: #c5ec77;
 	--accent-quiet: #4d6026;
+	--accent-text: #a6e22e;
+	--accent-text-raised: #a6e22e;
 	--art-h: 80 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -617,6 +765,8 @@
 	--accent: #fd971f;
 	--accent-strong: #febb6d;
 	--accent-quiet: #674921;
+	--accent-text: #fd971f;
+	--accent-text-raised: #fda135;
 	--art-h: 32 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -626,6 +776,8 @@
 	--accent: #66d9ef;
 	--accent-strong: #9ce6f5;
 	--accent-quiet: #3a5d60;
+	--accent-text: #66d9ef;
+	--accent-text-raised: #66d9ef;
 	--art-h: 190 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -635,6 +787,8 @@
 	--accent: #ae81ff;
 	--accent-strong: #caadff;
 	--accent-quiet: #504364;
+	--accent-text: #ae81ff;
+	--accent-text-raised: #c5a6ff;
 	--art-h: 261 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -645,6 +799,8 @@
 	--accent: #fa4888;
 	--accent-strong: #fc88b2;
 	--accent-quiet: #663241;
+	--accent-text: #fa5590;
+	--accent-text-raised: #fc97bb;
 	--art-h: 338 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -654,6 +810,8 @@
 	--accent: #f8f8f2;
 	--accent-strong: #fafaf7;
 	--accent-quiet: #666660;
+	--accent-text: #f8f8f2;
+	--accent-text-raised: #f8f8f2;
 	--art-h: 60 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -674,19 +832,30 @@
 	--text-default: #d3c6aa;
 	--text-muted: #b8af98;
 	--text-faint: #aca490;
+	--text-strong-raised: #e4dcc4;
+	--text-default-raised: #ded5c0;
+	--text-muted-raised: #d9d5c8;
+	--text-faint-raised: #d9d5cc;
 
 	--border-hairline: #3d484d;
 	--border-strong: #4f585e;
 
+	--accent-text-l: 75%;
+	--accent-text-raised-l: 86%;
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #232a2e;
 	--positive: #a7c080;
 	--danger: #e88889;
+	--positive-raised: #cddbb7;
+	--danger-raised: #f5cbcb;
 }
 
 :root[data-theme='terminal'][data-scheme='everforest'][data-accent='green'] {
 	--accent: #a7c080;
 	--accent-strong: #c6d6ac;
 	--accent-quiet: #525f50;
+	--accent-text: #a7c080;
+	--accent-text-raised: #c3d3a8;
 	--art-h: 83 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -696,6 +865,8 @@
 	--accent: #dbbc7f;
 	--accent-strong: #e8d3ac;
 	--accent-quiet: #615e4f;
+	--accent-text: #dbbc7f;
+	--accent-text-raised: #e3cc9c;
 	--art-h: 40 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -705,6 +876,8 @@
 	--accent: #7fbbb3;
 	--accent-strong: #acd3ce;
 	--accent-quiet: #465d5f;
+	--accent-text: #7fbbb3;
+	--accent-text-raised: #aed4cf;
 	--art-h: 172 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -714,6 +887,8 @@
 	--accent: #d699b6;
 	--accent-strong: #e4bdd0;
 	--accent-quiet: #605360;
+	--accent-text: #d699b6;
+	--accent-text-raised: #e6c2d3;
 	--art-h: 331 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -723,6 +898,8 @@
 	--accent: #e67e80;
 	--accent-strong: #efabac;
 	--accent-quiet: #654b50;
+	--accent-text: #e8888a;
+	--accent-text-raised: #f3bfc0;
 	--art-h: 359 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -732,114 +909,9 @@
 	--accent: #e4dcc4;
 	--accent-strong: #ede8d9;
 	--accent-quiet: #646764;
+	--accent-text: #e4dcc4;
+	--accent-text-raised: #e4dcc4;
 	--art-h: 45 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
-}
-
-/* ── Heddohon Light ───────────────────────────────────────────────────────── */
-
-/*
- * Terminal's own scheme turned over (issue #386): ink on a pale grey ground,
- * written by hand and not by the script, which makes dark schemes. What
- * differs from those:
- *
- * - The pane is a step lighter than the ground, as paper on a desk, and the
- *   muted and faint tones are held on the ground, the darker of the two:
- *   text on the pane 18.0, 11.6, 6.6 and 4.9 to 1, on the ground 6.2 and 4.6.
- * - The label on a filled key is the pane's colour, and each accent is dark
- *   enough to hold 5:1 under it. `--accent-strong` is the accent 30 percent
- *   toward black, and `--accent-quiet` it at 16 percent over the ground.
- * - The accent from the artwork is the hue at the lightness Paper takes for
- *   pale type, 29 percent at yellow, green and red rising to 38 at blue,
- *   without Paper's rust. Over every hue and saturation it holds 4.69:1 under
- *   the label and on the ground (#27797a, a teal cover, is the lowest).
- * - "White" is the ink, the strong text tone.
- */
-:root[data-theme='terminal'][data-scheme='heddohon-light'] {
-	--bg-base: #f4f5f6;
-	--bg-sunken: #eceef0;
-	--bg-surface: #fbfbfc;
-	--bg-raised: #e9ebee;
-	--bg-hover: #e1e4e8;
-	--bg-active: #d6dade;
-
-	--text-strong: #111315;
-	--text-default: #33373c;
-	--text-muted: #585b60;
-	--text-faint: #6d6f73;
-
-	--border-hairline: #dfe2e6;
-	--border-strong: #c9ced4;
-
-	--accent-l: calc(29% + 9% * max(0, cos((var(--art-h) - 255) * 1deg)));
-	--accent: hsl(var(--art-h) min(calc(var(--art-s) + 14%), 52%) var(--accent-l));
-	--accent-strong: hsl(var(--art-h) min(calc(var(--art-s) + 18%), 56%) calc(var(--accent-l) - 8%));
-	--accent-quiet: hsl(var(--art-h) min(calc(var(--art-s) + 6%), 44%) 90%);
-	--accent-contrast: #fbfbfc;
-	--positive: #17794a;
-	--danger: #c22a2f;
-
-	/* Soft ink shadows for the light ground, never coloured blooms. */
-	--shadow-mid: 0 4px 12px -8px rgb(17 19 21 / 0.16);
-	--shadow-high: 0 16px 36px -24px rgb(17 19 21 / 0.18);
-	--float-shadow:
-		0 12px 30px -22px rgb(17 19 21 / 0.18),
-		0 2px 6px -4px rgb(17 19 21 / 0.1);
-
-	color-scheme: light;
-}
-
-:root[data-theme='terminal'][data-scheme='heddohon-light'][data-accent='green'] {
-	--accent: #167333;
-	--accent-strong: #0f5124;
-	--accent-quiet: #d0e0d7;
-	--art-h: 139 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
-}
-
-:root[data-theme='terminal'][data-scheme='heddohon-light'][data-accent='amber'] {
-	--accent: #955600;
-	--accent-strong: #683c00;
-	--accent-quiet: #e5dccf;
-	--art-h: 35 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
-}
-
-:root[data-theme='terminal'][data-scheme='heddohon-light'][data-accent='cyan'] {
-	--accent: #0b6b88;
-	--accent-strong: #084b5f;
-	--accent-quiet: #cfdfe4;
-	--art-h: 194 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
-}
-
-:root[data-theme='terminal'][data-scheme='heddohon-light'][data-accent='violet'] {
-	--accent: #6741c2;
-	--accent-strong: #482e88;
-	--accent-quiet: #ddd8ee;
-	--art-h: 258 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
-}
-
-:root[data-theme='terminal'][data-scheme='heddohon-light'][data-accent='rose'] {
-	--accent: #b3245a;
-	--accent-strong: #7d193f;
-	--accent-quiet: #ead4dd;
-	--art-h: 337 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
-}
-
-:root[data-theme='terminal'][data-scheme='heddohon-light'][data-accent='white'] {
-	--accent: #111315;
-	--accent-strong: #0c0d0f;
-	--accent-quiet: #d0d1d2;
-	--art-h: 210 !important;
-	--art-s: 0% !important;
-	--art-l: 60% !important;
 }

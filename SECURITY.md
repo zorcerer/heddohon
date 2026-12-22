@@ -1971,11 +1971,56 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
   query parameter only makes the original and transcoded streams distinct URLs
   for the browser cache.
 
+## Administrator scheme files
+
+An account the music server lists as an administrator can edit Terminal schemes
+under Settings, Appearance. Every validation, read, export, save and delete asks
+the music server about that account with its own credential. A demotion therefore
+applies to the next request. An explicit `admin: false` receives 403, an unknown
+role or upstream failure receives 502, and an anonymous request or revoked
+credential receives 401. A revoked credential ends the account's sessions.
+Version 1 remains dark and its `base` and `polarity` fields are ignored. The
+editor's Terminal-only `base` check applies to version 2.
+
+The administrator's file-write boundary is one file at a time under
+`HEDDOHON_DATA_DIR/themes`. The id selects the file name and may not contain a
+path. Built-in ids are reserved. The document bounds are under [Input
+bounds](#input-bounds). Unknown keys are refused rather than copied, so a
+document cannot supply a path, stylesheet, layout or motion rule. Names are
+trimmed before the canonical JSON is stored or exported. The scheme engine
+derives a fixed set of colour declarations from the validated values. The editor
+puts those declarations and its selected-surface derivatives inline on its
+preview container only; it does not write them onto the application root.
+
+The store holds at most 64 scheme files and 1,048,576 bytes of canonical JSON in
+aggregate. Loading stops at either bound. A partial answer is not cached, so a
+later call retries after the limit or read failure is cleared. A save is refused
+when the existing scan or the resulting store exceeds either bound. Manually
+installed Liquid, Paper and Phosphor files use the general store bound and may
+exceed the Terminal editor's 16 KiB cap. A general file read is capped at
+1,048,576 bytes, and the aggregate canonical bound applies while it is loaded.
+
+A save writes a mode-0600 temporary file in the same directory, syncs it and
+renames it over the target. The themes directory must be a real directory. An
+existing non-directory or symbolic link at that path receives 409. Unexpected
+local read and write failures in the scheme API receive a fixed 500 scheme-store
+error that does not include operating-system paths. Symbolic links and
+non-regular targets are refused on save, read, export and delete. Reads
+preflight with `lstat`, open with
+`O_NOFOLLOW` and `O_NONBLOCK`, then verify the opened file with `fstat` and read
+at most the applicable bound. Delete is an atomic unlink. Either successful
+change reloads the held scheme list immediately, without a restart. Export
+validates the saved file again and answers as a private, no-store JSON attachment
+whose filename comes from the safe id. The editor offers that direct same-origin
+GET only for a clean, valid, saved draft; a dirty or unsaved draft cannot export.
+
 ## Input bounds
 
 | Input | Cap |
 | --- | --- |
 | Request body | 512 KB (`BODY_SIZE_LIMIT`) |
+| Administrator Terminal scheme editor | 16 KB (16,384 bytes) on arrival and reads, and as canonical JSON; id 1 to 40 of `a-z 0-9 -`, starting with a letter or digit, excluding built-ins; trimmed name 1 to 40 characters; version 1 dark or version 2 Terminal with `dark` or `light` polarity; colours as `#rrggbb`; six named accents; unknown keys refused. Administrator checked on every request; see [Administrator scheme files](#administrator-scheme-files) |
+| Scheme file store | 64 scheme files and 1 MiB (1,048,576 bytes) of canonical JSON in aggregate. General Liquid, Paper and Phosphor files may exceed the editor's 16 KiB cap within the store bound; each general file read is capped at 1,048,576 bytes |
 | Track ids per lookup | 1000, each under 256 characters |
 | Concurrent upstream calls per fan-out | 8 |
 | Songs per playlist write | 1000 |

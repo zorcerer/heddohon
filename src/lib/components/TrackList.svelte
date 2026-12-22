@@ -487,7 +487,7 @@
 
 	.disc-header {
 		padding: var(--space-5) 0 var(--space-2);
-		color: var(--accent);
+		color: var(--accent-text, var(--accent));
 	}
 
 	.track {
@@ -552,7 +552,7 @@
 	}
 
 	.track.selected .index .resting {
-		color: var(--accent);
+		color: var(--accent-text-raised, var(--accent));
 	}
 
 	/* Over the cover of a picked row, which is the play control there. */
@@ -677,7 +677,7 @@
 	}
 
 	.track.current .title {
-		color: var(--accent);
+		color: var(--accent-text, var(--accent));
 		font-weight: 600;
 	}
 
@@ -1003,8 +1003,8 @@
 	}
 
 	:global([data-theme='terminal']) .track.selected::before {
-		background: color-mix(in srgb, var(--accent) 14%, transparent);
-		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+		background: var(--accent-wash);
+		box-shadow: inset 2px 0 0 var(--accent);
 	}
 
 	:global([data-theme='terminal']) .track:hover .meta {
@@ -1020,10 +1020,25 @@
 		display: none;
 	}
 
+	:global([data-theme='terminal']) .track:hover {
+		color: var(--text-strong-raised);
+		text-shadow: none;
+	}
+
+	:global([data-theme='terminal']) .track:hover .title,
 	:global([data-theme='terminal']) .track:hover .index .resting,
 	:global([data-theme='terminal']) .index:focus-visible .resting {
+		color: var(--text-strong-raised);
 		text-shadow: none;
 		scale: none;
+	}
+
+	:global([data-theme='terminal']) .track:hover .sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .track:hover .duration {
+		color: var(--text-faint-raised);
 	}
 
 	:global([data-theme='terminal']) .track:hover .index .bars,
@@ -1032,15 +1047,37 @@
 	}
 
 	:global([data-theme='terminal']) .track.current {
-		background: var(--bg-raised);
+		background: var(--accent-selected);
 		border-top-color: transparent;
 		border-radius: var(--r-sm);
-		box-shadow: inset 0 0 0 1px var(--border-hairline);
+		box-shadow:
+			inset 2px 0 0 var(--accent),
+			inset 0 0 0 1px var(--border-hairline);
+	}
+
+	:global([data-theme='terminal']) .track.current::before,
+	:global([data-theme='terminal']) .track.current:hover::before {
+		background: var(--accent-selected);
 	}
 
 	:global([data-theme='terminal']) .track.current .title,
 	:global([data-theme='terminal']) .track.current .index {
-		color: var(--accent);
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .track.current .sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .track:hover :global(.badge),
+	:global([data-theme='terminal']) .track.current :global(.badge) {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .track.current .duration,
+	:global([data-theme='terminal']) .track.current .row-action,
+	:global([data-theme='terminal']) .track.current .row-more {
+		color: var(--text-faint-raised);
 	}
 
 	:global([data-theme='terminal']) .track.current .title {
@@ -1050,6 +1087,26 @@
 	/* The row under the playing one has no rule above it: the block ends there. */
 	:global([data-theme='terminal']) li:has(.track.current) + li .track {
 		border-top-color: transparent;
+	}
+
+	:global([data-theme='terminal']) .track.current:hover .title,
+	:global([data-theme='terminal']) .track.current:hover .index .resting {
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .track.current :global(.fav),
+	:global([data-theme='terminal']) .track:hover :global(.fav) {
+		--fav-idle: var(--text-faint-raised);
+		--fav-liked: var(--favourite-raised);
+	}
+
+	:global([data-theme='terminal']) .row-action:hover {
+		color: var(--text-strong-raised);
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .row-action--danger:hover {
+		color: var(--danger-raised);
 	}
 
 	:global([data-theme='terminal']) .tracks.reorderable > li.dragged .track {

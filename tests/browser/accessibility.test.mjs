@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
+import { chromium } from 'playwright';
 import { app, browser, context, playable, setUpSuite, watchedPage } from './suite.mjs';
 
 const axeSource = readFileSync(new URL('../../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
@@ -223,6 +224,171 @@ describe('the phone sheet from the keyboard', () => {
 		} finally {
 			await page.close();
 			await phone.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe('coarse pointer controls', () => {
+	test('rating stars and sliders have 44px targets around compact glyphs and a 6px rail', async (t) => {
+		playable(t);
+		const phone = await browser.newContext({ viewport: { width: 393, height: 641 }, isMobile: true, hasTouch: true });
+		const signIn = await phone.request.post(`${app.url}/login`, {
+			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+			headers: { origin: app.url, accept: 'text/html' },
+			maxRedirects: 0
+		});
+		assert.equal(signIn.status(), 303);
+		const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
+		await phone.request.patch(`${app.url}/api/settings`, {
+			data: { theme: 'terminal', uiScale: '100', installCardDismissed: true },
+			headers: { origin: app.url }
+		});
+		const page = await phone.newPage();
+		const problems = [];
+		page.on('console', (message) => {
+			if (message.type() === 'error') problems.push(`${page.url()}: ${message.text()}`);
+		});
+		page.on('pageerror', (err) => problems.push(`${page.url()}: ${err.message}`));
+		try {
+			await page.goto(app.url + '/albums/al2', { waitUntil: 'networkidle' });
+			const row = page.getByRole('button', { name: 'Play Song 2a', exact: true });
+			await row.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+			await row.click();
+			await page.waitForFunction(() => document.querySelector('.phone-dock .now .title')?.textContent === 'Song 2a');
+			await page.locator('#dock-open').click();
+			await page.waitForFunction(
+				() =>
+					document.querySelector('.app').classList.contains('player-open') &&
+					Math.round(document.querySelector('aside.panel').getBoundingClientRect().top) === 12,
+				null,
+				{ timeout: 5000 }
+			);
+
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
+			await page.getByRole('button', { name: 'Track details', exact: true }).click();
+			const stars = page.locator('aside.panel .facts .stars [role="radio"]');
+			await stars.first().scrollIntoViewIfNeeded();
+			await stars.first().waitFor({ state: 'visible' });
+			const targets = await stars.evaluateAll((nodes) =>
+				nodes.map((node) => {
+					const rect = node.getBoundingClientRect();
+					const glyph = node.querySelector('svg').getBoundingClientRect();
+					return { width: rect.width, height: rect.height, glyphWidth: glyph.width, glyphHeight: glyph.height };
+				})
+			);
+			assert.equal(targets.length, 5);
+			for (const target of targets) {
+				assert.ok(target.width >= 44 && target.height >= 44, `a star target is ${target.width}x${target.height}`);
+				assert.ok(target.glyphWidth <= 16 && target.glyphHeight <= 16, 'the visual star grew with its target');
+			}
+
+			const sliderMetrics = (slider) =>
+				slider.evaluate((el) => ({
+					target: el.getBoundingClientRect().height,
+					track: el.querySelector('.slider-track-wrapper').getBoundingClientRect().height
+				}));
+			const seek = page.getByRole('slider', { name: 'Seek within track' });
+			await seek.evaluate((el) => el.scrollIntoView({ block: 'nearest', behavior: 'instant' }));
+			const seekSize = await sliderMetrics(seek);
+			assert.ok(seekSize.target >= 44, `the seek target is ${seekSize.target}px tall`);
+			assert.equal(seekSize.track, 6, 'the seek rail changed height');
+
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
+			await page.locator('aside.panel [role="group"][aria-label="More"]').getByRole('button', { name: 'Volume', exact: true }).click();
+			const volume = page.getByRole('slider', { name: 'Volume', exact: true });
+			await volume.waitFor({ state: 'visible' });
+			const volumeSize = await sliderMetrics(volume);
+			assert.ok(volumeSize.target >= 44, `the volume target is ${volumeSize.target}px tall`);
+			assert.equal(volumeSize.track, 6, 'the volume rail changed height');
+			await volume.focus();
+			const before = Number(await volume.getAttribute('aria-valuenow'));
+			await volume.press('ArrowLeft');
+			const after = Number(await volume.getAttribute('aria-valuenow'));
+			assert.ok(after < before, `the larger volume target stopped its keys working: ${before} to ${after}`);
+		} finally {
+			await phone.request.patch(`${app.url}/api/settings`, {
+				data: { theme: original.theme, scheme: original.scheme, uiScale: original.uiScale, installCardDismissed: original.installCardDismissed },
+				headers: { origin: app.url }
+			});
+			await page.close();
+			await phone.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('a fine primary pointer with touch keeps 44px targets around compact glyphs and a 6px rail', async () => {
+		// Playwright's hasTouch makes touch primary. These flags keep the mouse
+		// primary and expose both pointer types; CDP adds touch events for it.
+		const hybridBrowser = await chromium.launch({
+			ignoreDefaultArgs: ['--blink-settings'],
+			args: ['--blink-settings=primaryHoverType=2,availableHoverTypes=6,primaryPointerType=4,availablePointerTypes=6']
+		});
+		const hybrid = await hybridBrowser.newContext({ viewport: { width: 1440, height: 900 } });
+		const signIn = await hybrid.request.post(`${app.url}/login`, {
+			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+			headers: { origin: app.url, accept: 'text/html' },
+			maxRedirects: 0
+		});
+		assert.equal(signIn.status(), 303);
+		const original = await (await hybrid.request.get(`${app.url}/api/settings`)).json();
+		await hybrid.request.patch(`${app.url}/api/settings`, {
+			data: { theme: 'terminal', uiScale: '100', installCardDismissed: true },
+			headers: { origin: app.url }
+		});
+		const page = await hybrid.newPage();
+		const cdp = await hybrid.newCDPSession(page);
+		await cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: true });
+		const problems = [];
+		page.on('console', (message) => {
+			if (message.type() === 'error') problems.push(`${page.url()}: ${message.text()}`);
+		});
+		page.on('pageerror', (err) => problems.push(`${page.url()}: ${err.message}`));
+		try {
+			await page.goto(app.url + '/albums/al2', { waitUntil: 'networkidle' });
+			const pointers = await page.evaluate(() => ({
+				primaryFine: matchMedia('(pointer: fine)').matches,
+				primaryCoarse: matchMedia('(pointer: coarse)').matches,
+				anyCoarse: matchMedia('(any-pointer: coarse)').matches,
+				touchPoints: navigator.maxTouchPoints
+			}));
+			assert.equal(pointers.primaryFine, true, 'the context did not keep a fine primary pointer');
+			assert.equal(pointers.primaryCoarse, false, 'the context made touch the primary pointer');
+			assert.equal(pointers.anyCoarse, true, 'the context did not expose its touch screen');
+
+			const stars = page.locator('main .badge-row .stars [role="radio"]');
+			await stars.first().waitFor({ state: 'visible' });
+			const targets = await stars.evaluateAll((nodes) =>
+				nodes.map((node) => {
+					const rect = node.getBoundingClientRect();
+					const glyph = node.querySelector('svg').getBoundingClientRect();
+					return { width: rect.width, height: rect.height, glyphWidth: glyph.width, glyphHeight: glyph.height };
+				})
+			);
+			assert.equal(targets.length, 5);
+			for (const target of targets) {
+				assert.ok(target.width >= 44 && target.height >= 44, `a hybrid star target is ${target.width}x${target.height}`);
+				assert.ok(target.glyphWidth <= 16 && target.glyphHeight <= 16, 'the hybrid visual star grew with its target');
+			}
+
+			for (const name of ['Seek within track', 'Volume']) {
+				const slider = page.getByRole('slider', { name, exact: true });
+				await slider.waitFor({ state: 'visible' });
+				const size = await slider.evaluate((el) => ({
+					target: el.getBoundingClientRect().height,
+					track: el.querySelector('.slider-track-wrapper').getBoundingClientRect().height
+				}));
+				assert.ok(size.target >= 44, `the hybrid ${name} target is ${size.target}px tall`);
+				assert.equal(size.track, 6, `the hybrid ${name} rail changed height`);
+			}
+		} finally {
+			await hybrid.request.patch(`${app.url}/api/settings`, {
+				data: { theme: original.theme, scheme: original.scheme, uiScale: original.uiScale, installCardDismissed: original.installCardDismissed },
+				headers: { origin: app.url }
+			});
+			await page.close();
+			await hybrid.close();
+			await hybridBrowser.close();
 		}
 		assert.deepEqual(problems, []);
 	});

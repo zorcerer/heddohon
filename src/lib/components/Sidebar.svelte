@@ -378,7 +378,7 @@
 	:global([data-theme='terminal']) .mark {
 		background: var(--bg-raised);
 		border-color: var(--border-hairline);
-		color: var(--accent);
+		color: var(--accent-text-raised);
 	}
 
 	:global([data-theme='terminal']) .link {
@@ -389,28 +389,33 @@
 	}
 
 	:global([data-theme='terminal']) .link:hover {
-		color: var(--text-strong);
+		color: var(--text-strong-raised);
 		background: var(--bg-hover);
 	}
 
+	:global([data-theme='terminal']) .link.active {
+		color: var(--accent-text-raised);
+	}
+
 	:global([data-theme='terminal']) .signout:hover {
-		color: var(--danger);
+		color: var(--danger-raised);
 	}
 
 	:global([data-theme='terminal']) .link:active {
 		background: var(--bg-active);
+		color: var(--accent-text-raised);
 	}
 
 	:global([data-theme='terminal']) .rail:not(.measured) .link.active,
 	:global([data-theme='terminal']) .foot .link.active,
 	:global([data-theme='terminal']) .marker {
-		background: color-mix(in srgb, var(--accent) 10%, transparent);
+		background: var(--accent-selected);
 		box-shadow: inset 0 0 0 1px var(--border-hairline);
 	}
 
 	:global([data-theme='terminal']) .rail:not(.measured) .link.active,
 	:global([data-theme='terminal']) .foot .link.active {
-		color: var(--accent);
+		color: var(--accent-text-raised);
 	}
 
 	:global([data-theme='terminal']) .marker.settled {

@@ -41,7 +41,7 @@
 	corner={6}
 	// A place that colours what it holds (the player's rounds) sets these.
 	idleColor="var(--fav-idle, var(--text-faint))"
-	likedColor="var(--fav-liked, var(--danger))"
+	likedColor="var(--fav-liked, var(--favourite, var(--danger)))"
 	pillColor="transparent"
 	textColor="currentColor"
 	label={name}
@@ -67,12 +67,14 @@
 	/* In Terminal the labelled heart is a normal matte key, matching the album's
 	   buttons: neutral raised face, hairline frame, neutral hover. */
 	:global([data-theme='terminal'] .fav.labelled) {
+		--fav-idle: var(--text-faint-raised);
+		--fav-liked: var(--favourite-raised);
 		gap: 0.4rem;
 		padding: 0.5rem 0.8rem;
 		border: 1px solid var(--border-strong);
 		border-radius: var(--r-sm);
 		background: var(--bg-raised);
-		color: var(--text-strong);
+		color: var(--text-default-raised);
 		font-size: 0.8125rem;
 		font-weight: 500;
 		text-transform: capitalize;
@@ -98,9 +100,14 @@
 
 	:global([data-theme='terminal'] .fav.labelled:hover),
 	:global([data-theme='terminal'] .fav.labelled:focus-visible) {
-		border-color: var(--text-faint);
+		border-color: var(--text-faint-raised);
 		background: var(--bg-hover);
-		color: var(--text-strong);
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal'] .fav.labelled:active) {
+		background: var(--bg-active);
+		color: var(--text-strong-raised);
 	}
 
 	/* On a phone the actions are glyphs in keys, and so is this one. */

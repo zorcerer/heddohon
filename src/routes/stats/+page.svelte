@@ -584,4 +584,51 @@
 		}
 	}
 
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	:global([data-theme='terminal']) .figure {
+		border-color: var(--border-hairline);
+		background: var(--bg-raised);
+	}
+
+	:global([data-theme='terminal']) .figure .label,
+	:global([data-theme='terminal']) .figure .sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .count,
+	:global([data-theme='terminal']) .rank {
+		color: var(--text-muted);
+	}
+
+	:global([data-theme='terminal']) .figure :global(.number) {
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .name a {
+		color: var(--text-strong);
+	}
+
+	:global([data-theme='terminal']) .chip {
+		background: var(--bg-sunken);
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .chip:hover {
+		border-color: var(--border-strong);
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .tip {
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .meter {
+		background: var(--accent-wash);
+	}
+
+	:global([data-theme='terminal']) .name a:hover {
+		color: var(--accent-text);
+	}
 </style>

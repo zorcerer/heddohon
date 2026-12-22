@@ -508,7 +508,7 @@
 							     and a long one removes the track. -->
 							{#if player.sheetLayout}
 								<SwipeRow
-									actions={[{ id: 'remove', label: 'Remove', color: 'var(--danger)', dismiss: true }]}
+									actions={[{ id: 'remove', label: 'Remove', color: 'var(--danger-raised, var(--danger))', dismiss: true }]}
 									onAction={() => player.removeAt(index)}
 									onCommit={() => player.removeAt(index)}
 									height={52}
@@ -1177,10 +1177,11 @@
 
 	/* Everything below the stage, as one block. */
 	.chrome {
+		--chrome-gap: var(--space-4);
 		flex: none;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-4);
+		gap: var(--chrome-gap);
 		padding: var(--space-4);
 	}
 
@@ -1188,9 +1189,10 @@
 	 * Anything in the chrome that opens and closes folds.
 	 *
 	 * The row goes from `0fr` to `1fr`, which interpolates to the content's
-	 * height without measuring it. The artwork takes up the difference on the
-	 * same frames: the chrome is fixed-size and the stage gives height away, so
-	 * opening this shrinks the cover and its crop closes in.
+	 * height without measuring it. On a tall panel the artwork takes up the
+	 * difference on the same frames: the chrome is fixed-size and the stage
+	 * gives height away, so opening this shrinks the cover and its crop closes
+	 * in. A short sheet scrolls the chrome instead, below.
 	 *
 	 * The negative margin is the gap. A flex gap is paid for a child that is
 	 * present whatever its height, so a closed fold would hold an empty gap
@@ -1205,7 +1207,7 @@
 		display: grid;
 		grid-template-rows: 0fr;
 		opacity: 0;
-		margin-block-start: calc(var(--space-4) * -1);
+		margin-block-start: calc(var(--chrome-gap) * -1);
 		transition:
 			grid-template-rows var(--fold),
 			opacity var(--fold),
@@ -1241,9 +1243,10 @@
 	/* ── Stage ────────────────────────────────────────────────────────── */
 
 	/*
-	 * The one part of the panel that gives up its height. Everything below is
-	 * fixed-size chrome that must stay reachable, so a short panel shrinks the
-	 * artwork and keeps the transport in view.
+	 * On a tall panel, the one part that gives up its height. Everything below
+	 * is fixed-size chrome that must stay reachable, so a short panel shrinks
+	 * the artwork. The short-sheet rules below give the chrome its own scroller
+	 * instead of letting it clip the transport.
 	 */
 	.stage {
 		/*
@@ -1448,7 +1451,7 @@
 	/* A picked entry: the accent's ground, faint, with an edge where it starts. */
 	.row.selected {
 		border-radius: var(--r-sm);
-		background: color-mix(in srgb, var(--accent) 16%, transparent);
+		background: var(--accent-wash, color-mix(in srgb, var(--accent) 16%, transparent));
 		box-shadow: inset 2px 0 0 var(--accent);
 	}
 
@@ -1672,7 +1675,7 @@
 		width: 0.45rem;
 		height: 0.45rem;
 		border-radius: 50%;
-		background: var(--danger);
+		background: var(--live-raised, var(--live, var(--danger)));
 	}
 
 	/* ── Track details ───────────────────────────────────────────────── */
@@ -1943,9 +1946,9 @@
 	}
 
 	.chip.active {
-		background: var(--accent);
+		background: var(--accent-selected, var(--accent));
 		border-color: var(--accent);
-		color: var(--accent-contrast);
+		color: var(--accent-text-raised, var(--accent-contrast));
 		text-shadow: none;
 	}
 
@@ -2042,7 +2045,8 @@
 		/*
 		 * The handle, a short bar across the top of the artwork. The strip it
 		 * sits in is the whole width and 28px tall, so the thumb does not have
-		 * to find the bar itself.
+		 * to find the bar itself. Its matte ground comes from the scheme: a
+		 * white bar alone disappeared into a pale cover.
 		 */
 		.grabber {
 			display: block;
@@ -2058,6 +2062,17 @@
 			-webkit-tap-highlight-color: transparent;
 		}
 
+		.grabber::before {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: color-mix(in srgb, var(--bg-surface) 86%, transparent);
+			border-bottom: 1px solid var(--border-hairline);
+			-webkit-backdrop-filter: blur(8px);
+			backdrop-filter: blur(8px);
+			pointer-events: none;
+		}
+
 		.grabber:focus-visible span {
 			outline: 2px solid var(--accent);
 			outline-offset: 3px;
@@ -2071,7 +2086,7 @@
 			height: 5px;
 			margin-left: -1.25rem;
 			border-radius: var(--r-pill);
-			background: rgb(255 255 255 / 0.62);
+			background: var(--text-strong);
 			box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
 		}
 
@@ -2087,6 +2102,80 @@
 
 		.art :global(img) {
 			-webkit-user-drag: none;
+		}
+	}
+
+	/* A short sheet gives the controls a scroller of their own. The stage keeps
+	   a useful crop rather than collapsing to zero when details are open, and
+	   the transport and tools remain reachable by scrolling the chrome. Queue
+	   and lyrics keep 12rem: at 16px that leaves a complete 52px queue row after
+	   the heading, padding and Clear queue. The folds keep their existing grid
+	   animation; only their shared gap changes. */
+	@media (max-width: 60rem) and (max-height: 46rem) {
+		.stage {
+			flex: 1 1 12rem;
+			min-height: 6rem;
+		}
+
+		.stage:has(.queue),
+		.stage:has(.lyrics-layer) {
+			min-height: 12rem;
+		}
+
+		.chrome {
+			--chrome-gap: var(--space-2);
+			flex: 0 1 auto;
+			min-height: 0;
+			padding: var(--space-3);
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+
+		.head {
+			gap: var(--space-2);
+		}
+
+		/* The theme blocks below are more specific than a bare class. Include
+		   the panel and the links so these compact sizes still win there. */
+		.panel .head .title {
+			display: -webkit-box;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 2;
+			line-clamp: 2;
+			overflow: hidden;
+			font-size: 1.125rem;
+		}
+
+		.panel .head .artist,
+		.panel .head .artist a,
+		.panel .head .album,
+		.panel .head .album a {
+			font-size: 0.8125rem;
+		}
+
+		.panel .head .album {
+			-webkit-line-clamp: 1;
+			line-clamp: 1;
+		}
+
+		.rounds {
+			gap: var(--space-1);
+		}
+
+		.scrub {
+			gap: var(--space-1);
+		}
+
+		.transport {
+			padding-block: 0;
+		}
+
+		.more {
+			padding-block: 0;
+		}
+
+		.tools {
+			padding-top: var(--space-1);
 		}
 	}
 
@@ -2166,15 +2255,22 @@
 	}
 
 	:global([data-theme='terminal']) .artist a:hover {
-		color: var(--accent);
+		color: var(--accent-text);
 		text-decoration-color: currentColor;
+	}
+
+	:global([data-theme='terminal']) .album a:hover {
+		color: var(--accent-text);
+		text-shadow: none;
 	}
 
 	:global([data-theme='terminal']) .round,
 	:global([data-theme='terminal']) .round :global(button) {
+		--fav-idle: var(--text-muted-raised);
+		--fav-liked: var(--favourite-raised);
 		border-color: var(--border-hairline);
 		background: var(--bg-raised);
-		color: var(--text-muted);
+		color: var(--text-muted-raised);
 		transition:
 			background-color var(--transition),
 			border-color var(--transition),
@@ -2184,9 +2280,9 @@
 	:global([data-theme='terminal']) .round:hover,
 	:global([data-theme='terminal']) .round :global(button:hover),
 	:global([data-theme='terminal']) .round :global(button:focus-visible) {
-		border-color: var(--text-faint);
+		border-color: var(--text-faint-raised);
 		background: var(--bg-hover);
-		color: var(--text-strong);
+		color: var(--text-strong-raised);
 	}
 
 	:global([data-theme='terminal']) .album {
@@ -2196,6 +2292,11 @@
 
 	:global([data-theme='terminal']) .times > :first-child {
 		color: var(--text-strong);
+	}
+
+	:global([data-theme='terminal']) .karaoke {
+		border-color: var(--accent);
+		color: var(--accent-text);
 	}
 
 	:global([data-theme='terminal']) .edge,
@@ -2214,12 +2315,15 @@
 	:global([data-theme='terminal']) .edge:hover:not(:disabled),
 	:global([data-theme='terminal']) .step:hover:not(:disabled) {
 		background: var(--bg-hover);
-		color: var(--text-strong);
+		color: var(--text-strong-raised);
 		filter: none;
 	}
 
-	:global([data-theme='terminal']) .edge.on {
-		color: var(--accent);
+	:global([data-theme='terminal']) .edge.on,
+	:global([data-theme='terminal']) .edge.on:hover {
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
 	}
 
 	:global([data-theme='terminal']) .play {
@@ -2253,9 +2357,120 @@
 
 	/* The track that is playing, in the queue: the accent, where the other
 	   themes light it. */
+	:global([data-theme='terminal']) .row.current {
+		border-radius: var(--r-sm);
+		background: var(--accent-selected);
+		box-shadow: inset 2px 0 0 var(--accent);
+	}
+
 	:global([data-theme='terminal']) .row.current .row-title {
-		color: var(--accent);
+		color: var(--accent-text-raised);
 		font-weight: 600;
+	}
+
+	:global([data-theme='terminal']) .row.current .row-sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .row.current .row-remove {
+		color: var(--text-faint-raised);
+	}
+
+	/* SwipeRow writes its own row surface inline. Keep the current queue row
+	   selected while that surface is open or being dragged on a phone. */
+	:global([data-theme='terminal']) :global(.hh-swipe):has(.row.current) {
+		--sr-row: var(--accent-selected) !important;
+		--sr-text: var(--text-default-raised) !important;
+	}
+
+	/* Chips are quiet selected controls, not solid accent buttons. */
+	:global([data-theme='terminal']) .chip {
+		background: var(--bg-sunken);
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .chip:hover {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+		text-shadow: none;
+	}
+
+	:global([data-theme='terminal']) .chip.active,
+	:global([data-theme='terminal']) .chip.active:hover {
+		background: var(--accent-selected);
+		border-color: var(--accent);
+		color: var(--accent-text-raised);
+	}
+
+	/* An enabled tool keeps its selected surface after the pointer leaves.
+	   Hover is neutral and therefore cannot be mistaken for selection. */
+	:global([data-theme='terminal']) .tool {
+		color: var(--text-faint);
+		filter: none;
+		transition:
+			background-color var(--transition),
+			color var(--transition),
+			scale var(--dur-press) var(--ease-out);
+	}
+
+	:global([data-theme='terminal']) .tool:hover:not(.on) {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .tool.on,
+	:global([data-theme='terminal']) .tool.on:hover {
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .tool:active:not(:disabled) {
+		background: var(--bg-active);
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .tool.on:active:not(:disabled) {
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .live {
+		border-color: var(--border-hairline);
+		background: var(--bg-raised);
+		color: var(--text-default-raised);
+	}
+
+	:global([data-theme='terminal']) .live:hover {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .live .dot {
+		background: var(--live-raised);
+	}
+
+	:global([data-theme='terminal']) .row-remove:hover,
+	:global([data-theme='terminal']) .queue-clear:hover {
+		color: var(--danger-raised);
+		filter: none;
+		text-shadow: none;
+	}
+
+	/* The phone agent's frosted handle is retained by the other themes. In
+	   Terminal the strip is opaque and the bar uses the raised ink token. */
+	:global([data-theme='terminal']) .grabber::before {
+		background: var(--bg-surface);
+		border-bottom-color: var(--border-hairline);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+
+	:global([data-theme='terminal']) .grabber span {
+		background: var(--text-strong-raised);
+		box-shadow: none;
 	}
 
 	/* ── Phosphor ────────────────────────────────────────────────────────── */

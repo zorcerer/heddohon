@@ -1004,4 +1004,52 @@
 			width: min(34rem, 128vw) !important;
 		}
 	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	/* The sign-in ground is flat. The large crest and its soften are Liquid's
+	   atmospheric layers, not part of Terminal. */
+	:global([data-theme='terminal']) .hh-ambience {
+		background: var(--bg-base);
+	}
+
+	:global([data-theme='terminal']) .crest-field {
+		display: none;
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .crest-field.leaving,
+	:global([data-theme='terminal']) .intro.leaving {
+		animation: none;
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .lockup,
+	:global([data-theme='terminal']) .field:focus-within .label {
+		color: var(--accent-text);
+	}
+
+	:global([data-theme='terminal']) .server {
+		color: var(--text-default-raised);
+	}
+
+	:global([data-theme='terminal']) .server-name {
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .server.selected {
+		border-color: var(--accent);
+		background: var(--accent-selected);
+	}
+
+	:global([data-theme='terminal']) .alert {
+		border-color: var(--danger-raised);
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .source:hover,
+	:global([data-theme='terminal']) .source:focus-visible {
+		color: var(--accent-text);
+		text-shadow: none;
+	}
 </style>
