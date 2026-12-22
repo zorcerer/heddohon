@@ -41,6 +41,8 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		};
 	}
 	const session = locals.session;
+	const settings = locals.settings ?? defaultSettings();
+	const files = customSchemes();
 
 	return {
 		appName: cfg.appName,
@@ -75,9 +77,9 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		// The upstream URL is never included — the browser only learns the label.
 		serverLabel:
 			cfg.upstreams.find((upstream) => upstream.kind === session?.account.backend)?.label ?? '',
-		settings: locals.settings ?? defaultSettings(),
+		settings,
 		// Colour schemes from files, each offered under the theme it colours.
-		customSchemes: customSchemes().map(({ id, name, base }) => ({ id, name, base })),
+		customSchemes: files.map(({ id, name, base, polarity, ground }) => ({ id, name, base, polarity, ground })),
 		sessionExpiresAt: session?.expiresAt ?? null,
 		isLoginPage: url.pathname === '/login',
 		// A shared link, a listen-together link, a now-playing link and a public

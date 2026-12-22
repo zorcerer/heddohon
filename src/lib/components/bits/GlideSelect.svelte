@@ -62,15 +62,17 @@
 		className?: string;
 	}
 	type Phase = 'closed' | 'open' | 'closing';
+	// Pixel figures at 100% interface scale, written to the CSS as rem below.
 	const SIZES: Record<string, { chip: number; row: number; font: number }> = {
 		sm: { chip: 28, row: 26, font: 12 },
 		md: { chip: 32, row: 30, font: 13 },
 		lg: { chip: 44, row: 40, font: 14 },
 	};
-	const PAD = 4;
-	const GAP = 1;
 	const MENU_GAP = 6;
+	const MENU_MAX = 320;
+	const VIEWPORT_PAD = 8;
 	const DEFAULT_OPTIONS: (string | GlideSelectOption)[] = ['One', 'Two', 'Three'];
+	const rem = (value: number) => `${value / 16}rem`;
 
 	const norm = (o: string | GlideSelectOption): GlideSelectOption =>
 		typeof o === 'string' ? { value: o, label: o } : o;
@@ -157,63 +159,180 @@
 	const closeTimer = {
 		current: untrack(() => undefined) as ReturnType<typeof setTimeout> | undefined,
 	};
-	const scrub = { current: untrack(() => null) as { id: number; top: number } | null };
+	// Heddohon: one frame settles resize, ancestor scroll and option geometry.
+	const geometryFrame = { current: untrack(() => undefined) as number | undefined };
+	const geometryObserver = { current: untrack(() => null) as ResizeObserver | null };
+	const revealOnActive = { current: untrack(() => false) };
+	const scrub = { current: untrack(() => null) as { id: number; list: HTMLDivElement } | null };
 	const id = $props.id();
 	const S = $derived(SIZES[size] ?? SIZES.md);
-	const step = $derived(S.row + GAP);
 	const popOut = $derived(Math.round((popDuration * 2) / 3));
+	const listElement = () => menuRef.current?.querySelector<HTMLElement>('[role="listbox"]');
+
+	/* Heddohon: rows can grow when a name wraps, so the highlight follows the
+	   row itself rather than assuming one height. `preserve` leaves a keyboard
+	   glide alone when its own scroll revelation emits `scroll`. */
+	const positionPill = (mode: 'animate' | 'instant' | 'preserve' = 'animate') => {
+		const p = pillRef.current;
+		const list = listElement();
+		if (!p || !list || phase !== 'open') return;
+		if (active === null) {
+			p.style.opacity = '0';
+			return;
+		}
+		const option = list.querySelector<HTMLElement>(`[data-index="${active}"]`);
+		if (!option) {
+			p.style.opacity = '0';
+			return;
+		}
+		if (mode !== 'preserve') {
+			const jump = mode === 'instant' || instant.current || p.style.opacity !== '1';
+			p.style.transitionDuration = jump ? '0ms, 150ms' : '';
+			instant.current = false;
+		}
+		p.style.transform = `translateY(${option.offsetTop}px)`;
+		p.style.height = `${option.offsetHeight}px`;
+		p.style.opacity = '1';
+	};
+
+	/* Heddohon: only opening and keyboard navigation reveal a row. Pointer
+	   hover and touch panning must not pull a partial row under the finger. */
+	const revealActive = () => {
+		const list = listElement();
+		if (!list || phase !== 'open' || active === null) return;
+		const option = list.querySelector<HTMLElement>(`[data-index="${active}"]`);
+		if (!option) return;
+		const top = option.offsetTop;
+		const bottom = top + option.offsetHeight;
+		if (top < list.scrollTop) list.scrollTop = top;
+		else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+	};
+
+	/* Heddohon: keep the menu absolute to its trigger, but write the horizontal
+	   offset that puts its used width inside the viewport. Vertical placement
+	   stays on `data-side`; only the list's maximum height changes here. */
+	const positionMenu = () => {
+		const el = menuRef.current;
+		const root = rootRef.current;
+		const list = listElement();
+		if (!el || !root || !list) return;
+		const r = root.getBoundingClientRect();
+		// Heddohon: the content column has its own stacking level, below the
+		// phone dock. Keep the menu above the dock rather than raising the page.
+		const dock = root.ownerDocument.querySelector<HTMLElement>('.phone-dock');
+		const dockStyle = dock ? getComputedStyle(dock) : null;
+		const dockTop =
+			dock && dockStyle && dockStyle.display !== 'none' && dockStyle.visibility !== 'hidden' && !root.closest('.app')?.classList.contains('player-open')
+				? dock.getBoundingClientRect().top
+				: window.innerHeight;
+		const bottomLimit = Math.max(0, Math.min(window.innerHeight, dockTop));
+		const scale = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+		el.style.maxWidth = `min(calc(100vw - 2rem), ${Math.max(0, window.innerWidth - VIEWPORT_PAD * 2)}px)`;
+		const style = getComputedStyle(el);
+		const width = parseFloat(style.width);
+		const desired = align === 'right' ? r.right - width : r.left;
+		const furthest = Math.max(VIEWPORT_PAD, window.innerWidth - width - VIEWPORT_PAD);
+		const left = Math.min(Math.max(desired, VIEWPORT_PAD), furthest);
+		el.style.left = `${left - r.left}px`;
+		el.style.right = 'auto';
+
+		const gap = MENU_GAP * scale;
+		const below = bottomLimit - r.bottom - gap - VIEWPORT_PAD;
+		const above = r.top - gap - VIEWPORT_PAD;
+		const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+		const viewportMax = Math.max(0, bottomLimit - 32 * scale);
+		const rows = [...list.querySelectorAll<HTMLElement>('[data-index]')];
+		const last = rows.at(-1);
+		const content = last ? last.offsetTop + last.offsetHeight : list.scrollHeight;
+		const natural = Math.min(content, MENU_MAX * scale, viewportMax) + padding;
+		const next =
+			placement === 'bottom' && natural > below && above > below
+				? 'top'
+				: placement === 'top' && natural > above && below > above
+					? 'bottom'
+					: placement;
+		setSide(next);
+		const available = (next === 'bottom' ? below : above) - padding;
+		el.style.setProperty('--gs-menu-max', `${Math.max(0, Math.min(MENU_MAX * scale, viewportMax, available))}px`);
+	};
+
+	// Heddohon: list boxes can stay the same size while an option grows.
+	const observeOptions = () => {
+		const observer = geometryObserver.current;
+		const list = listElement();
+		if (!observer || !list) return;
+		for (const row of list.querySelectorAll<HTMLElement>('[data-index]')) observer.observe(row);
+	};
+
+	const scheduleGeometry = () => {
+		if (geometryFrame.current !== undefined) cancelAnimationFrame(geometryFrame.current);
+		geometryFrame.current = requestAnimationFrame(() => {
+			geometryFrame.current = undefined;
+			if (phase !== 'open') return;
+			positionMenu();
+			positionPill('instant');
+		});
+	};
+
 	$effect(() => {
 		phase;
 		return untrack(() => {
 			if (phase !== 'open') return;
 			const el = menuRef.current;
-			const root = rootRef.current;
-			if (!el || !root) return;
-			const r = root.getBoundingClientRect();
-			const need = el.offsetHeight + MENU_GAP;
-			setSide(
-				placement === 'bottom' && r.bottom + need > window.innerHeight
-					? 'top'
-					: placement === 'top' && r.top - need < 0
-						? 'bottom'
-						: placement,
-			);
+			if (!el) return;
+			positionMenu();
+			/* This is the only path that restarts the open transition. Resize
+			   geometry below leaves both `data-state` and the transition alone. */
 			el.style.transitionDuration = instant.current ? '0ms' : '';
 			el.dataset.state = 'closed';
 			void el.offsetHeight;
 			el.dataset.state = 'open';
-			const p = pillRef.current;
-			if (p) {
-				p.style.transition = 'none';
-				p.style.transform = `translateY(${Math.max(0, selected) * step}px)`;
-				p.style.opacity = '0';
-				void p.offsetHeight;
-				p.style.transition = '';
-			}
+			const onResize = () => scheduleGeometry();
+			// Heddohon: captured scroll also sees document and main.content. The
+			// list's own scroll only moves the pill and must not move the menu.
+			const onScroll = (event: Event) => {
+				if (event.target !== listElement()) scheduleGeometry();
+			};
+			window.addEventListener('resize', onResize);
+			window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+			/* Heddohon: a new scrollbar can wrap rows after the first pass, and
+			   an option can grow while every box around it stays the same size. */
+			const observer = new ResizeObserver(() => scheduleGeometry());
+			geometryObserver.current = observer;
+			observer.observe(el);
+			if (rootRef.current) observer.observe(rootRef.current);
+			const list = listElement();
+			if (list) observer.observe(list);
+			observeOptions();
+			return () => {
+				window.removeEventListener('resize', onResize);
+				window.removeEventListener('scroll', onScroll, true);
+				observer.disconnect();
+				geometryObserver.current = null;
+				if (geometryFrame.current !== undefined) cancelAnimationFrame(geometryFrame.current);
+				geometryFrame.current = undefined;
+			};
 		});
 	});
+
 	$effect(() => {
 		active;
 		phase;
-		step;
+		items;
 		return untrack(() => {
-			const p = pillRef.current;
-			if (!p || phase !== 'open') return;
-			if (active === null) {
-				p.style.opacity = '0';
-				return;
+			observeOptions();
+			if (revealOnActive.current) {
+				revealOnActive.current = false;
+				revealActive();
 			}
-			const jump = instant.current || p.style.opacity !== '1';
-			p.style.transitionDuration = jump ? '0ms, 150ms' : '';
-			p.style.transform = `translateY(${active * step}px)`;
-			p.style.opacity = '1';
-			instant.current = false;
+			positionPill();
 		});
 	});
 	const open = (viaKey: boolean) => {
 		if (disabled) return;
 		clearTimeout(closeTimer.current);
 		instant.current = true;
+		revealOnActive.current = true;
 		setActive(selected >= 0 ? selected : viaKey ? 0 : null);
 		setPhase('open');
 	};
@@ -258,6 +377,7 @@
 		const go = (i: number) => {
 			e.preventDefault();
 			instant.current = true;
+			revealOnActive.current = true;
 			setActive(Math.min(n - 1, Math.max(0, i)));
 		};
 		if (k === 'ArrowDown' || k === 'ArrowUp')
@@ -293,22 +413,27 @@
 		return untrack(() => () => clearTimeout(closeTimer.current));
 	});
 	const rowAt = (y: number) => {
-		const s = scrub.current;
-		if (!s) return null;
-		const i = Math.floor((y - s.top - PAD) / step);
-		return i >= 0 && i < items.length ? i : null;
+		const list = scrub.current?.list;
+		if (!list) return null;
+		const option = [...list.querySelectorAll<HTMLElement>('[data-index]')].find((row) => {
+			const rect = row.getBoundingClientRect();
+			return y >= rect.top && y < rect.bottom;
+		});
+		return option ? Number(option.dataset.index) : null;
 	};
 	const onListDown = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
 		if (scrub.current) return;
 		try {
 			e.currentTarget.setPointerCapture(e.pointerId);
 		} catch {}
-		scrub.current = { id: e.pointerId, top: e.currentTarget.getBoundingClientRect().top };
+		scrub.current = { id: e.pointerId, list: e.currentTarget };
 		instant.current = true;
+		revealOnActive.current = false;
 		setActive(rowAt(e.clientY));
 	};
 	const onListMove = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
 		if (!scrub.current || scrub.current.id !== e.pointerId) return;
+		revealOnActive.current = false;
 		const i = rowAt(e.clientY);
 		if (i !== active) setActive(i);
 	};
@@ -323,6 +448,7 @@
 		if (e.pointerType === 'touch' || scrub.current) return;
 		const row = (e.target as HTMLElement).closest<HTMLElement>('[data-index]');
 		if (!row) return;
+		revealOnActive.current = false;
 		const i = Number(row.dataset.index);
 		if (i !== active) setActive(i);
 	};
@@ -348,7 +474,7 @@
 	>{/snippet}
 <div
 	bind:this={rootRef.current}
-	class={`group relative inline-block data-[disabled]:opacity-50 ${className ? ` ${className}` : ''}`}
+	class={`group relative inline-block max-w-full data-[disabled]:opacity-50 ${className ? ` ${className}` : ''}`}
 	data-size={size}
 	data-disabled={disabled ? '' : undefined}
 	style={css({
@@ -356,12 +482,14 @@
 		'--gs-surface': surfaceColor,
 		'--gs-highlight': highlightColor,
 		'--gs-text': textColor,
-		'--gs-radius': `${radius}px`,
-		'--gs-inner-radius': `${Math.max(3, radius - 4)}px`,
-		'--gs-chip': `${S.chip}px`,
-		'--gs-row': `${S.row}px`,
-		'--gs-font': `${S.font}px`,
-		'--gs-menu-w': `${menuWidth}px`,
+		'--gs-radius': rem(radius),
+		'--gs-inner-radius': rem(Math.max(3, radius - 4)),
+		'--gs-chip': rem(S.chip),
+		'--gs-row': rem(S.row),
+		'--gs-font': rem(S.font),
+		'--gs-menu-w': rem(menuWidth),
+		'--gs-menu-gap': rem(MENU_GAP),
+		'--gs-menu-max': 'min(20rem, calc(100dvh - 2rem))',
 		'--gs-pop': `${popDuration}ms`,
 		'--gs-pop-out': `${popOut}ms`,
 		'--gs-glide': `${glideDuration}ms`,
@@ -381,7 +509,7 @@
 		aria-activedescendant={active !== null ? `${id}-${active}` : undefined}
 		aria-label={ariaLabel}
 		{disabled}
-		class="group/trigger relative m-0 inline-flex cursor-pointer touch-manipulation items-center gap-1.5 border-0 pr-2 pl-2.5 leading-none font-medium outline-none select-none [-webkit-tap-highlight-color:transparent] [font-family:inherit] [height:var(--gs-chip)] [border-radius:var(--gs-inner-radius)] [background:var(--gs-surface)] [color:var(--gs-text)] [font-size:var(--gs-font)] [transition:background-color_100ms_ease,transform_160ms_cubic-bezier(0.23,1,0.32,1)] disabled:cursor-default enabled:active:scale-[0.97] motion-reduce:enabled:active:scale-100 motion-reduce:[transition:background-color_100ms_ease] aria-expanded:[background:color-mix(in_srgb,var(--gs-highlight)_60%,var(--gs-surface))] [@media(hover:hover)_and_(pointer:fine)]:enabled:hover:[background:color-mix(in_srgb,var(--gs-highlight)_60%,var(--gs-surface))]"
+		class="group/trigger relative m-0 inline-flex max-w-full cursor-pointer touch-manipulation items-center gap-1.5 border-0 py-1 pr-2 pl-2.5 leading-none font-medium outline-none select-none [-webkit-tap-highlight-color:transparent] [font-family:inherit] [min-height:var(--gs-chip)] [border-radius:var(--gs-inner-radius)] [background:var(--gs-surface)] [color:var(--gs-text)] [font-size:var(--gs-font)] [transition:background-color_100ms_ease,transform_160ms_cubic-bezier(0.23,1,0.32,1)] disabled:cursor-default enabled:active:scale-[0.97] motion-reduce:enabled:active:scale-100 motion-reduce:[transition:background-color_100ms_ease] aria-expanded:[background:color-mix(in_srgb,var(--gs-highlight)_60%,var(--gs-surface))] [@media(hover:hover)_and_(pointer:fine)]:enabled:hover:[background:color-mix(in_srgb,var(--gs-highlight)_60%,var(--gs-surface))]"
 		onpointerdown={(e) => {
 			if (e.button !== 0 || disabled) return;
 			e.currentTarget.focus({ preventScroll: true });
@@ -391,7 +519,7 @@
 		onkeydown={onTriggerKey}
 	>
 		<span
-			class="data-[empty]:opacity-60 group-data-[swap]:animate-[gs-swap_160ms_ease] motion-reduce:group-data-[swap]:animate-none"
+			class="min-w-0 max-w-full whitespace-normal text-left leading-tight [overflow-wrap:anywhere] data-[empty]:opacity-60 group-data-[swap]:animate-[gs-swap_160ms_ease] motion-reduce:group-data-[swap]:animate-none"
 			data-empty={selected < 0 ? '' : undefined}
 		>
 			{#if selected >= 0}{@const selectedLabel =
@@ -399,7 +527,7 @@
 						.label}{#if typeof selectedLabel === 'function'}{@render selectedLabel()}{:else}{selectedLabel}{/if}{:else}{placeholder}{/if}
 		</span>
 		<span
-			class="inline-flex [color:color-mix(in_srgb,var(--gs-text)_55%,transparent)] [transition:transform_200ms_cubic-bezier(0.23,1,0.32,1)] group-aria-expanded/trigger:rotate-180 motion-reduce:transition-none"
+			class="inline-flex shrink-0 [color:color-mix(in_srgb,var(--gs-text)_55%,transparent)] [transition:transform_200ms_cubic-bezier(0.23,1,0.32,1)] group-aria-expanded/trigger:rotate-180 motion-reduce:transition-none"
 			aria-hidden="true"
 		>
 			{@render iconSvg(ArrowDown01Icon, 12, 2.5, 'none')}
@@ -407,19 +535,21 @@
 	</button>
 	{#if phase !== 'closed'}<div
 			bind:this={menuRef.current}
-			class="absolute z-20 min-w-full scale-95 p-1 opacity-0 [width:var(--gs-menu-w)] [border-radius:var(--gs-radius)] [background:var(--gs-surface)] [box-shadow:0_4px_16px_color-mix(in_srgb,#000_22%,transparent)] [transform-origin:var(--gs-origin)] [transition:opacity_var(--gs-pop)_cubic-bezier(0.23,1,0.32,1),transform_var(--gs-pop)_cubic-bezier(0.23,1,0.32,1)] data-[state=open]:scale-100 data-[state=open]:opacity-100 data-[state=closed]:pointer-events-none data-[state=closed]:[transition-duration:var(--gs-pop-out)] data-[side=bottom]:top-[calc(100%+6px)] data-[side=top]:bottom-[calc(100%+6px)] data-[align=left]:left-0 data-[align=right]:right-0 motion-reduce:[transform:none]! motion-reduce:[transition:opacity_var(--gs-pop)_ease] motion-reduce:data-[state=closed]:[transition-duration:var(--gs-pop-out)]"
+			class="absolute z-20 min-w-full max-w-[calc(100vw_-_2rem)] scale-95 p-1 opacity-0 [width:var(--gs-menu-w)] [border-radius:var(--gs-radius)] [background:var(--gs-surface)] [box-shadow:0_4px_16px_color-mix(in_srgb,#000_22%,transparent)] [transform-origin:var(--gs-origin)] [transition:opacity_var(--gs-pop)_cubic-bezier(0.23,1,0.32,1),transform_var(--gs-pop)_cubic-bezier(0.23,1,0.32,1)] data-[state=open]:scale-100 data-[state=open]:opacity-100 data-[state=closed]:pointer-events-none data-[state=closed]:[transition-duration:var(--gs-pop-out)] data-[side=bottom]:top-[calc(100%_+_var(--gs-menu-gap))] data-[side=top]:bottom-[calc(100%_+_var(--gs-menu-gap))] data-[align=left]:left-0 data-[align=right]:right-0 motion-reduce:[transform:none]! motion-reduce:[transition:opacity_var(--gs-pop)_ease] motion-reduce:data-[state=closed]:[transition-duration:var(--gs-pop-out)]"
 			data-state="open"
 			data-side={side}
 			data-align={align}
 		>
 			<!-- Heddohon: focus stays on the chip, which names the active option. -->
+			<!-- Heddohon: this scroll only realigns the pill; ancestor scroll is captured on window. -->
 			<div
 				id={`${id}-list`}
 				role="listbox"
 				tabindex={-1}
 				aria-label={ariaLabel}
-				class="group/list relative grid touch-none gap-px"
+				class="group/list relative grid touch-pan-y gap-px overflow-y-auto overscroll-contain [max-height:var(--gs-menu-max)] [scrollbar-width:thin]"
 				data-live={active !== null ? '' : undefined}
+				onscroll={() => positionPill('preserve')}
 				onpointerover={onListOver}
 				onpointerleave={() => {
 					if (!scrub.current && !rememberPosition) setActive(null);
@@ -442,9 +572,9 @@
 						aria-selected={i === selected}
 						data-index={i}
 						data-value={it.value}
-						class="relative z-[1] flex cursor-pointer items-center gap-2 pr-2 pl-2.5 select-none [-webkit-tap-highlight-color:transparent] [height:var(--gs-row)] [border-radius:var(--gs-inner-radius)] [color:var(--gs-text)] [font-size:var(--gs-font)] [transition:background-color_150ms_ease] aria-selected:[background:color-mix(in_srgb,var(--gs-highlight)_60%,transparent)] group-data-[live]/list:aria-selected:bg-transparent"
+						class="relative z-[1] flex cursor-pointer items-center gap-2 py-1 pr-2 pl-2.5 leading-tight select-none [-webkit-tap-highlight-color:transparent] [min-height:var(--gs-row)] [border-radius:var(--gs-inner-radius)] [color:var(--gs-text)] [font-size:var(--gs-font)] [transition:background-color_150ms_ease] aria-selected:[background:color-mix(in_srgb,var(--gs-highlight)_60%,transparent)] group-data-[live]/list:aria-selected:bg-transparent"
 					>
-						<span class="min-w-0 flex-1 truncate font-medium"
+						<span class="min-w-0 flex-1 whitespace-normal font-medium leading-tight [overflow-wrap:anywhere]"
 							>{#if typeof it.label === 'function'}{@render it.label()}{:else}{it.label}{/if}</span
 						>
 						{#if showTags && it.tag}<span

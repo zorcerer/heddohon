@@ -510,8 +510,8 @@
 	}
 
 	.chip.active {
-		color: var(--accent-contrast);
-		background: var(--accent);
+		color: var(--accent-text-raised, var(--accent-contrast));
+		background: var(--accent-selected, var(--accent));
 		border-color: var(--accent);
 	}
 
@@ -653,5 +653,52 @@
 		.months {
 			gap: 2px;
 		}
+	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	:global([data-theme='terminal']) .chip {
+		background: var(--bg-sunken);
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .chip:hover,
+	:global([data-theme='terminal']) .chip:focus-visible {
+		border-color: var(--border-strong);
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .chip.active,
+	:global([data-theme='terminal']) .chip.active:hover,
+	:global([data-theme='terminal']) .chip.active:focus-visible {
+		border-color: var(--accent);
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .figure {
+		padding: var(--space-3);
+		border: 1px solid var(--border-hairline);
+		border-radius: var(--r-lg);
+		background: var(--bg-raised);
+	}
+
+	:global([data-theme='terminal']) .figure .label,
+	:global([data-theme='terminal']) .figure .sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .figure :global(.number),
+	:global([data-theme='terminal']) .value {
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .hero :global(.number) {
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .rank {
+		color: var(--accent-text);
 	}
 </style>

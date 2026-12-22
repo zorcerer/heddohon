@@ -14,7 +14,9 @@
 		name,
 		label,
 		disabled = false,
-		onchange
+		onchange,
+		menuWidth = 208,
+		align = 'left'
 	}: {
 		value: T;
 		options: readonly { value: T; label: string }[];
@@ -22,6 +24,8 @@
 		label: string;
 		disabled?: boolean;
 		onchange?: (value: T) => void;
+		menuWidth?: number;
+		align?: 'left' | 'right';
 	} = $props();
 </script>
 
@@ -37,11 +41,12 @@
 		{disabled}
 		size="sm"
 		radius={8}
-		menuWidth={208}
-		accentColor="var(--accent)"
+		{menuWidth}
+		{align}
+		accentColor="var(--accent-text-raised, var(--accent))"
 		surfaceColor="var(--bg-raised)"
-		highlightColor="color-mix(in srgb, var(--accent) 22%, transparent)"
-		textColor="var(--text-strong)"
+		highlightColor="var(--accent-selected, color-mix(in srgb, var(--accent) 22%, transparent))"
+		textColor="var(--text-strong-raised)"
 	/>
 	{#if name}<input type="hidden" {name} {value} {disabled} />{/if}
 </span>
@@ -49,5 +54,6 @@
 <style>
 	.hh-select {
 		display: inline-block;
+		max-width: 100%;
 	}
 </style>

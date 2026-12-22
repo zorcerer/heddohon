@@ -109,7 +109,7 @@
 <!-- Album cards fetch the album page's cover size on the way in; see
      `warmAlbumCover`. -->
 <a
-	class="card"
+	class="card hh-media-card"
 	class:portrait
 	class:launching
 	{href}

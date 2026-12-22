@@ -240,7 +240,11 @@
 	<div class="order">
 		<label>
 			<span>Sorted by</span>
-			<Select label="Sorted by" bind:value={draft.sort} options={sorts.map((field) => ({ value: field, label: SORT_LABELS[field] }))} />
+			<Select
+				label="Sorted by"
+				bind:value={draft.sort}
+				options={sorts.map((field) => ({ value: field, label: SORT_LABELS[field] }))}
+			/>
 		</label>
 		{#if draft.sort !== 'random'}
 			<Select

@@ -101,6 +101,19 @@
 	--bare-top: max(var(--space-6), calc(env(safe-area-inset-top, 0px) + var(--space-3)));
 	--bare-top-tight: max(var(--space-4), calc(env(safe-area-inset-top, 0px) + var(--space-2)));
 
+	/* Raised-surface and semantic state roles. Themes replace these on their
+	   own roots; the defaults preserve the existing controls in the others. */
+	--text-strong-raised: var(--text-strong);
+	--text-default-raised: var(--text-default);
+	--text-muted-raised: var(--text-muted);
+	--text-faint-raised: var(--text-faint);
+	--positive-raised: var(--positive);
+	--danger-raised: var(--danger);
+	--favourite: var(--danger);
+	--favourite-raised: var(--danger);
+	--live: var(--danger);
+	--live-raised: var(--danger);
+
 	/*
 	 * Motion. Every duration and curve in the interface is one of these, and a
 	 * component that needs another adds it here. Before, the tree had eight

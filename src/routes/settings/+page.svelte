@@ -9,6 +9,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import SecuritySettings from '#lib/components/SecuritySettings.svelte';
 	import AnalysisSettings from '#lib/components/AnalysisSettings.svelte';
+	import SchemeEditor from '#lib/components/SchemeEditor.svelte';
 	import Switch from '#lib/components/Switch.svelte';
 	import Select from '#lib/components/Select.svelte';
 	import ElasticSlider from '#lib/components/bits/ElasticSlider.svelte';
@@ -21,6 +22,7 @@
 	import { formatBytes, formatLongDuration } from '#lib/client/format.ts';
 	import type { ReportStatus } from '#lib/server/libraryreport.ts';
 	import { HOME_SHELF_NAMES, type HomeShelf } from '#lib/homeshelves.ts';
+	import { TERMINAL_SCHEMES } from '#lib/commands.ts';
 
 	// The choices of the selects below, as each names them.
 	const THEMES = [
@@ -29,19 +31,7 @@
 		{ value: 'light', label: 'Paper' },
 		{ value: 'phosphor', label: 'Phosphor' }
 	] as const;
-	const TERMINAL_SCHEME_OPTIONS = [
-		{ value: 'heddohon', label: 'Heddohon' },
-		{ value: 'heddohon-light', label: 'Heddohon Light' },
-		{ value: 'nord', label: 'Nord' },
-		{ value: 'dracula', label: 'Dracula' },
-		{ value: 'gruvbox', label: 'Gruvbox' },
-		{ value: 'catppuccin', label: 'Catppuccin' },
-		{ value: 'tokyo-night', label: 'Tokyo Night' },
-		{ value: 'solarized', label: 'Solarized' },
-		{ value: 'one-dark', label: 'One Dark' },
-		{ value: 'monokai', label: 'Monokai' },
-		{ value: 'everforest', label: 'Everforest' }
-	];
+	const TERMINAL_SCHEME_OPTIONS = TERMINAL_SCHEMES.map((scheme) => ({ value: scheme.id, label: scheme.name }));
 	const ACCENTS = [
 		{ value: 'artwork', label: 'From the artwork' },
 		{ value: 'green', label: 'Green' },
@@ -185,8 +175,6 @@
 	let settings = $state(untrack(() => ({ ...data.settings })));
 	/** The colour schemes from files for the chosen theme, other than Terminal (`schemes.ts`). */
 	const themeSchemes = $derived(data.customSchemes.filter((scheme) => scheme.base === settings.theme));
-	/** Terminal's own schemes, written into `terminal-schemes.css`. */
-	const TERMINAL_SCHEMES = ['heddohon', 'heddohon-light', 'nord', 'dracula', 'gruvbox', 'catppuccin', 'tokyo-night', 'solarized', 'one-dark', 'monokai', 'everforest'];
 	/**
 	 * A scheme colours one theme. A theme changed to one it does not colour goes
 	 * back to that theme's own colours, so the scheme menu never shows a value it
@@ -195,7 +183,8 @@
 	function keepScheme() {
 		const offered =
 			settings.theme === 'terminal'
-				? TERMINAL_SCHEMES.includes(settings.scheme) || data.customSchemes.some((scheme) => scheme.id === settings.scheme && scheme.base === 'terminal')
+				? TERMINAL_SCHEMES.some((scheme) => scheme.id === settings.scheme) ||
+					data.customSchemes.some((scheme) => scheme.id === settings.scheme && scheme.base === 'terminal')
 				: settings.scheme === 'heddohon' || themeSchemes.some((scheme) => scheme.id === settings.scheme);
 		if (!offered) settings.scheme = 'heddohon';
 	}
@@ -1131,7 +1120,7 @@
 
 					<label class="row">
 						<span class="label">Theme</span>
-						<Select label="Theme" name="theme" bind:value={settings.theme} onchange={keepScheme} options={THEMES} />
+						<Select label="Theme" name="theme" bind:value={settings.theme} onchange={keepScheme} options={THEMES} menuWidth={320} align="right" />
 					</label>
 
 					<!-- Terminal's own four, of which Phosphor has the accent. Liquid and
@@ -1141,6 +1130,8 @@
 						<label class="row">
 							<span class="label">Colour scheme</span>
 							<Select label="Colour scheme"
+								menuWidth={320}
+								align="right"
 								name="scheme"
 								bind:value={settings.scheme}
 								options={[
@@ -1155,6 +1146,8 @@
 						<label class="row">
 							<span class="label">Colour scheme</span>
 							<Select label="Colour scheme"
+								menuWidth={320}
+								align="right"
 								name="scheme"
 								bind:value={settings.scheme}
 								options={[{ value: 'heddohon', label: 'Heddohon' }, ...themeSchemes.map((scheme) => ({ value: scheme.id, label: scheme.name }))]}
@@ -1165,31 +1158,33 @@
 					{#if settings.theme === 'terminal' || settings.theme === 'phosphor'}
 						<label class="row">
 							<span class="label">Accent</span>
-							<Select label="Accent" name="accent" bind:value={settings.accent} options={ACCENTS} />
+							<Select label="Accent" name="accent" bind:value={settings.accent} options={ACCENTS} menuWidth={320} align="right" />
 						</label>
 					{/if}
 
 					{#if settings.theme === 'terminal'}
 						<label class="row">
 							<span class="label">Background dots</span>
-							<Select label="Background dots" name="dots" bind:value={settings.dots} options={DOTS} />
+							<Select label="Background dots" name="dots" bind:value={settings.dots} options={DOTS} menuWidth={320} align="right" />
 						</label>
 
 						<label class="row">
 							<span class="label">Player artwork</span>
-							<Select label="Player artwork" name="playerArt" bind:value={settings.playerArt} options={PLAYER_ART} />
+							<Select label="Player artwork" name="playerArt" bind:value={settings.playerArt} options={PLAYER_ART} menuWidth={320} align="right" />
 						</label>
 					{/if}
 
 					<label class="row">
 						<span class="label">Interface scale</span>
-						<Select label="Interface scale" name="uiScale" bind:value={settings.uiScale} options={SCALES} />
+						<Select label="Interface scale" name="uiScale" bind:value={settings.uiScale} options={SCALES} menuWidth={320} align="right" />
 					</label>
 
 					<label class="row">
 						<span class="label">Font</span>
 						<!-- In the face chosen, before it is saved; see `[data-font]` in app.css. -->
 						<Select label="Font"
+							menuWidth={320}
+							align="right"
 							name="font"
 							bind:value={settings.font}
 							options={[
@@ -1201,12 +1196,12 @@
 
 					<label class="row">
 						<span class="label">Grid density</span>
-						<Select label="Grid density" name="gridSize" bind:value={settings.gridSize} options={GRID_SIZES} />
+						<Select label="Grid density" name="gridSize" bind:value={settings.gridSize} options={GRID_SIZES} menuWidth={320} align="right" />
 					</label>
 
 					<label class="row">
 						<span class="label">Default album sort</span>
-						<Select label="Default album sort" name="defaultAlbumSort" bind:value={settings.defaultAlbumSort} options={ALBUM_SORTS} />
+						<Select label="Default album sort" name="defaultAlbumSort" bind:value={settings.defaultAlbumSort} options={ALBUM_SORTS} menuWidth={320} align="right" />
 					</label>
 
 					<label class="row switch">
@@ -1218,11 +1213,11 @@
 					{#if settings.theme !== 'terminal' && settings.theme !== 'phosphor'}
 						<label class="row">
 							<span class="label">Background</span>
-							<Select label="Background" name="backdrop" bind:value={settings.backdrop} options={BACKDROPS} />
+							<Select label="Background" name="backdrop" bind:value={settings.backdrop} options={BACKDROPS} menuWidth={320} align="right" />
 						</label>
 						<label class="row">
 							<span class="label">Background motion</span>
-							<Select label="Background motion" name="aurora" bind:value={settings.aurora} options={AURORAS} />
+							<Select label="Background motion" name="aurora" bind:value={settings.aurora} options={AURORAS} menuWidth={320} align="right" />
 						</label>
 					{/if}
 				</section>
@@ -1234,7 +1229,7 @@
 
 					<label class="row">
 						<span class="label">Track transitions</span>
-						<Select label="Track transitions" name="transition" bind:value={settings.transition} options={TRANSITIONS} />
+						<Select label="Track transitions" name="transition" bind:value={settings.transition} options={TRANSITIONS} menuWidth={320} align="right" />
 					</label>
 
 					{#if settings.transition === 'crossfade'}
@@ -1301,12 +1296,14 @@
 
 					<label class="row">
 						<span class="label">Codec</span>
-						<Select label="Codec" name="transcodeCodec" bind:value={settings.transcodeCodec} options={CODECS} />
+						<Select label="Codec" name="transcodeCodec" bind:value={settings.transcodeCodec} options={CODECS} menuWidth={320} align="right" />
 					</label>
 
 					<label class="row">
 						<span class="label">Bitrate</span>
 						<Select label="Bitrate"
+							menuWidth={320}
+							align="right"
 							name="transcodeBitrateKbps"
 							value={String(settings.transcodeBitrateKbps)}
 							onchange={(kbps) => (settings.transcodeBitrateKbps = Number(kbps))}
@@ -1316,6 +1313,10 @@
 				</section>
 
 			</form>
+
+			{#if data.isAdmin && data.schemeEditor}
+				<SchemeEditor schemes={data.schemeEditor.schemes} maxBytes={data.schemeEditor.maxBytes} hidden={shown !== 'appearance'} />
+			{/if}
 
 			<!--
 				Kept in this browser, for the headphones or speakers it plays through, and
@@ -1353,6 +1354,8 @@
 					<label class="row" class:set-aside={processing.bandsOff}>
 						<span class="label">Equaliser</span>
 						<Select label="Equaliser"
+							menuWidth={320}
+							align="right"
 							disabled={processing.bandsOff}
 							value={processing.preset ?? ''}
 							onchange={(key) => processing.applyPreset(key)}
@@ -2650,6 +2653,8 @@
 				<label class="row">
 					<span class="label">Keep</span>
 					<Select label="Keep"
+						menuWidth={320}
+						align="right"
 						value={String(historyDays)}
 						onchange={(days) => void keepHistory(Number(days))}
 						options={[
@@ -2691,6 +2696,8 @@
 				<label class="row">
 					<span class="label">Format</span>
 					<Select label="Format"
+						menuWidth={320}
+						align="right"
 						bind:value={exportFormat}
 						options={[
 							{ value: 'csv', label: 'CSV' },

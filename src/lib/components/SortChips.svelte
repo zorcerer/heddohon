@@ -105,10 +105,9 @@
 	}
 
 	.chip.active {
-		background: var(--accent);
+		background: var(--accent-selected, var(--accent));
 		border-color: var(--accent);
-		color: var(--accent-contrast);
-		/* Solid fill behind it — see `.hh-button--primary`. */
+		color: var(--accent-text-raised, var(--accent-contrast));
 		text-shadow: none;
 	}
 
@@ -126,7 +125,29 @@
 		}
 
 		.chip.active {
-			background: var(--accent);
+			background: var(--accent-selected, var(--accent));
 		}
+	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	:global([data-theme='terminal']) .chip {
+		background: var(--bg-sunken);
+		color: var(--text-muted-raised);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+
+	:global([data-theme='terminal']) .chip:hover {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+		text-shadow: none;
+	}
+
+	:global([data-theme='terminal']) .chip.active,
+	:global([data-theme='terminal']) .chip.active:hover {
+		background: var(--accent-selected);
+		border-color: var(--accent);
+		color: var(--accent-text-raised);
 	}
 </style>

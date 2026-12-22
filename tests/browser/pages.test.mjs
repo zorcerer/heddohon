@@ -7,11 +7,130 @@
  * Runs the built app against the mock servers of `tests/e2e`; see `suite.mjs`.
  */
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { silentWav } from '../e2e/mocks.mjs';
-import { subsonic, app, browser, context, pickLabel, optionsOf, shown, watchedPage, playable, setUpSuite } from './suite.mjs';
+import { startApp } from '../e2e/harness.mjs';
+import { silentWav, startMusicBrainz } from '../e2e/mocks.mjs';
+import { subsonic, jellyfin, app, browser, context, pickLabel, optionsOf, shown, watchedPage, playable, setUpSuite } from './suite.mjs';
 
 setUpSuite();
+
+describe('Terminal shelf typography', () => {
+	test('Rediscover and New releases use readable Geist labels and solid hairlines', async () => {
+		const musicbrainz = await startMusicBrainz();
+		const on = await startApp({
+			subsonicUrl: subsonic.url,
+			jellyfinUrl: jellyfin.url,
+			env: { HEDDOHON_NEW_RELEASES: 'true', HEDDOHON_MUSICBRAINZ_URL: musicbrainz.url }
+		});
+		const own = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		try {
+			const signIn = await own.request.post(`${on.url}/login`, {
+				form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+				headers: { origin: on.url, accept: 'text/html' },
+				maxRedirects: 0
+			});
+			assert.equal(signIn.status(), 303);
+			await own.request.patch(`${on.url}/api/settings`, {
+				data: { theme: 'terminal', scheme: 'heddohon', accent: 'green', historyDays: 365 },
+				headers: { origin: on.url }
+			});
+
+			// Three old plays make Rediscover's album eligible. Recent plays of
+			// Artist 0003 give the MusicBrainz mock a shelf to draw as well.
+			const { default: Database } = await import('better-sqlite3');
+			const database = new Database(join(on.dataDir, 'heddohon.db'));
+			const account = database.prepare('SELECT id FROM accounts WHERE username = ?').get('testuser').id;
+			const insert = database.prepare(
+				`INSERT INTO plays (account_id, song_id, played_at, title, artist, artist_id, album, album_id, cover_art, duration, source, device)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			);
+			const now = Date.now();
+			const old = now - 200 * 24 * 60 * 60 * 1000;
+			const rows = [
+				['s1a', 'Song 1a', 'Artist 0001', 'ar1', 'Album 1', 'al1', old],
+				['s1b', 'Song 1b', 'Artist 0001', 'ar1', 'Album 1', 'al1', old + 1000],
+				['s1a', 'Song 1a', 'Artist 0001', 'ar1', 'Album 1', 'al1', old + 2000],
+				['s3a', 'Song 3a', 'Artist 0003', 'ar3', 'Album 3', 'al3', now - 3000],
+				['s3b', 'Song 3b', 'Artist 0003', 'ar3', 'Album 3', 'al3', now - 2000],
+				['s3a', 'Song 3a', 'Artist 0003', 'ar3', 'Album 3', 'al3', now - 1000]
+			];
+			for (const [song, title, artist, artistId, album, albumId, at] of rows) {
+				insert.run(account, song, at, title, artist, artistId, album, albumId, `al-${albumId.slice(2)}`, 180, 'test', null);
+			}
+			database.close();
+			await own.request.patch(`${on.url}/api/settings`, {
+				data: { newReleases: true },
+				headers: { origin: on.url }
+			});
+
+			const page = await own.newPage();
+			await page.goto(on.url + '/', { waitUntil: 'domcontentloaded' });
+			await page.locator('.slip dt').first().waitFor();
+			await page.locator('.release .kind').first().waitFor({ timeout: 20_000 });
+			const seen = await page.evaluate(() => {
+				const read = (selector) => {
+					const element = document.querySelector(selector);
+					const style = getComputedStyle(element);
+					return {
+						size: parseFloat(style.fontSize),
+						family: style.fontFamily,
+						transform: style.textTransform,
+						tracking: style.letterSpacing,
+						rule: style.borderTopStyle,
+						width: style.borderTopWidth
+					};
+				};
+				return {
+					rediscover: read('.slip dt'),
+					rediscoverRule: getComputedStyle(document.querySelector('.slip')).borderTopStyle,
+					release: read('.release .kind'),
+					soon: read('.release .soon'),
+					sleeveRule: getComputedStyle(document.querySelector('.release .sleeve')).borderTopStyle,
+					sleeveWidth: getComputedStyle(document.querySelector('.release .sleeve')).borderTopWidth
+				};
+			});
+			for (const label of [seen.rediscover, seen.release, seen.soon]) {
+				assert.ok(label.size >= 12, `a shelf label is ${label.size}px`);
+				assert.match(label.family, /Geist/);
+				assert.equal(label.transform, 'none');
+				assert.ok(label.tracking === 'normal' || parseFloat(label.tracking) === 0, `a shelf label has ${label.tracking} tracking`);
+			}
+			assert.equal(seen.rediscoverRule, 'solid');
+			assert.equal(seen.sleeveRule, 'solid');
+			assert.equal(seen.sleeveWidth, '1px');
+
+			await page.setViewportSize({ width: 393, height: 641 });
+			const slip = page.locator('.slip').first();
+			await slip.evaluate((el) => {
+				el.querySelector('dd').textContent = '23 months ago';
+				el.querySelector('.count').textContent = '12,345';
+			});
+			const phone = await slip.evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				return {
+					client: el.clientWidth,
+					scroll: el.scrollWidth,
+					size: parseFloat(getComputedStyle(el.querySelector('dd')).fontSize),
+					values: [...el.querySelectorAll('dd')].map((value) => {
+						const rect = value.getBoundingClientRect();
+						return { left: rect.left - box.left, right: rect.right - box.left, width: box.width };
+					})
+				};
+			});
+			assert.equal(phone.size, 11, 'Terminal overrode the phone slip size');
+			assert.ok(phone.scroll <= phone.client + 1, `the phone slip overflows: ${phone.scroll} into ${phone.client}`);
+			for (const value of phone.values) {
+				assert.ok(value.left >= -1 && value.right <= value.width + 1, `a phone value escapes the slip: ${JSON.stringify(value)}`);
+			}
+			await page.close();
+		} finally {
+			await own.close();
+			await on.stop();
+			await musicbrainz.close();
+		}
+	});
+});
 
 describe('the tint on the rail and the player', () => {
 	/*
@@ -942,6 +1061,99 @@ describe('a shared album\'s transport', () => {
 			await shared.waitForTimeout(500);
 			const facts = await shared.locator('.card .fold.open dt').allTextContents();
 			assert.deepEqual(facts, ['Format', 'Depth and rate', 'Bitrate', 'Album', 'Year', 'Track']);
+		} finally {
+			await visitor.close();
+			await context.request.delete(`${app.url}/api/shares/${made.id}`, { headers: { origin: app.url } });
+		}
+	});
+});
+
+describe('Terminal reading surfaces', () => {
+	test('login and shared links are flat, with a semantic current row', async () => {
+		const made = await (
+			await context.request.post(`${app.url}/api/shares`, {
+				data: { kind: 'playlist', id: 'pl1', days: 1 },
+				headers: { origin: app.url }
+			})
+		).json();
+		const visitor = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+		try {
+			const login = await visitor.newPage();
+			await login.goto(app.url + '/login', { waitUntil: 'networkidle' });
+			const flat = await login.evaluate(() => {
+				const root = document.documentElement;
+				root.dataset.theme = 'terminal';
+				root.dataset.scheme = 'heddohon';
+				root.dataset.accent = 'green';
+				const intro = document.querySelector('.intro');
+				intro.classList.add('leaving');
+				const crest = document.querySelector('.crest-field');
+				return {
+					ground: getComputedStyle(document.querySelector('.hh-ambience')).backgroundImage,
+					crest: getComputedStyle(crest).display,
+					animation: getComputedStyle(intro).animationName,
+					filter: getComputedStyle(intro).filter
+				};
+			});
+			assert.equal(flat.ground, 'none');
+			assert.equal(flat.crest, 'none');
+			assert.equal(flat.animation, 'none');
+			assert.equal(flat.filter, 'none');
+			await login.close();
+
+			const shared = await visitor.newPage();
+			await shared.goto(app.url + made.path, { waitUntil: 'networkidle' });
+			await shared.evaluate(() => {
+				const root = document.documentElement;
+				root.dataset.theme = 'terminal';
+				root.dataset.scheme = 'heddohon';
+				root.dataset.accent = 'green';
+			});
+			await shared.getByRole('list', { name: 'Tracks' }).getByRole('button').first().click();
+			await shared.waitForFunction(() => document.querySelector('.entry.current'));
+			const seen = await shared.evaluate(() => {
+				const probe = document.createElement('div');
+				document.body.append(probe);
+				const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+				const rgba = (value) => {
+					probe.style.color = value;
+					canvas.clearRect(0, 0, 1, 1);
+					canvas.fillStyle = getComputedStyle(probe).color;
+					canvas.fillRect(0, 0, 1, 1);
+					return [...canvas.getImageData(0, 0, 1, 1).data];
+				};
+				const current = document.querySelector('.entry.current');
+				const luminance = (colour) =>
+					colour.slice(0, 3).reduce((sum, c, at) => {
+						const v = c / 255;
+						return sum + (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][at];
+					}, 0);
+				const background = rgba(getComputedStyle(current).backgroundColor);
+				const subtitle = rgba(getComputedStyle(current.querySelector('.entry-sub')).color);
+				const [hi, lo] = [luminance(background), luminance(subtitle)].sort((a, b) => b - a);
+				const result = {
+					ground: getComputedStyle(document.querySelector('.hh-ambience')).backgroundImage,
+					crest: getComputedStyle(document.querySelector('.crest-field')).display,
+					grain: getComputedStyle(document.querySelector('.art'), '::after').content,
+					background,
+					colour: rgba(getComputedStyle(current).color),
+					selected: rgba('var(--accent-selected)'),
+					accent: rgba('var(--accent-text-raised)'),
+					subtitle,
+					muted: rgba('var(--text-muted-raised)'),
+					subtitleContrast: (hi + 0.05) / (lo + 0.05)
+				};
+				probe.remove();
+				return result;
+			});
+			assert.equal(seen.ground, 'none');
+			assert.equal(seen.crest, 'none');
+			assert.equal(seen.grain, 'none');
+			assert.deepEqual(seen.background, seen.selected);
+			assert.deepEqual(seen.colour, seen.accent);
+			assert.deepEqual(seen.subtitle, seen.muted, 'the current subtitle does not use raised muted ink');
+			assert.ok(seen.subtitleContrast >= 4.5, `the current subtitle holds ${seen.subtitleContrast.toFixed(2)}:1`);
+			await shared.close();
 		} finally {
 			await visitor.close();
 			await context.request.delete(`${app.url}/api/shares/${made.id}`, { headers: { origin: app.url } });

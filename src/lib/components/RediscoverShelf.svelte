@@ -145,4 +145,49 @@
 			font-size: 0.6875rem;
 		}
 	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	/* Terminal keeps the cover's colour and uses a plain ruled slip. */
+	:global([data-theme='terminal']) .stacks :global(.card .cover),
+	:global([data-theme='terminal']) .stacks :global(.card:hover .cover),
+	:global([data-theme='terminal']) .stacks :global(.card:focus-visible .cover),
+	:global([data-theme='terminal']) .stacks :global(.card:has(:focus-visible) .cover),
+	:global([data-theme='terminal']) .stacks :global(.card.launching .cover) {
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .slip {
+		border-top: 1px solid var(--border-hairline);
+		border-bottom: 1px solid var(--border-hairline);
+	}
+
+	:global([data-theme='terminal']) .slip dt {
+		color: var(--text-muted-raised);
+		font-family: var(--font-ui);
+		font-size: 0.75rem;
+		letter-spacing: 0;
+		text-transform: none;
+	}
+
+	:global([data-theme='terminal']) .slip dd {
+		color: var(--text-default-raised);
+		font-size: 0.75rem;
+	}
+
+	@media (max-width: 36rem) {
+		:global([data-theme='terminal']) .slip {
+			grid-template-columns: minmax(0, 1fr) auto;
+			column-gap: var(--space-1);
+		}
+
+		:global([data-theme='terminal']) .slip dt {
+			font-size: 0.6875rem;
+			letter-spacing: 0;
+		}
+
+		:global([data-theme='terminal']) .slip dd {
+			font-size: 0.6875rem;
+		}
+	}
 </style>
