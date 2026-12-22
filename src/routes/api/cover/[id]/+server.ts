@@ -40,10 +40,9 @@ const handler: RequestHandler = async (event) => {
 		if (event.request.headers.get('if-none-match') === hit.etag) {
 			return new Response(null, { status: 304, headers });
 		}
-		return new Response(event.request.method === 'HEAD' ? null : new Uint8Array(hit.body), {
-			status: 200,
-			headers
-		});
+		// A `Buffer` is a `Uint8Array`; wrap a view rather than copying the image.
+		const bytes = new Uint8Array(hit.body.buffer as ArrayBuffer, hit.body.byteOffset, hit.body.byteLength);
+		return new Response(event.request.method === 'HEAD' ? null : bytes, { status: 200, headers });
 	}
 
 	const req = streamRequestFrom(event);

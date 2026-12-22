@@ -5,6 +5,7 @@
 	import { contextMenu } from '#lib/client/context-menu.svelte.ts';
 	import { SelectableList } from '#lib/client/selection.svelte.ts';
 	import { addSongsToPlaylist } from '#lib/client/playlists.svelte.ts';
+	import { occurrenceKeys } from '#lib/client/keys.ts';
 	import { shareComposer } from '#lib/client/share.svelte.ts';
 	import { together } from '#lib/client/together.svelte.ts';
 	import { page } from '$app/state';
@@ -51,6 +52,7 @@
 	} = $props();
 
 	const currentId = $derived(player.current?.id ?? null);
+	const songKeys = $derived(occurrenceKeys(songs));
 
 	const credited = (song: Song) => Boolean(song.artist) && song.artist !== albumArtist;
 
@@ -218,7 +220,7 @@
 		class:dragging={drag !== null}
 		style:--rows={columns ? Math.ceil(songs.length / 2) : null}
 	>
-		{#each songs as song, index (song.id + ':' + index)}
+		{#each songs as song, index (songKeys[index])}
 			{@const isCurrent = song.id === currentId}
 			{@const isSelected = selectable.has(index)}
 			{#if discs && (index === 0 || (songs[index - 1].disc ?? 1) !== (song.disc ?? 1))}

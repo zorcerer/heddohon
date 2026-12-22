@@ -922,6 +922,27 @@ describe('motion', () => {
 		}
 		assert.deepEqual(problems, []);
 	});
+
+	test('a cold page does not download GSAP or ScrollTrigger', async () => {
+		const { page, problems } = await watchedPage();
+		const scripts = [];
+		page.on('response', (response) => {
+			if (!response.url().endsWith('.js')) return;
+			scripts.push(response.text().catch(() => ''));
+		});
+		try {
+			await page.goto(app.url + '/playlists', { waitUntil: 'networkidle' });
+			const loaded = await Promise.all(scripts);
+			assert.equal(
+				loaded.some((body) => body.includes('autoSleep')),
+				false,
+				'the initial page downloaded GSAP before an entrance animation ran'
+			);
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
 });
 
 describe('moving between pages', () => {

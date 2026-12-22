@@ -860,6 +860,34 @@ describe('reordering a playlist', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	test('a moved row keeps the DOM nodes of the rows it passes', async () => {
+		subsonic.state.playlistEntries = ['s1a', 's2a', 's3a'];
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/playlists/pl1', { waitUntil: 'networkidle' });
+			await page.evaluate(() => {
+				document.querySelectorAll('main .tracks > li .track').forEach((el, index) => {
+					el.__probe = index;
+				});
+			});
+			await page.locator('main .grip').first().focus();
+			const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/tracks'));
+			await page.keyboard.press('ArrowDown');
+			await page.waitForFunction(
+				() => [...document.querySelectorAll('main .track .title')].map((el) => el.textContent).join() === 'Song 2a,Song 1a,Song 3a'
+			);
+			const probes = await page.evaluate(() =>
+				[...document.querySelectorAll('main .tracks > li .track')].map((el) => el.__probe)
+			);
+			assert.deepEqual(probes, [1, 0, 2], 'moving a row recreated the rows whose index changed');
+			await saved;
+		} finally {
+			subsonic.state.playlistEntries = ['s1a', 's2a'];
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('a focused handle moves its row with the arrow keys, and keeps focus', async () => {
 		subsonic.state.playlistEntries = ['s1a', 's2a', 's3a'];
 		const { page, problems } = await watchedPage();

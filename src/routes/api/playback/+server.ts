@@ -38,7 +38,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		? Math.max(0, body.position)
 		: 0;
 
-	const settings = await getSettings(session.account.id);
+	const settings = locals.settings ?? (await getSettings(session.account.id));
 	// One time for the play here and for its scrobble; see `at` in `PlaybackReport`.
 	const at = Date.now();
 
