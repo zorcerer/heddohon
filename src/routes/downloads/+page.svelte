@@ -10,6 +10,7 @@
 	import { downloads, type DesktopDownload } from '#lib/client/downloads.svelte.ts';
 	import { offline, songsOf, type OfflineCollection, type OfflineJob } from '#lib/client/offline.svelte.ts';
 	import { player } from '#lib/client/player.svelte.ts';
+	import { occurrenceKeys } from '#lib/client/keys.ts';
 	import { formatBytes } from '#lib/client/format.ts';
 
 	const KINDS = [
@@ -35,6 +36,9 @@
 		pickedKind ? selectedKind : (KINDS.find((kind) => counts[kind.id] > 0)?.id ?? 'album')
 	);
 	const visible = $derived(music.collections.filter((collection) => collection.kind === shownKind));
+	const collectionKeys = $derived(
+		new Map(visible.map((collection) => [collection.id, occurrenceKeys(collection.songs)]))
+	);
 	const tabs = $derived(KINDS.map((kind) => ({ value: kind.id, label: `${kind.label} (${counts[kind.id]})` })));
 	const kindLabel = $derived(KINDS.find((kind) => kind.id === shownKind)?.label.toLowerCase() ?? '');
 
@@ -251,7 +255,7 @@
 								<details>
 									<summary class="hh-muted">Tracks ({collection.songs.length})</summary>
 									<ol class="tracks">
-										{#each collection.songs as song, at (song.id + ':' + at)}
+										{#each collection.songs as song, at (collectionKeys.get(collection.id)?.[at])}
 											<li><button type="button" onclick={() => play(collection, at)}>{song.title}</button></li>
 										{/each}
 									</ol>

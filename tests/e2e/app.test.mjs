@@ -1471,6 +1471,12 @@ describe('playback on another browser', () => {
 			assert.equal(reported.state.playing, true);
 			assert.equal(typeof seen.now, 'number');
 
+			// A progress report that continues the position is not broadcast again; a seek is.
+			assert.equal((await desktop.json('/api/remote/state', 'POST', { peer: a.id, state: { ...state, position: 12.5 } })).status, 200);
+			await assert.rejects(b.next('peers', 300), /no peers event/);
+			assert.equal((await desktop.json('/api/remote/state', 'POST', { peer: a.id, state: { ...state, position: 100 } })).status, 200);
+			assert.equal((await b.next('peers')).peers.find((peer) => peer.id === a.id).state.position, 100);
+
 			assert.equal((await phone.json('/api/remote', 'POST', { to: a.id, command: { type: 'toggle' } })).status, 200);
 			assert.deepEqual(await a.next('command'), { type: 'toggle' });
 			await phone.json('/api/remote', 'POST', { to: a.id, command: { type: 'seek', position: 42 } });

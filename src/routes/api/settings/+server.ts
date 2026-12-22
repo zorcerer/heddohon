@@ -10,7 +10,7 @@ import { forgetSuggestions } from '#lib/server/suggestions.ts';
 
 export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.session) error(401, 'Not signed in');
-	return json(await getSettings(locals.session.account.id));
+	return json(locals.settings ?? (await getSettings(locals.session.account.id)));
 };
 
 /** Partial update. Unknown or out-of-range fields are dropped by the sanitiser. */
@@ -19,7 +19,7 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 	const patch = await request.json().catch(() => null);
 	if (patch === null) error(400, 'Expected a JSON body');
 	const accountId = locals.session.account.id;
-	const before = (await getSettings(accountId)).libraries.join('\u0000');
+	const before = (locals.settings ?? (await getSettings(accountId))).libraries.join('\u0000');
 	const saved = await saveSettings(accountId, patch);
 	// Other libraries browsed (issue #365): what is held of the old ones goes.
 	if (saved.libraries.join('\u0000') !== before) {

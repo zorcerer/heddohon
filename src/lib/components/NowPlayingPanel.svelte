@@ -23,6 +23,7 @@
 	import { contextMenu } from '#lib/client/context-menu.svelte.ts';
 	import { playContainer } from '#lib/client/actions.ts';
 	import { SelectableList } from '#lib/client/selection.svelte.ts';
+	import { occurrenceKeys } from '#lib/client/keys.ts';
 	import { formatBytes, formatDuration } from '#lib/client/format.ts';
 	import { lyricsWindow } from '#lib/client/lyrics.svelte.ts';
 	import { playlistPicker } from '#lib/client/playlists.svelte.ts';
@@ -242,14 +243,7 @@
 	 * anything moved, so nothing could animate to its new place and the
 	 * keyboard lost the row it was moving.
 	 */
-	const queueKeys = $derived.by(() => {
-		const seen = new Map<string, number>();
-		return player.queue.map((track) => {
-			const count = seen.get(track.id) ?? 0;
-			seen.set(track.id, count + 1);
-			return `${track.id}#${count}`;
-		});
-	});
+	const queueKeys = $derived.by(() => occurrenceKeys(player.queue));
 
 	/*
 	 * Several entries picked at once; see `selection.svelte.ts`. Positions, so
