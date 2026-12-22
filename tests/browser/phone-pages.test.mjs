@@ -258,8 +258,10 @@ describe('finding things on a phone', () => {
 			const close = page.locator('aside.panel').getByRole('button', { name: 'Close the lyrics' });
 			await close.waitFor();
 			assert.equal(new URL(page.url()).pathname, '/albums/al1', 'the artwork opened the album');
-			// Once the lyrics have arrived (`--dur-state`).
-			await page.waitForTimeout(400);
+			// Once the lyrics and the close key have arrived, so a tap lands on the key.
+			await page
+				.locator('aside.panel .lyrics-layer')
+				.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 			await tap(close);
 			await page.locator('aside.panel a.art').waitFor();
 			// Gone once the lyrics have faded out.

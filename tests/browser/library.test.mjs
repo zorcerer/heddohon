@@ -70,7 +70,9 @@ describe('searching', () => {
 			await page.clock.install();
 			await page.goto(app.url + '/search', { waitUntil: 'networkidle' });
 			// Freeze time so the debounce can only fire when the test steps it.
-			await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+			// The target is ahead of the read: the clock keeps moving between
+			// evaluating the time and pausing it on a loaded runner.
+			await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
 			const field = page.getByRole('searchbox', { name: 'Search your library' });
 
 			// A whole word typed quickly sends one search, 280ms after its last key.

@@ -85,6 +85,7 @@ test('an account links its identity from Settings, Security', async () => {
 });
 
 test('the sign-in page signs in through the provider', async () => {
+	await page.goto('about:blank');
 	await context.clearCookies();
 	await page.goto(`${app.url}/login?next=%2Falbums`);
 	await page.getByRole('link', { name: 'Sign in with Pocket ID' }).click();
@@ -120,6 +121,7 @@ test('an account with a second factor is asked for it after the provider', async
 	assert.equal(confirmed.status(), 200);
 	const [recovery] = (await confirmed.json()).recoveryCodes;
 
+	await page.goto('about:blank');
 	await context.clearCookies();
 	await page.goto(`${app.url}/login`);
 	await page.getByRole('link', { name: 'Sign in with Pocket ID' }).click();
