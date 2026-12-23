@@ -70,7 +70,7 @@
 	type="button"
 	onclick={start}
 	aria-busy={status === 'busy'}
-	title={title ?? label}
+	title={variant === 'button' ? (title ?? label) : undefined}
 >
 	<Icon name={icon} size={16} />
 	<span class="label" aria-live="polite">{text}</span>

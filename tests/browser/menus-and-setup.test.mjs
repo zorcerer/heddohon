@@ -981,20 +981,20 @@ describe('a "Sounds like this" mix', () => {
 			assert.ok(asked.some((body) => body.source === 'sound'));
 			await menu.waitFor({ state: 'detached' });
 
-			// The queue's two mix keys wear different glyphs.
+			// The queue's two mix keys wear different glyphs, and each says what
+			// mix it is on hover.
 			await page.locator('aside.panel button[aria-label^="Queue"]').click();
 			await page.locator('aside.panel .queue-list').waitFor();
-			const mixes = await page.locator('aside.panel .queue-actions button.mix').evaluateAll((buttons) =>
-				buttons.map((button) => ({
-					title: button.getAttribute('title'),
-					path: button.querySelector('svg path')?.getAttribute('d')
-				}))
+			const mixes = page.locator('aside.panel .queue-actions button.mix');
+			assert.equal(await mixes.count(), 2);
+			const paths = await mixes.evaluateAll((buttons) =>
+				buttons.map((button) => button.querySelector('svg path')?.getAttribute('d'))
 			);
-			assert.deepEqual(mixes.map((mix) => mix.title), [
-				'Instant mix from the playing track',
-				'Songs that sound like the playing track'
-			]);
-			assert.notEqual(mixes[0].path, mixes[1].path, 'the two queue mix keys use the same icon');
+			assert.notEqual(paths[0], paths[1], 'the two queue mix keys use the same icon');
+			await mixes.nth(0).hover();
+			await page.getByRole('tooltip').filter({ hasText: 'Instant mix from the playing track' }).waitFor();
+			await mixes.nth(1).hover();
+			await page.getByRole('tooltip').filter({ hasText: 'Songs that sound like the playing track' }).waitFor();
 		} finally {
 			store.close();
 			await view.close();
