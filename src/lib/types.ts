@@ -47,6 +47,8 @@ export interface ReplayGain {
 export interface Song {
 	id: string;
 	title: string;
+	/** The server's sort title (Jellyfin's `SortName`), where it sends one. */
+	sortName?: string | null;
 	albumId: string | null;
 	album: string | null;
 	artistId: string | null;

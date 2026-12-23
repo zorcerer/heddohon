@@ -199,6 +199,8 @@ async function post(
 interface JellyfinItem {
 	Id: string;
 	Name?: string;
+	/** Jellyfin's sort title, used by its own lists and smart playlist sorts. */
+	SortName?: string;
 	AlbumId?: string;
 	Album?: string;
 	AlbumArtist?: string;
@@ -295,6 +297,7 @@ function toSong(item: JellyfinItem): Song {
 	return levelled('jellyfin', {
 		id: item.Id,
 		title: item.Name ?? 'Unknown title',
+		sortName: typeof item.SortName === 'string' && item.SortName ? item.SortName : null,
 		albumId: item.AlbumId ?? null,
 		album: item.Album ?? null,
 		artistId: artist?.Id ?? null,

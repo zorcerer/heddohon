@@ -73,6 +73,20 @@ const SKIP_LIMIT = 3;
 const NOTICE_MS = 5000;
 const RECONNECTING = 'Reconnecting';
 const STREAM_LOST = 'The stream stopped. Press play to try again';
+const BUSY = 'Music server is busy, retrying';
+const BUSY_LOST = 'The music server is busy. Press play to try again';
+/** A busy server's Retry-After is honored up to this, so one header cannot hold a track for minutes. */
+const MAX_RETRY_AFTER_MS = 30_000;
+
+/** Retry-After as a wait in milliseconds: delay-seconds or an HTTP date, or null. */
+function retryAfterMs(value: string | null): number | null {
+	if (!value) return null;
+	const text = value.trim();
+	const seconds = /^\d+$/.test(text) ? Number(text) : NaN;
+	if (Number.isFinite(seconds)) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+	const at = Date.parse(text);
+	return Number.isFinite(at) ? Math.min(Math.max(at - Date.now(), 0), MAX_RETRY_AFTER_MS) : null;
+}
 /** How often, and how many times, a seek asks whether the server has the transcode whole yet. */
 const SEEK_HOLD_MS = 1000;
 const SEEK_HOLD_ATTEMPTS = 30;
@@ -1565,7 +1579,7 @@ class Player {
 	 * spinner on the button. The position is carried by `#pendingSeek`, since
 	 * the seek waits for the reloaded element to know the file's length.
 	 */
-	#recoverStream() {
+	#recoverStream(notice = RECONNECTING, delayMs: number | null = null) {
 		const element = this.#primary;
 		const song = this.current;
 		if (!element || !song) return;
@@ -1575,7 +1589,7 @@ class Player {
 		this.#recoveredFrom = position;
 		this.loading = true;
 		this.#cancelRecovery();
-		this.#say(RECONNECTING, 0);
+		this.#say(notice, 0);
 		// A proxy that just cut one response cuts the next too if asked at once.
 		this.#recoveryTimer = setTimeout(() => {
 			this.#recoveryTimer = null;
@@ -1583,14 +1597,14 @@ class Player {
 			if (!this.engaged || this.#primary !== element) return;
 			this.#openAt(element, song, position);
 			void element.play().catch(() => undefined);
-		}, RECOVERY_BACKOFF_MS * this.#recoveries);
+		}, delayMs ?? RECOVERY_BACKOFF_MS * this.#recoveries);
 	}
 
 	#cancelRecovery() {
 		if (this.#recoveryTimer !== null) clearTimeout(this.#recoveryTimer);
 		this.#recoveryTimer = null;
 		this.#disarmStall();
-		if (this.notice === RECONNECTING) this.notice = null;
+		if (this.notice === RECONNECTING || this.notice === BUSY) this.notice = null;
 	}
 
 	/** Lets go of a seek waiting for a whole transcode, and of its spinner. */
@@ -1647,7 +1661,8 @@ class Player {
 	 * from a reverse proxy or the 503 of a transcode that was not ready
 	 * (`proxyTranscode`) was reported as a file the browser could not decode,
 	 * and never tried again. A HEAD shows which it was, as it does for
-	 * `#seekOnceWhole`.
+	 * `#seekOnceWhole`. A 429 says the music server is at a limit: that is said
+	 * and retried after its Retry-After, not reported as a lost stream.
 	 */
 	async #failed(element: HTMLAudioElement) {
 		const code = element.error?.code;
@@ -1663,14 +1678,18 @@ class Player {
 		}
 
 		let status = 200;
+		let retryAfter: string | null = null;
 		if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && !song.live) {
-			status = await fetch(this.#srcOf(song), { method: 'HEAD', cache: 'no-store' }).then(
-				(response) => response.status,
-				() => 0
+			const probe = await fetch(this.#srcOf(song), { method: 'HEAD', cache: 'no-store' }).then(
+				(response) => response,
+				() => null
 			);
+			status = probe?.status ?? 0;
+			retryAfter = probe?.headers.get('retry-after') ?? null;
 			if (element !== this.#primary || this.current !== song) return;
 		}
 
+		const busy = status === 429;
 		if (code === MediaError.MEDIA_ERR_DECODE || (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && status >= 200 && status < 300)) {
 			this.#skipBroken(element, 'This browser cannot play this file');
 		} else if (status === 404) {
@@ -1679,9 +1698,9 @@ class Player {
 			this.engaged = false;
 			this.#giveUp(element, 'Signed out. Reload to sign in again');
 		} else if (this.engaged && this.#recoveries < RECOVERY_ATTEMPTS) {
-			this.#recoverStream();
+			this.#recoverStream(busy ? BUSY : RECONNECTING, busy ? retryAfterMs(retryAfter) : null);
 		} else {
-			this.#giveUp(element, STREAM_LOST);
+			this.#giveUp(element, busy ? BUSY_LOST : STREAM_LOST);
 		}
 	}
 
