@@ -543,74 +543,53 @@ describe('on a phone', () => {
 			}
 		});
 
-		test('Terminal\'s grabber is opaque, sharp and raised-safe over pale and dark artwork', async () => {
+		test('the sheet\'s handle is a pill over the artwork, with no bar behind it', async () => {
 			const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
-			const cases = [
-				{ album: 20, scheme: 'heddohon', colour: [245, 245, 245] },
-				{ album: 21, scheme: 'heddohon-light', colour: [12, 12, 12] }
-			];
+			const themes = ['dark', 'light', 'terminal'];
 			try {
-				for (const { album, scheme, colour } of cases) {
+				for (const theme of themes) {
 					await phone.request.patch(`${app.url}/api/settings`, {
-						data: { theme: 'terminal', scheme },
+						data: { theme, scheme: 'heddohon' },
 						headers: { origin: app.url }
 					});
-					subsonic.state.coverColors.set(`al-${album}`, colour);
 					const { page, problems } = await phonePage('/');
 					try {
-						await playAlbum(page, album);
+						await playAlbum(page, 12);
 						await openSheet(page);
-						const seen = await page.locator('aside.panel .grabber').evaluate((el, artwork) => {
-							const canvas = document.createElement('canvas');
-							canvas.width = canvas.height = 1;
-							const context = canvas.getContext('2d');
-							const rgba = (colour) => {
-								context.clearRect(0, 0, 1, 1);
-								context.fillStyle = colour;
-								context.fillRect(0, 0, 1, 1);
-								return [...context.getImageData(0, 0, 1, 1).data];
-							};
-							const probe = document.createElement('div');
-							probe.style.color = 'var(--text-strong-raised)';
-							document.body.append(probe);
-							const raisedBar = rgba(getComputedStyle(probe).color);
-							probe.remove();
-							const over = (front, back) => {
-								const alpha = front[3] / 255;
-								return [0, 1, 2].map((channel) => front[channel] * alpha + back[channel] * (1 - alpha));
-							};
-							const luminance = (colour) => {
-								const linear = colour.map((value) => {
-									value /= 255;
-									return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-								});
-								return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
-							};
-							const strip = rgba(getComputedStyle(el, '::before').backgroundColor);
-							const bar = rgba(getComputedStyle(el.querySelector('span')).backgroundColor);
-							const ground = over(strip, artwork);
-							const ink = over(bar, ground);
-							const one = luminance(ground);
-							const two = luminance(ink);
+						const seen = await page.locator('aside.panel .grabber').evaluate((el) => {
+							const strip = getComputedStyle(el);
+							const before = getComputedStyle(el, '::before');
+							const pill = el.querySelector('span');
+							const pillStyle = getComputedStyle(pill);
+							const stripBox = el.getBoundingClientRect();
+							const pillBox = pill.getBoundingClientRect();
 							return {
-								alpha: strip[3] / 255,
-								contrast: (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05),
-								blur: getComputedStyle(el, '::before').backdropFilter || getComputedStyle(el, '::before').webkitBackdropFilter,
-								bar,
-								raisedBar
+								stripBackground: strip.backgroundColor,
+								stripImage: strip.backgroundImage,
+								beforeContent: before.content,
+								beforeBackground: before.backgroundColor,
+								pillBackground: pillStyle.backgroundColor,
+								stripWidth: stripBox.width,
+								pillWidth: pillBox.width,
+								stripHeight: stripBox.height,
+								pillHeight: pillBox.height
 							};
-						}, colour);
-						assert.equal(seen.alpha, 1, `${scheme}: the grabber is not opaque`);
-						assert.equal(seen.blur, 'none', `${scheme}: the grabber still blurs the artwork`);
-						assert.deepEqual(seen.bar, seen.raisedBar, `${scheme}: the bar does not use raised ink`);
-						assert.ok(seen.contrast >= 3, `${scheme}: grabber contrast is ${seen.contrast.toFixed(2)} to 1`);
+						});
+						assert.equal(seen.beforeContent, 'none', `${theme}: the handle draws a full-width bar`);
+						assert.equal(seen.beforeBackground, 'rgba(0, 0, 0, 0)', `${theme}: the handle's bar still has a ground`);
+						assert.equal(seen.stripBackground, 'rgba(0, 0, 0, 0)', `${theme}: the handle strip is painted`);
+						assert.equal(seen.stripImage, 'none', `${theme}: the handle strip has a background`);
+						assert.notEqual(seen.pillBackground, 'rgba(0, 0, 0, 0)', `${theme}: the handle pill is not painted`);
+						assert.ok(seen.pillWidth <= 48, `${theme}: the pill is ${seen.pillWidth}px wide`);
+						assert.ok(seen.pillHeight <= 8, `${theme}: the pill is ${seen.pillHeight}px tall`);
+						assert.ok(seen.stripWidth > seen.pillWidth * 2, `${theme}: the handle is only the pill`);
+						assert.ok(seen.stripHeight >= 24, `${theme}: the handle is too small to grab`);
 					} finally {
 						await page.close();
 					}
 					assert.deepEqual(problems, []);
 				}
 			} finally {
-				for (const { album } of cases) subsonic.state.coverColors.delete(`al-${album}`);
 				await phone.request.patch(`${app.url}/api/settings`, {
 					data: { theme: original.theme, scheme: original.scheme },
 					headers: { origin: app.url }

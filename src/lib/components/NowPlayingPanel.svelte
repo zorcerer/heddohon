@@ -2181,10 +2181,10 @@
 		}
 
 		/*
-		 * The handle, a short bar across the top of the artwork. The strip it
+		 * The handle, a short pill across the top of the artwork. The strip it
 		 * sits in is the whole width and 28px tall, so the thumb does not have
-		 * to find the bar itself. Its matte ground comes from the scheme: a
-		 * white bar alone disappeared into a pale cover.
+		 * to find the pill itself, but only the pill is drawn: no bar behind
+		 * it. A thin ring keeps the pill readable on a pale cover.
 		 */
 		.grabber {
 			display: block;
@@ -2200,17 +2200,6 @@
 			-webkit-tap-highlight-color: transparent;
 		}
 
-		.grabber::before {
-			content: '';
-			position: absolute;
-			inset: 0;
-			background: color-mix(in srgb, var(--bg-surface) 86%, transparent);
-			border-bottom: 1px solid var(--border-hairline);
-			-webkit-backdrop-filter: blur(8px);
-			backdrop-filter: blur(8px);
-			pointer-events: none;
-		}
-
 		.grabber:focus-visible span {
 			outline: 2px solid var(--accent);
 			outline-offset: 3px;
@@ -2224,8 +2213,10 @@
 			height: 5px;
 			margin-left: -1.25rem;
 			border-radius: var(--r-pill);
-			background: var(--text-strong);
-			box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+			background: rgb(255 255 255 / 0.72);
+			box-shadow:
+				0 0 0 1px rgb(0 0 0 / 0.18),
+				0 1px 3px rgb(0 0 0 / 0.35);
 		}
 
 		/* Pulled down by, as well as the handle: it is most of the top of the
@@ -2600,20 +2591,6 @@
 		color: var(--danger-raised);
 		filter: none;
 		text-shadow: none;
-	}
-
-	/* The phone agent's frosted handle is retained by the other themes. In
-	   Terminal the strip is opaque and the bar uses the raised ink token. */
-	:global([data-theme='terminal']) .grabber::before {
-		background: var(--bg-surface);
-		border-bottom-color: var(--border-hairline);
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
-	}
-
-	:global([data-theme='terminal']) .grabber span {
-		background: var(--text-strong-raised);
-		box-shadow: none;
 	}
 
 	/* ── Phosphor ────────────────────────────────────────────────────────── */
