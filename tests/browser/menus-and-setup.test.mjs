@@ -980,6 +980,21 @@ describe('a "Sounds like this" mix', () => {
 			assert.ok(songs.every((song) => !song.albumId?.endsWith('al2') && song.albumId !== 'al2'), 'nothing unmeasured in it');
 			assert.ok(asked.some((body) => body.source === 'sound'));
 			await menu.waitFor({ state: 'detached' });
+
+			// The queue's two mix keys wear different glyphs.
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
+			await page.locator('aside.panel .queue-list').waitFor();
+			const mixes = await page.locator('aside.panel .queue-actions button.mix').evaluateAll((buttons) =>
+				buttons.map((button) => ({
+					title: button.getAttribute('title'),
+					path: button.querySelector('svg path')?.getAttribute('d')
+				}))
+			);
+			assert.deepEqual(mixes.map((mix) => mix.title), [
+				'Instant mix from the playing track',
+				'Songs that sound like the playing track'
+			]);
+			assert.notEqual(mixes[0].path, mixes[1].path, 'the two queue mix keys use the same icon');
 		} finally {
 			store.close();
 			await view.close();
