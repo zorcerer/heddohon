@@ -763,7 +763,9 @@ describe('instant mix', () => {
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 2a');
 			await page.locator('aside.panel button[aria-label^="Queue"]').click();
 			const mix = page.locator('aside.panel .queue-head button.mix');
-			assert.equal(await mix.getAttribute('title'), 'Instant mix from the playing track');
+			assert.equal(await mix.getAttribute('title'), null, 'the key keeps a native tooltip beside its own');
+			await mix.hover();
+			await page.getByRole('tooltip').filter({ hasText: 'Instant mix from the playing track' }).waitFor();
 			subsonic.state.mixSize = 4;
 			await mix.click();
 			// The mix starts with the track it is made from, and the queue is the mix.
