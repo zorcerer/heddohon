@@ -215,6 +215,57 @@ describe('the menu on a right click', () => {
 		}
 		assert.deepEqual(problems, []);
 	});
+
+	test('the lyrics and queue show the current cover softly behind them', async () => {
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		subsonic.state.lyrics.set('s1a', [{ start: 0, value: 'A first line' }]);
+		const { page, problems } = await watchedPage();
+		const behind = () =>
+			page.evaluate(() => {
+				const stage = document.querySelector('aside.panel .stage');
+				const layer = stage?.querySelector('.stage-art');
+				const content = stage?.querySelector('.lyrics-layer, .queue');
+				if (!layer || !content) return null;
+				const image = layer.querySelector('img');
+				const style = getComputedStyle(image);
+				return {
+					src: image.getAttribute('src'),
+					filter: style.filter,
+					veil: getComputedStyle(layer, '::after').backgroundImage,
+					layerZ: Number(getComputedStyle(layer).zIndex),
+					contentZ: Number(getComputedStyle(content).zIndex),
+					pointerEvents: getComputedStyle(layer).pointerEvents
+				};
+			});
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 1a', exact: true }).click();
+			await playing(page);
+			await page.locator('aside.panel button[aria-label="Lyrics"]').click();
+			await page.locator('aside.panel .lyrics-layer').waitFor();
+			assert.equal(await page.locator('aside.panel .ambient').count(), 0, 'the flat colour wash is still drawn');
+			const lyrics = await behind();
+			assert.ok(lyrics, 'no artwork layer behind the lyrics');
+			assert.match(lyrics.src, /\/api\/cover\//);
+			assert.match(lyrics.filter, /blur\(/);
+			assert.match(lyrics.veil, /linear-gradient/);
+			assert.ok(lyrics.contentZ > lyrics.layerZ, 'the words are not above the artwork');
+			assert.equal(lyrics.pointerEvents, 'none', 'the artwork layer takes taps');
+
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
+			await page.locator('aside.panel .queue-list').waitFor();
+			const queue = await behind();
+			assert.ok(queue, 'no artwork layer behind the queue');
+			assert.equal(queue.src, lyrics.src);
+			assert.equal(queue.filter, lyrics.filter);
+			assert.ok(queue.contentZ > queue.layerZ, 'the queue is not above the artwork');
+		} finally {
+			subsonic.state.audio = null;
+			subsonic.state.lyrics.clear();
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
 });
 
 describe('picking several songs', () => {

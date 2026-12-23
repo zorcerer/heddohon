@@ -10,11 +10,12 @@
 	 * on a wide screen.
 	 *
 	 * The look follows Apple's lyrics page, centred: no heading or rule, large
-	 * display type, the sung line lifted and scaled while the rest recede, and
-	 * a soft wash of the cover's colour behind the words. The scroll box fades
-	 * at its top and bottom, and a tall block of padding lets the first and last
-	 * lines sit in the middle of the stage as the active one does. Synced
-	 * lyrics follow playback, and clicking a timed line seeks to it.
+	 * display type, the sung line lifted and scaled while the rest recede. The
+	 * scroll box fades at its top and bottom, and a tall block of padding lets
+	 * the first and last lines sit in the middle of the stage as the active one
+	 * does. Synced lyrics follow playback, and clicking a timed line seeks to
+	 * it. The stage carries the softened cover behind the words, shared with
+	 * the queue.
 	 */
 	import { activeLineIndex, lyricsWindow } from '#lib/client/lyrics.svelte.ts';
 	import { player } from '#lib/client/player.svelte.ts';
@@ -91,8 +92,6 @@
 </script>
 
 <div class="lyrics">
-	<div class="ambient" aria-hidden="true"></div>
-
 	{#if !lyricsWindow.following}
 		<span class="paused hh-numeric">following paused</span>
 	{/if}
@@ -167,37 +166,6 @@
 		overflow: hidden;
 		/* The scroll box reads cqh from here: the stage's height, whatever the width. */
 		container-type: size;
-	}
-
-	/* A soft wash of the cover's colour, as the blurred artwork behind Apple's
-	   lyrics. It fades to nothing so the panel's own glass still shows through. */
-	.ambient {
-		position: absolute;
-		inset: -15%;
-		z-index: 0;
-		pointer-events: none;
-		background:
-			radial-gradient(
-				48% 44% at 28% 24%,
-				color-mix(
-					in srgb,
-					hsl(var(--art-h) min(calc(var(--art-s) + 18%), 60%) calc(var(--art-l) + 8%))
-						calc(var(--ambience-strength) * 0.72),
-					transparent
-				),
-				transparent 70%
-			),
-			radial-gradient(
-				54% 48% at 74% 78%,
-				color-mix(
-					in srgb,
-					hsl(calc(var(--art-h) + 32) var(--art-s) calc(var(--art-l) - 6%))
-						calc(var(--ambience-strength) * 0.56),
-					transparent
-				),
-				transparent 72%
-			);
-		opacity: 0.9;
 	}
 
 	/* On a phone the key floats over the words, clear of the sheet's handle;
@@ -344,12 +312,6 @@
 
 	.synced button.line:focus-visible {
 		outline-offset: -2px;
-	}
-
-	/* Terminal is an opaque matte panel: no wash of cover colour behind the
-	   words, only the type. */
-	:global([data-theme='terminal']) .ambient {
-		display: none;
 	}
 
 	@media (prefers-reduced-motion: reduce) {
