@@ -99,11 +99,21 @@ export const POST: RequestHandler = async (event) => {
 
 		case 'totp-confirm': {
 			if (typeof body.code !== 'string' || body.code.length > 64) error(400, 'code is required');
-			const codes = await confirmTotp(account.id, body.code);
-			if (codes === null) return json({ error: 'That code was not right. Check the time on your phone and try the next one.' }, { status: 403 });
+			const outcome = await confirmTotp(account.id, body.code, event.getClientAddress());
+			if (!outcome.ok) {
+				return outcome.retryAfter !== null
+					? json(
+							{ error: `Too many wrong codes. Try again in ${Math.ceil(outcome.retryAfter / 60)} minutes.` },
+							{ status: 429 }
+						)
+					: json(
+							{ error: 'That code was not right. Check the time on your phone and try the next one.' },
+							{ status: 403 }
+						);
+			}
 			const ended = await afterFactorChange(session);
 			log.warn('second-factor-added', { account: account.id, factor: 'totp', sessionsEnded: ended });
-			return json({ recoveryCodes: codes, sessionsEnded: ended });
+			return json({ recoveryCodes: outcome.recoveryCodes, sessionsEnded: ended });
 		}
 
 		case 'totp-remove': {

@@ -37,6 +37,9 @@ import { revokeMcpTokens } from './mcp';
 import { withdrawNowPlayingLink } from './nowplaying';
 import { clearPage, hidePage, withdrawProfileLink } from './profilepage';
 import { clearMixes } from './mixes';
+import { clearHistory } from './history';
+import { clearSmartPlaylists } from './smartplaylists';
+import { clearSecondFactorFailures } from './ratelimit';
 import { foldName } from './names';
 import { endPartiesOf } from './together';
 import { clearSecondFactors } from './twofactor';
@@ -242,6 +245,12 @@ export async function storeAccount(
 		const links = await revokeAllShares(existing.id);
 		await clearAccountState(existing.id);
 		await clearMixes(existing.id);
+		// The old user's listening history and the smart-playlist rules kept
+		// here would otherwise be read by the new user under the same account
+		// id. Its factor throttle goes too.
+		await clearHistory(existing.id);
+		await clearSmartPlaylists(existing.id);
+		await clearSecondFactorFailures(existing.id);
 		await clearProfile(existing.id);
 		await clearPage(existing.id);
 		await dropKeeper(kind, existing.id);
