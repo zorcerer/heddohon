@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { tiedToSession } from '#lib/server/auth.ts';
 import { UpstreamError } from '#lib/server/backends/index.ts';
+import { refusedCredential } from '#lib/server/library.ts';
 import { openStation, RadioError, radioEnabled } from '#lib/server/radio.ts';
 
 /**
@@ -24,7 +25,10 @@ export const GET: RequestHandler = async ({ locals, params, request }) => {
 			if (err.kind === 'not_audio') error(502, 'This station did not send an audio stream.');
 			error(502, 'This station could not be reached.');
 		}
-		if (err instanceof UpstreamError) error(err.status === 401 ? 401 : 502, err.message);
+		if (err instanceof UpstreamError) {
+			await refusedCredential(locals, err);
+			error(err.status === 401 ? 401 : 502, err.message);
+		}
 		throw err;
 	}
 };

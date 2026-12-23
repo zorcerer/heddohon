@@ -163,6 +163,12 @@ export async function heldSmartIds(accountId: string): Promise<Set<string>> {
 	return new Set(rows.map((row) => row.playlist_id));
 }
 
+/** Drops every rule Heddohon keeps for an account, when its row passes to a new upstream user. */
+export async function clearSmartPlaylists(accountId: string): Promise<number> {
+	const result = await (await store()).run('DELETE FROM smart_playlists WHERE account_id = ?', accountId);
+	return result.changes;
+}
+
 function parseJson(text: string): unknown {
 	try {
 		return JSON.parse(text);

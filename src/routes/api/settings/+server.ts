@@ -1,5 +1,6 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { config } from '#lib/server/config.ts';
 import { getSettings, saveSettings } from '#lib/server/settings.ts';
 import { shareApps } from '#lib/server/remote.ts';
 import { libraryContext } from '#lib/server/library.ts';
@@ -7,6 +8,7 @@ import { prepareNewReleases } from '#lib/server/newreleases.ts';
 import { forgetListings } from '#lib/server/listings.ts';
 import { forgetDetails } from '#lib/server/details.ts';
 import { forgetSuggestions } from '#lib/server/suggestions.ts';
+import { hasSecondFactor } from '#lib/server/twofactor.ts';
 
 export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.session) error(401, 'Not signed in');
@@ -31,9 +33,13 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 	// track away. See `listeningOtherApps` in `settings.ts`.
 	shareApps(locals.session.account.id, saved.listeningOtherApps);
 	// Turned on, the "New releases" shelf is started now, so the home page has
-	// it rather than waiting for MusicBrainz. See `newreleases.ts`.
+	// it rather than waiting for MusicBrainz. See `newreleases.ts`. While a
+	// second factor is required and the account has none it is held to
+	// Settings, and this route is one it may still save on (`hooks.server.ts`);
+	// the library read waits until the factor is set up and the home page asks.
 	if (saved.newReleases && (patch as { newReleases?: unknown }).newReleases === true) {
-		await prepareNewReleases(libraryContext(locals)).catch(() => undefined);
+		const heldForFactor = config().requireTwoFactor && !(await hasSecondFactor(accountId));
+		if (!heldForFactor) await prepareNewReleases(libraryContext(locals)).catch(() => undefined);
 	}
 	return json(saved);
 };

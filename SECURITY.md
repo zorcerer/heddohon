@@ -838,8 +838,9 @@ a stored credential, every session for that account is destroyed.
 
 **A reused Jellyfin user name starts a new account.** Accounts are matched by
 name. When a Jellyfin sign-in returns a user id other than the one stored for
-that name, the earlier user's sessions, links, settings and queue are removed
-before the new credential is stored, and `account-user-replaced` is logged.
+that name, the earlier user's sessions, links, settings, queue, listening
+history, smart-playlist rules kept here and factor throttle are removed before
+the new credential is stored, and `account-user-replaced` is logged.
 
 **A changed Subsonic password ends the other sessions.** Subsonic reports no
 user id, so a name given to someone else and a password change look the same.
@@ -931,7 +932,8 @@ for the factor, which tells whoever typed it that the password is right.
 | --- | --- |
 | A held sign-in | 5 minutes; 5 factors sent, then it is dropped and the password is asked for again |
 | Held sign-ins per account | 10, the newest kept |
-| Wrong factors per account | 5 in 15 minutes, across every held sign-in and every proof (`2fa:<account>` in `login_attempts`); a right one clears it |
+| Wrong factors per account | 5 in 15 minutes, across every held sign-in, TOTP confirmation and every proof (`2fa:<account>` in `login_attempts`); a right one clears it |
+| Pending TOTP setup | 10 minutes; confirming it counts as a wrong factor before the code is looked at |
 | TOTP | HMAC-SHA1, 6 digits, 30 seconds, one step either side; a 160-bit secret sealed under its own key |
 | Replay | a code's step is stored as taken, by one conditional update, and a code at or before it is refused |
 | Recovery codes | 10, each 10 characters of 32 (50 bits), stored as HMACs and deleted as used |
@@ -1825,8 +1827,11 @@ before the upstream is called.
   which is what a proxy on the same host or Docker network looks like. Counting
   there would put every visitor in one bucket. A line is logged when this happens.
 - Failures give the same response for an unknown user and a wrong password.
-- **Username keys are folded as Jellyfin folds them**, upper case then lower,
-  so letters it treats as one (σ, ς and Σ) share one counter.
+- **Username keys are folded as their music server compares names.** Jellyfin
+  folds upper case then lower, so letters it treats as one (σ, ς and Σ) share
+  one counter; Navidrome and other Subsonic servers fold ASCII case only, as
+  the account lookup does, so two distinct Navidrome names are never one
+  bucket.
 
 ## Proxied media
 

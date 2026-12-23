@@ -1044,7 +1044,9 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 		playlistPublic: true,
 		quickConnect,
 		quickConnectApproved: false,
-		made: new Map()
+		made: new Map(),
+		/** Changed by tests to simulate a new Jellyfin user under the same name. */
+		userId: 'u1'
 	};
 	let madeCount = 0;
 	let entryCount = 0;
@@ -1088,7 +1090,7 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 			req.on('end', () => {
 				const body = JSON.parse(raw || '{}');
 				if (body.Username !== 'jfuser' || body.Pw !== 'jfpass') return send({}, 401);
-				send({ AccessToken: 'jf-token', User: { Id: 'u1', Name: 'jfuser' } });
+				send({ AccessToken: 'jf-token', User: { Id: state.userId, Name: 'jfuser' } });
 			});
 			return;
 		}
@@ -1109,7 +1111,7 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 		}
 		if (state.quickConnect && req.method === 'POST' && url.pathname === '/Users/AuthenticateWithQuickConnect') {
 			return state.quickConnectApproved
-				? send({ AccessToken: 'jf-token', User: { Id: 'u1', Name: 'jfuser' } })
+				? send({ AccessToken: 'jf-token', User: { Id: state.userId, Name: 'jfuser' } })
 				: send({}, 400);
 		}
 		// Favourites, by the route Heddohon uses: POST adds, DELETE removes, and

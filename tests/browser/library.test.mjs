@@ -98,6 +98,39 @@ describe('searching', () => {
 });
 
 describe('star ratings', () => {
+	test('the album\'s glass actions sit above the stars as they lift', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al5', { waitUntil: 'networkidle' });
+			const star = page.locator('header.hero .stars').getByRole('radio', { name: '3 of 5' });
+			await star.hover();
+			await page.waitForFunction(() => {
+				const lift = document.querySelector('header.hero .stars [role="radio"] > span');
+				return lift && getComputedStyle(lift).transform !== 'none';
+			});
+			const actions = await page.evaluate(() =>
+				[...document.querySelectorAll('header.hero .actions .hh-button')]
+					.filter((el) => el.getClientRects().length > 0)
+					.map((el) => ({
+						name: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim(),
+						position: getComputedStyle(el).position,
+						zIndex: getComputedStyle(el).zIndex
+					}))
+			);
+			assert.ok(actions.length >= 5, `expected the action buttons, got ${actions.length}`);
+			for (const action of actions) {
+				assert.notEqual(action.position, 'static', `${action.name} is not positioned`);
+				assert.ok(
+					Number(action.zIndex) > 0,
+					`${action.name} sits behind the stars' lift layer (z-index ${action.zIndex})`
+				);
+			}
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('the album and the playing song are rated with a press, and the player\'s stars follow the song', async (t) => {
 		playable(t);
 		const { page, problems } = await watchedPage();
@@ -1237,6 +1270,30 @@ describe('an album as a ZIP', () => {
 			for (const control of [zip, offline]) {
 				assert.ok(await control.evaluate((element) => element.classList.contains('hh-button')));
 				assert.ok(await control.evaluate((element) => element.getBoundingClientRect().width > 50));
+			}
+
+			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { theme: 'terminal' } });
+			await page.reload({ waitUntil: 'networkidle' });
+			await zip.waitFor();
+			await offline.waitFor();
+			const heights = await page.evaluate(() => {
+				const row = document.querySelector('header.hero .badge-row');
+				const height = (selector) => row.querySelector(selector)?.getBoundingClientRect().height ?? 0;
+				return {
+					favourite: height('.fav.labelled'),
+					share: height('.share'),
+					zip: height('.download-action[download]'),
+					offline: height('.download-action:not([download])')
+				};
+			});
+			for (const [name, height] of Object.entries(heights)) {
+				assert.ok(height > 0, `the ${name} key is on the page`);
+			}
+			for (const name of ['favourite', 'share']) {
+				assert.ok(
+					Math.abs(heights.zip - heights[name]) < 1 && Math.abs(heights.offline - heights[name]) < 1,
+					`the download keys are ${heights.zip}px and ${heights.offline}px tall beside the ${heights[name]}px ${name} key`
+				);
 			}
 		} finally {
 			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { theme: theme } });

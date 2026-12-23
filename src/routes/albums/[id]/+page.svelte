@@ -529,18 +529,17 @@
 		display: none;
 	}
 
-	/* Downloads are full keys here, so the album ZIP and the desktop offline
-	   copy read differently rather than as two identical arrows. A phone keeps
-	   both in the album's menu. */
-	.badge-row .download-action {
-		gap: 0.35rem;
-		padding: 0.35rem 0.75rem;
-		font-size: 0.8125rem;
-	}
-
+	/* A phone keeps both download keys in the album's menu. */
 	.badge-row .download-action:disabled {
 		opacity: 0.5;
 		cursor: default;
+	}
+
+	/* In Terminal the download keys match the labelled heart and Share beside them. */
+	:global([data-theme='terminal']) .badge-row .download-action {
+		gap: 0.4rem;
+		padding: 0.5rem 0.8rem;
+		font-size: 0.8125rem;
 	}
 
 	/* A normal matte key beside Favourite in Terminal (see FavouriteButton). */
@@ -590,6 +589,18 @@
 	.actions .hh-button {
 		padding: 0.55rem 1.05rem;
 		border-radius: var(--r-md);
+	}
+
+	/*
+	 * The stars lift and scale under the pointer, and a transform makes them a
+	 * stacking context beside the actions. Glass buttons sample the page behind
+	 * them, and the stars' layer corrupted that backdrop, showing artefacts
+	 * behind the buttons' translucency. The buttons sit above them; MixButton
+	 * is a child component, so the selector is global.
+	 */
+	.hero :global(.hh-button) {
+		position: relative;
+		z-index: 1;
 	}
 
 	.actions .hh-button:disabled {
