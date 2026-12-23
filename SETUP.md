@@ -31,6 +31,16 @@ asks for:
 It makes the secret and saves everything in `setup.json` in the data directory.
 Sign in with your account on the music server.
 
+Navidrome 0.66.0 can create accounts through its OIDC Login plugin and hide
+its own password form with `HidePasswordLogin`. An account created that way
+has a generated password that nobody has seen. Heddohon signs in to the music
+server with a password, so open the account's page in Navidrome and set a
+password there first (Navidrome asks for no old password), then use it here.
+`HidePasswordLogin` changes Navidrome's login page only; the API Heddohon uses
+still accepts the password. After the first sign-in here, the account can link
+its identity to Heddohon's own
+[single sign-on](https://github.com/zorcerer/heddohon/wiki/Configuration#single-sign-on-openid-connect).
+
 **Then move the secret out of the data directory.** The last step shows it once
 with the line to set it as `HEDDOHON_SECRET`. Set that in the environment,
 remove it from `setup.json` from the same step, and restart. While it sits in

@@ -274,6 +274,31 @@ describe('signing in', () => {
 		assert.ok(!client.cookies.has('heddohon_session'));
 	});
 
+	test('a refused Subsonic sign-in says how a Navidrome SSO account sets a password', async () => {
+		const response = await new Client(app.url).signIn({
+			username: 'testuser',
+			password: 'wrong',
+			backend: 'subsonic'
+		});
+		assert.equal(response.status, 401);
+		assert.match(
+			await response.text(),
+			/If this Navidrome account signs in through an SSO login, set a password on the account's page in Navidrome first\./
+		);
+	});
+
+	test('a refused Jellyfin sign-in keeps the plain refusal', async () => {
+		const response = await new Client(app.url).signIn({
+			username: 'jfuser',
+			password: 'wrong',
+			backend: 'jellyfin'
+		});
+		assert.equal(response.status, 401);
+		const html = await response.text();
+		assert.match(html, /That username and password were not accepted by the music server\./);
+		assert.doesNotMatch(html, /Navidrome account signs in through an SSO login/);
+	});
+
 	test('a `next` pointing off-site lands on the home page', async () => {
 		const client = new Client(app.url);
 		const response = await client.signIn({
