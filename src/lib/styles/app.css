@@ -235,7 +235,7 @@
 		--art-l var(--dur-colour) var(--ease-colour);
 }
 
-/* ── Dark: Liquid (the default) ──────────────────────────────────────────── */
+/* ── Dark: Liquid ────────────────────────────────────────────────────────── */
 :root,
 [data-theme='dark'] {
 	/*

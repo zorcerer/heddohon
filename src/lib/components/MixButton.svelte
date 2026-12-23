@@ -118,21 +118,57 @@
 		color: var(--text-muted);
 	}
 
-	/* A line of text with its glyph: at the head of the player's queue. */
+	/* An icon among the queue's actions: the label stays for a screen reader
+	   and the tooltip, and shows for the four seconds a mix has something to
+	   say, as the page button does on a phone. */
 	.inline {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
+		position: relative;
+		display: inline-grid;
+		place-items: center;
+		width: 1.75rem;
+		height: 1.75rem;
 		padding: 0;
+		border-radius: var(--r-pill);
 		font-size: 0.75rem;
 		color: var(--text-muted);
 		transition:
 			color var(--transition),
+			background-color var(--transition),
 			text-shadow var(--transition);
 	}
 
-	.inline:hover {
+	.inline:hover,
+	.inline:focus-visible {
 		color: var(--glow-color);
 		text-shadow: var(--glow-text);
+		background: color-mix(in srgb, var(--bg-raised) 55%, transparent);
+	}
+
+	.inline .label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.inline.talking {
+		display: inline-flex;
+		width: auto;
+		height: auto;
+		align-items: center;
+		gap: var(--space-1);
+		padding: 0.2rem 0.55rem;
+		background: color-mix(in srgb, var(--bg-raised) 55%, transparent);
+	}
+
+	.inline.talking .label {
+		position: static;
+		width: auto;
+		height: auto;
+		overflow: visible;
+		clip-path: none;
+		white-space: nowrap;
 	}
 </style>

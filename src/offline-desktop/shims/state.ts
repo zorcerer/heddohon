@@ -3,7 +3,7 @@
  * offline bundle sets the account from the desktop bridge before mounting.
  */
 const settings = {
-	theme: 'dark',
+	theme: 'terminal',
 	scheme: 'heddohon',
 	accent: 'artwork',
 	dots: 'faint',

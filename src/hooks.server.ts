@@ -4,7 +4,7 @@ import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { building, version } from '$app/env';
 import { resolveSession } from '#lib/server/auth.ts';
 import { hasSecondFactor } from '#lib/server/twofactor.ts';
-import { getSettings, defaultSettings, groundOf } from '#lib/server/settings.ts';
+import { getSettings, defaultSettings, groundOf, shippedSettings } from '#lib/server/settings.ts';
 import { colourStyle } from '#lib/server/schemes.ts';
 import { ConfigError, SetupRequired, config } from '#lib/server/config.ts';
 import { announceSetup, forgetPending } from '#lib/server/setup.ts';
@@ -279,16 +279,15 @@ async function setupRequest(event: RequestEvent, resolve: Parameters<Handle>[0][
 	const method = event.request.method;
 
 	if (path === '/healthz' || (path === SETUP_PAGE && (method === 'GET' || method === 'HEAD'))) {
+		const shipped = shippedSettings();
 		const response = await resolve(event, {
-			// Liquid, the theme a deployment starts in: there is no account, and
-			// no configuration to ask for another default. `app.html` carries it.
+			// The shipped theme, the one a deployment starts in: there is no
+			// account, and no configuration to ask for another default.
 			transformPageChunk: ({ html }) =>
-				html
+				transformShell(html, shipped, shipped.theme, shipped.theme)
 					// The manifest is made from the configuration, which is what is
 					// missing. The setup page is not one to install.
 					.replace('<link rel="manifest" href="/manifest.webmanifest" />', '')
-					// The root's colours under Liquid's, as on every other page.
-					.replace('</head>', `${colourStyle()}</head>`)
 		});
 		harden(response.headers);
 		return response;
