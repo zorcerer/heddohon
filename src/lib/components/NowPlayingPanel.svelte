@@ -214,10 +214,10 @@
 	}
 
 	/*
-	 * On a phone the artwork opens the lyrics in its place, and they close from
-	 * the key in their top corner, as a tap on a line seeks to it. The album is
-	 * a tap on its name. Beside the page the artwork opens the album, as it did.
-	 * A pull of the sheet by the artwork is not a tap (`pullHandlers` cancels it).
+	 * On a phone the artwork opens the lyrics in its place, and the Lyrics tool
+	 * closes them, as a tap on a line seeks to it. The album is a tap on its
+	 * name. Beside the page the artwork opens the album, as it did. A pull of the
+	 * sheet by the artwork is not a tap (`pullHandlers` cancels it).
 	 */
 	function artTapped(event: MouseEvent) {
 		if (event.defaultPrevented || !player.sheetLayout || !song || song.live) return;
@@ -434,7 +434,7 @@
 				in:lift={{ duration: DUR.state, distance: 14 }}
 				out:lift={{ duration: DUR.hover, distance: 10, leaving: true }}
 			>
-				<LyricsView onclose={player.sheetLayout ? () => lyricsWindow.close() : null} />
+				<LyricsView />
 			</div>
 		{:else if player.queueOpen}
 			<div class="queue" aria-label="Play queue">
@@ -488,7 +488,7 @@
 								>
 									<button class="row-art" onclick={() => player.jumpTo(index)} aria-label="Play {track.title}">
 										<Cover coverArt={track.coverArt} offlineSrc={track.offline?.cover ?? null} size={96} alt="" radius="var(--r-sm)" />
-										<span class="row-play"><Icon name="play" size={12} /></span>
+										<span class="row-play"><Icon name="play" size={14} /></span>
 									</button>
 									<span class="row-text">
 										<span class="row-title hh-truncate">{track.title}</span>
@@ -510,7 +510,7 @@
 										onpointercancel={cancelDrag}
 										onkeydown={(event) => nudge(event, index)}
 									>
-										<Icon name="grip" size={14} />
+										<Icon name="grip" size={16} />
 									</button>
 									<button
 										class="row-remove"
@@ -518,7 +518,7 @@
 										aria-label="Remove {track.title} from the queue"
 										title="Remove"
 									>
-										<Icon name="close" size={13} />
+										<Icon name="close" size={15} />
 									</button>
 								</div>
 							{/snippet}
@@ -529,7 +529,7 @@
 									actions={[{ id: 'remove', label: 'Remove', color: 'var(--danger-raised, var(--danger))', dismiss: true }]}
 									onAction={() => player.removeAt(index)}
 									onCommit={() => player.removeAt(index)}
-									height={52}
+									height={60}
 									radius={8}
 									rowColor="var(--bg-surface)"
 									textColor="var(--text-default)"
@@ -1475,18 +1475,18 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
-		min-height: 1.75rem;
+		min-height: 2rem;
 	}
 
 	.queue-title {
-		font-size: 0.9375rem;
+		font-size: 1.0625rem;
 		font-weight: 700;
 		letter-spacing: -0.01em;
 		color: var(--text-strong);
 	}
 
 	.queue-count {
-		font-size: 0.75rem;
+		font-size: 0.8125rem;
 		color: var(--text-muted);
 	}
 
@@ -1525,8 +1525,8 @@
 	.row-remove {
 		display: grid;
 		place-items: center;
-		width: 1.5rem;
-		height: 2.25rem;
+		width: 1.75rem;
+		height: 2.75rem;
 		border-radius: var(--r-sm);
 		color: var(--text-faint);
 		opacity: 0;
@@ -1555,11 +1555,11 @@
 		display: grid;
 		flex: 1;
 		min-width: 0;
-		grid-template-columns: 2.25rem minmax(0, 1fr) auto auto;
+		grid-template-columns: 2.75rem minmax(0, 1fr) auto auto;
 		align-items: center;
-		gap: var(--space-2);
-		min-height: 3.25rem;
-		padding: 0.35rem 0;
+		gap: var(--space-3);
+		min-height: 3.75rem;
+		padding: 0.4rem 0;
 		border-radius: var(--r-sm);
 		transition: background-color var(--transition);
 	}
@@ -1611,7 +1611,7 @@
 
 	.row-art {
 		position: relative;
-		width: 2.25rem;
+		width: 2.75rem;
 		border-radius: var(--r-sm);
 		overflow: hidden;
 	}
@@ -1634,16 +1634,20 @@
 
 	.row-text {
 		display: grid;
+		gap: 0.15rem;
 		min-width: 0;
 	}
 
 	.row-title {
-		font-size: 0.8125rem;
+		font-size: 0.9375rem;
+		font-weight: 500;
+		line-height: 1.3;
 		color: var(--text-strong);
 	}
 
 	.row-sub {
-		font-size: 0.75rem;
+		font-size: 0.8125rem;
+		line-height: 1.35;
 	}
 
 	/* Who added a track, while listening together. */
@@ -1658,8 +1662,8 @@
 
 	.queue-empty,
 	.queue-clear {
-		font-size: 0.8125rem;
-		padding: 0.125rem 0;
+		font-size: 0.875rem;
+		padding: 0.2rem 0;
 	}
 
 	.queue-empty {

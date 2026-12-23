@@ -6,8 +6,8 @@
 	 * As a floating sheet it had to be positioned clear of the player's
 	 * controls at every width, and on a narrow screen, where the player is
 	 * itself a sheet, it covered the transport. The tool row closes it, and the
-	 * stage is a fixed area, so there is no Escape, close button or size toggle
-	 * on a wide screen.
+	 * stage is a fixed area, so there is no Escape key, close button or size
+	 * toggle.
 	 *
 	 * The look follows Apple's lyrics page, centred: no heading or rule, large
 	 * display type, the sung line lifted and scaled while the rest recede. The
@@ -21,13 +21,6 @@
 	import { player } from '#lib/client/player.svelte.ts';
 	import { formatDuration } from '#lib/client/format.ts';
 	import { prefersReducedMotion } from '#lib/client/sleeve-transition.svelte.ts';
-	import Icon from './Icon.svelte';
-
-	/**
-	 * Given, a close key over the top right of the words: on a phone, where the
-	 * artwork opens the lyrics and a tap on a line seeks to it (2026-11-28).
-	 */
-	let { onclose = null }: { onclose?: (() => void) | null } = $props();
 
 	let scroller = $state<HTMLElement | null>(null);
 	/** Cleared a few seconds after the reader stops touching the lyrics. */
@@ -96,12 +89,6 @@
 		<span class="paused hh-numeric">following paused</span>
 	{/if}
 
-	{#if onclose}
-		<button class="close" type="button" onclick={onclose} aria-label="Close the lyrics" title="Close the lyrics">
-			<Icon name="close" size={18} />
-		</button>
-	{/if}
-
 	<!--
 		Focusable on purpose. A plain (unsynced) sheet has no focusable children,
 		so without a tab stop the scroll container is unreachable from the
@@ -166,38 +153,6 @@
 		overflow: hidden;
 		/* The scroll box reads cqh from here: the stage's height, whatever the width. */
 		container-type: size;
-	}
-
-	/* On a phone the key floats over the words, clear of the sheet's handle;
-	   its 44px touch area stays inside the corner without a negative margin. */
-	.close {
-		position: absolute;
-		top: 0.25rem;
-		right: 0.25rem;
-		z-index: 4;
-		display: grid;
-		place-items: center;
-		width: 2.75rem;
-		height: 2.75rem;
-		padding: 0;
-		border: 0;
-		border-radius: var(--r-pill);
-		background: color-mix(in srgb, var(--bg-raised) 42%, transparent);
-		color: var(--text-default);
-		cursor: pointer;
-		transition:
-			color var(--transition),
-			background var(--transition);
-	}
-
-	.close:hover {
-		color: var(--text-strong);
-		background: color-mix(in srgb, var(--bg-raised) 62%, transparent);
-	}
-
-	.close:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
 	}
 
 	.paused {
