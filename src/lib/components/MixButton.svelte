@@ -57,6 +57,10 @@
 					? 'The music server did not answer'
 					: label
 	);
+
+	// A sound-analysis mix is built from the measured audio, so it takes the
+	// level meter; a server mix takes the radio waves.
+	const icon = $derived(of === 'sound' ? 'wave' : 'radio');
 </script>
 
 <button
@@ -68,7 +72,7 @@
 	aria-busy={status === 'busy'}
 	title={title ?? label}
 >
-	<Icon name="radio" size={16} />
+	<Icon name={icon} size={16} />
 	<span class="label" aria-live="polite">{text}</span>
 </button>
 
