@@ -404,6 +404,30 @@
 
 	<!-- The stage: artwork, or the queue in its place. -->
 	<div class="stage">
+		<!--
+			The cover behind the lyrics and queue: the same art, softened and
+			under a smooth veil of the pane's own surface, instead of the pane's
+			flat tint. It stays mounted only while one of them is open, and fades
+			with them.
+		-->
+		{#if song && (song.coverArt || song.offline?.cover) && (lyricsWindow.open || player.queueOpen)}
+			<div
+				class="stage-art layer"
+				aria-hidden="true"
+				in:lift={{ duration: DUR.state, distance: 0 }}
+				out:lift={{ duration: DUR.hover, distance: 0, leaving: true }}
+			>
+				<Cover
+					coverArt={song.coverArt ?? null}
+					offlineSrc={song.offline?.cover ?? null}
+					size={768}
+					alt=""
+					radius="0"
+					hidpi
+					fill
+				/>
+			</div>
+		{/if}
 		{#if lyricsWindow.open}
 			<div
 				class="layer lyrics-layer"
@@ -1269,10 +1293,92 @@
 		min-height: 0;
 	}
 
-	/* The words move and the artwork under them only fades. A ground painted
-	   under the lyrics would have to match the panel's translucent surface,
-	   which changes with the cover behind it. */
+	/*
+	 * The artwork behind the lyrics and queue. It is the cover itself, blurred
+	 * so it reads as light and shapes rather than a picture under the words,
+	 * with a veil of the pane's surface over it so the text keeps its contrast
+	 * on a bright cover. Like `.art`, it dissolves at the foot into the
+	 * controls instead of ending on a line.
+	 *
+	 * The blur is on the image and never animated: a filter moving per frame
+	 * repaints the stage and has caused artefacts around the panel's own
+	 * backdrop-filter on iOS. Only the layer's opacity fades.
+	 */
+	.stage-art {
+		position: relative;
+		z-index: 0;
+		overflow: hidden;
+		pointer-events: none;
+		-webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%);
+		mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%);
+	}
+
+	.stage-art :global(.cover) {
+		width: 100%;
+		height: 100%;
+		border: none;
+		border-radius: 0;
+		background: none;
+	}
+
+	.stage-art :global(img) {
+		filter: blur(9px) saturate(1.3) brightness(0.52);
+		transform: scale(1.18);
+		transform-origin: center;
+	}
+
+	/* No placeholder glyph behind the words when a cover has failed. */
+	.stage-art :global(.placeholder) {
+		display: none;
+	}
+
+	/* A smooth veil of the pane's ground over the blurred cover. */
+	.stage-art::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(
+			to bottom,
+			color-mix(in srgb, var(--bg-surface) 52%, transparent) 0%,
+			color-mix(in srgb, var(--bg-surface) 63%, transparent) 55%,
+			color-mix(in srgb, var(--bg-surface) 94%, transparent) 100%
+		);
+		pointer-events: none;
+	}
+
+	:global([data-theme='light']) .stage-art :global(.cover) {
+		opacity: 0.58;
+	}
+
+	:global([data-theme='light']) .stage-art :global(img) {
+		filter: blur(9px) saturate(1.15) brightness(1.12);
+	}
+
+	:global([data-theme='light']) .stage-art::after {
+		background: linear-gradient(
+			to bottom,
+			color-mix(in srgb, var(--bg-surface) 52%, transparent) 0%,
+			color-mix(in srgb, var(--bg-surface) 64%, transparent) 55%,
+			color-mix(in srgb, var(--bg-surface) 94%, transparent) 100%
+		);
+	}
+
+	/* Terminal is an opaque matte panel: no cover behind the words, only the
+	   type. */
+	:global([data-theme='terminal']) .stage-art {
+		display: none;
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.stage-art {
+			display: none;
+		}
+	}
+
+	/* The words move and the artwork under them only fades. */
 	.lyrics-layer {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
@@ -1360,6 +1466,8 @@
 	}
 
 	.queue {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
