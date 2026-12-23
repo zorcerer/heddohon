@@ -259,6 +259,17 @@ describe('the menu on a right click', () => {
 			assert.equal(queue.src, lyrics.src);
 			assert.equal(queue.filter, lyrics.filter);
 			assert.ok(queue.contentZ > queue.layerZ, 'the queue is not above the artwork');
+
+			// Terminal starts accounts and keeps the same cover layer on its
+			// matte stage.
+			await page.evaluate(() => {
+				document.documentElement.dataset.theme = 'terminal';
+			});
+			assert.notEqual(
+				await page.locator('aside.panel .stage-art').evaluate((el) => getComputedStyle(el).display),
+				'none',
+				'the artwork layer is hidden in Terminal'
+			);
 		} finally {
 			subsonic.state.audio = null;
 			subsonic.state.lyrics.clear();

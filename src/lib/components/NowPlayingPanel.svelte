@@ -1363,12 +1363,6 @@
 		);
 	}
 
-	/* Terminal is an opaque matte panel: no cover behind the words, only the
-	   type. */
-	:global([data-theme='terminal']) .stage-art {
-		display: none;
-	}
-
 	@media (prefers-reduced-transparency: reduce) {
 		.stage-art {
 			display: none;
