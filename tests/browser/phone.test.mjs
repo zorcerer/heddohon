@@ -452,7 +452,7 @@ describe('on a phone', () => {
 			}
 		});
 
-		test('the queue keeps a complete 52px row with More and details open in every theme', async () => {
+		test('the queue keeps a complete 60px row with More and details open in every theme', async () => {
 			const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
 			const cases = [
 				['terminal', 'Terminal', 23],
@@ -525,7 +525,7 @@ describe('on a phone', () => {
 						});
 						assert.ok(laidOut.stageHeight >= 192, `${label}: the queue stage is ${laidOut.stageHeight}px`);
 						assert.ok(laidOut.listHeight >= 52, `${label}: the queue list is ${laidOut.listHeight}px tall`);
-						assert.ok(laidOut.rowHeight >= 52, `${label}: the queue row is ${laidOut.rowHeight}px tall`);
+						assert.ok(laidOut.rowHeight >= 60, `${label}: the queue row is ${laidOut.rowHeight}px tall`);
 						assert.equal(laidOut.rowComplete, true, `${label}: the first queue row is clipped`);
 						assert.equal(laidOut.clearComplete, true, `${label}: Clear queue is clipped`);
 						assert.equal(laidOut.clearFollowsList, true, `${label}: Clear queue overlaps the list`);

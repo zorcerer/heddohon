@@ -253,19 +253,21 @@ describe('finding things on a phone', () => {
 			await tap(volume);
 			assert.equal(await folded(), true);
 
-			// The artwork opens the lyrics in its place, and the key in their corner closes them.
+			// The artwork opens the lyrics in its place, and the Lyrics tool closes
+			// them. There is no close key over the words.
 			await tap(page.locator('aside.panel a.art'));
-			const close = page.locator('aside.panel').getByRole('button', { name: 'Close the lyrics' });
-			await close.waitFor();
+			const lyricsTool = page.locator('aside.panel .tools').getByRole('button', { name: 'Lyrics' });
+			await page.locator('aside.panel .lyrics-layer').waitFor();
 			assert.equal(new URL(page.url()).pathname, '/albums/al1', 'the artwork opened the album');
-			// Once the lyrics and the close key have arrived, so a tap lands on the key.
+			assert.equal(await page.locator('aside.panel').getByRole('button', { name: 'Close the lyrics' }).count(), 0);
+			// Once the lyrics have arrived, so a tap lands on the tool.
 			await page
 				.locator('aside.panel .lyrics-layer')
 				.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
-			await tap(close);
+			await tap(lyricsTool);
 			await page.locator('aside.panel a.art').waitFor();
 			// Gone once the lyrics have faded out.
-			await close.waitFor({ state: 'detached' });
+			await page.locator('aside.panel .lyrics-layer').waitFor({ state: 'detached' });
 			await tap(page.locator('aside.panel').getByRole('button', { name: 'More', exact: true }));
 			const more = page.locator('aside.panel').getByRole('group', { name: 'More' });
 			await tap(more.getByRole('button', { name: 'Sleep timer' }));
