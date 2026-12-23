@@ -207,7 +207,7 @@ export function groundOf(settings: Pick<UserSettings, 'theme' | 'scheme'>): stri
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
-	theme: 'dark',
+	theme: 'terminal',
 	scheme: 'heddohon',
 	accent: 'artwork',
 	dots: 'faint',

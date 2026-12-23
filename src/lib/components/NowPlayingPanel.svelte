@@ -415,16 +415,16 @@
 		{:else if player.queueOpen}
 			<div class="queue" aria-label="Play queue">
 				<div class="queue-head">
-					<span class="hh-eyebrow">Queue</span>
-					<span class="hh-numeric hh-muted">
-						{player.queue.length} · {formatDuration(queueTotal)}
-					</span>
+					<span class="queue-title">Queue</span>
+					<span class="queue-count hh-numeric">{player.queue.length} · {formatDuration(queueTotal)}</span>
 					<!-- A new queue from the playing track, where the queue is. -->
 					{#if player.current && !player.current.live}
-						<MixButton of="song" id={player.current.id} label="Instant mix" title="Instant mix from the playing track" variant="inline" />
-						{#if player.current.analysed}
-							<MixButton of="sound" id={player.current.id} label="Sounds like this" title="Songs that sound like the playing track" variant="inline" />
-						{/if}
+						<div class="queue-actions">
+							<MixButton of="song" id={player.current.id} label="Instant mix" title="Instant mix from the playing track" variant="inline" />
+							{#if player.current.analysed}
+								<MixButton of="sound" id={player.current.id} label="Sounds like this" title="Songs that sound like the playing track" variant="inline" />
+							{/if}
+						</div>
 					{/if}
 				</div>
 				<!-- Focusable, as the library and the lyrics are: with no scrollbar,
@@ -462,6 +462,16 @@
 										});
 									}}
 								>
+									<button class="row-art" onclick={() => player.jumpTo(index)} aria-label="Play {track.title}">
+										<Cover coverArt={track.coverArt} offlineSrc={track.offline?.cover ?? null} size={96} alt="" radius="var(--r-sm)" />
+										<span class="row-play"><Icon name="play" size={12} /></span>
+									</button>
+									<span class="row-text">
+										<span class="row-title hh-truncate">{track.title}</span>
+										<span class="row-sub hh-truncate hh-muted">
+											{track.artist ?? 'Unknown artist'}{#if track.addedBy}<span class="row-by">{` · Added by ${track.addedBy.name}`}</span>{/if}
+										</span>
+									</span>
 									<!-- Dragged by pointer or finger, or moved one place at a time
 									     with the arrow keys while it has focus. -->
 									<button
@@ -478,16 +488,6 @@
 									>
 										<Icon name="grip" size={14} />
 									</button>
-									<button class="row-art" onclick={() => player.jumpTo(index)} aria-label="Play {track.title}">
-										<Cover coverArt={track.coverArt} offlineSrc={track.offline?.cover ?? null} size={96} alt="" radius="var(--r-sm)" />
-										<span class="row-play"><Icon name="play" size={12} /></span>
-									</button>
-									<span class="row-text">
-										<span class="row-title hh-truncate">{track.title}</span>
-										<span class="row-sub hh-truncate hh-muted">
-											{track.artist ?? 'Unknown artist'}{#if track.addedBy}<span class="row-by">{` · Added by ${track.addedBy.name}`}</span>{/if}
-										</span>
-									</span>
 									<button
 										class="row-remove"
 										onclick={() => player.removeAt(index)}
@@ -1368,16 +1368,30 @@
 		padding: var(--space-4) var(--space-4) 0;
 	}
 
-	/* The heading and the count, and at the far end the instant mix. */
+	/* The heading and the count, and at the far end the queue's actions. */
 	.queue-head {
 		display: flex;
-		align-items: baseline;
-		gap: var(--space-3);
-		padding-bottom: var(--space-2);
-		border-bottom: 1px solid var(--border-hairline);
+		align-items: center;
+		gap: var(--space-2);
+		min-height: 1.75rem;
 	}
 
-	.queue-head > :global(.mix) {
+	.queue-title {
+		font-size: 0.9375rem;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+		color: var(--text-strong);
+	}
+
+	.queue-count {
+		font-size: 0.75rem;
+		color: var(--text-muted);
+	}
+
+	.queue-actions {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
 		margin-left: auto;
 	}
 
@@ -1387,7 +1401,7 @@
 		padding: 0;
 		overflow-y: auto;
 		min-height: 0;
-		flex: 1;
+		flex: 0 1 auto;
 	}
 
 	/* Rows the dragged one passes step aside smoothly. The dragged row follows
@@ -1405,17 +1419,24 @@
 		box-shadow: var(--shadow-mid);
 	}
 
-	.row-grip {
+	.row-grip,
+	.row-remove {
 		display: grid;
 		place-items: center;
-		width: 1.25rem;
+		width: 1.5rem;
 		height: 2.25rem;
+		border-radius: var(--r-sm);
 		color: var(--text-faint);
+		opacity: 0;
+		transition:
+			opacity var(--transition),
+			color var(--transition);
+	}
+
+	.row-grip {
 		cursor: grab;
 		/* The handle takes the gesture; without this a finger scrolls the list. */
 		touch-action: none;
-		border-radius: var(--r-sm);
-		transition: color var(--transition);
 	}
 
 	.row-grip:hover,
@@ -1432,10 +1453,33 @@
 		display: grid;
 		flex: 1;
 		min-width: 0;
-		grid-template-columns: 1.25rem 2.25rem minmax(0, 1fr) auto;
+		grid-template-columns: 2.25rem minmax(0, 1fr) auto auto;
 		align-items: center;
-		gap: var(--space-3);
-		padding: 0.3rem 0;
+		gap: var(--space-2);
+		min-height: 3.25rem;
+		padding: 0.35rem 0;
+		border-radius: var(--r-sm);
+		transition: background-color var(--transition);
+	}
+
+	.row:hover {
+		background: color-mix(in srgb, var(--bg-raised) 42%, transparent);
+	}
+
+	.row:hover .row-grip,
+	.row:hover .row-remove,
+	.row:focus-within .row-grip,
+	.row:focus-within .row-remove,
+	.row-grip:focus-visible,
+	.row-remove:focus-visible,
+	.dragged .row-grip {
+		opacity: 1;
+	}
+
+	@media (pointer: coarse) {
+		.row-grip {
+			opacity: 1;
+		}
 	}
 
 	.row.past {
@@ -1505,19 +1549,6 @@
 		color: var(--text-default);
 	}
 
-	.row-remove {
-		color: var(--text-faint);
-		padding: 0.25rem;
-		border-radius: var(--r-sm);
-		opacity: 0;
-		transition: opacity var(--transition);
-	}
-
-	.row:hover .row-remove,
-	.row-remove:focus-visible {
-		opacity: 1;
-	}
-
 	.row-remove:hover {
 		color: var(--glow-color);
 		filter: var(--glow-icon);
@@ -1526,12 +1557,17 @@
 	.queue-empty,
 	.queue-clear {
 		font-size: 0.8125rem;
-		padding: var(--space-3) 0 0;
+		padding: 0.125rem 0;
+	}
+
+	.queue-empty {
+		padding-top: var(--space-3);
 	}
 
 	.queue-clear {
 		display: flex;
 		align-items: center;
+		align-self: flex-start;
 		gap: var(--space-2);
 		color: var(--text-muted);
 	}
@@ -2096,6 +2132,11 @@
 
 		.art :global(img) {
 			-webkit-user-drag: none;
+		}
+
+		/* Clear the sheet's 28px handle strip; the heading sits under it. */
+		.queue {
+			padding-top: 2.25rem;
 		}
 	}
 
