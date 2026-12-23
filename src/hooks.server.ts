@@ -19,7 +19,7 @@ import {
 	redact,
 	withRequest
 } from '#lib/server/log.ts';
-import { logKeepDays } from '#lib/server/logfile.ts';
+import { flushLogFile, logKeepDays } from '#lib/server/logfile.ts';
 import { keepCoversFilled } from '#lib/server/coverfill.ts';
 import { browsing } from '#lib/server/library.ts';
 import { closeStore, store } from '#lib/server/db.ts';
@@ -253,6 +253,7 @@ function exitOnShutdown() {
 			.catch((err) => log.error('analysis-stop-failed', { detail: reason(err) }))
 			.then(() => closeStore())
 			.catch((err) => log.error('database-close-failed', { detail: reason(err) }))
+			.then(() => flushLogFile())
 			.finally(() => process.exit(0));
 	});
 }
