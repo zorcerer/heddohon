@@ -1587,10 +1587,12 @@
 
 		/*
 		 * The page around the open sheet, and under it as it is pulled down,
-		 * blurred by 6px and dimmed by a static black tint. The blur comes in as
-		 * the sheet rises and goes as it falls, on the sheet's own timings, by
-		 * its radius (0 to 6px). Its opacity is never animated: a layer changing
-		 * its opacity behind glass goes dark in Safari and Firefox (see the veil
+		 * blurred by 6px and dimmed by 28%. Both come in as the sheet rises and
+		 * go as it falls, on the sheet's own timings, by the filter alone
+		 * (`blur` 0 to 6px and `brightness` 1 to 0.72). A black background tint
+		 * stayed dark until the layer was hidden, then snapped away at the end
+		 * of a close. Its opacity is never animated: a layer changing its
+		 * opacity behind glass goes dark in Safari and Firefox (see the veil
 		 * above). Until 2026-11-27 it was not animated at all, and appeared once
 		 * the sheet had opened.
 		 */
@@ -1600,9 +1602,8 @@
 			inset: 0;
 			z-index: 44;
 			pointer-events: none;
-			background: rgb(0 0 0 / 0.28);
-			-webkit-backdrop-filter: blur(0px);
-			backdrop-filter: blur(0px);
+			-webkit-backdrop-filter: blur(0px) brightness(1);
+			backdrop-filter: blur(0px) brightness(1);
 			visibility: hidden;
 			transition:
 				backdrop-filter var(--sheet-out),
@@ -1611,8 +1612,8 @@
 		}
 
 		.app.player-open.viewport-known .sheet-backdrop {
-			-webkit-backdrop-filter: blur(6px);
-			backdrop-filter: blur(6px);
+			-webkit-backdrop-filter: blur(6px) brightness(0.72);
+			backdrop-filter: blur(6px) brightness(0.72);
 			visibility: visible;
 			transition:
 				backdrop-filter var(--sheet-in),
@@ -1734,19 +1735,23 @@
 	}
 
 	@media (max-width: 60rem) {
-		/* The open sheet dims the page but never blurs it in Terminal. */
+		/* The open sheet dims the page by brightness and never blurs it in Terminal. */
 		:global([data-theme='terminal']) .sheet-backdrop {
-			background: rgb(0 0 0 / 0.28);
-			-webkit-backdrop-filter: none;
-			backdrop-filter: none;
-			transition: visibility 0s linear var(--sheet-out-duration);
+			-webkit-backdrop-filter: brightness(1);
+			backdrop-filter: brightness(1);
+			transition:
+				backdrop-filter var(--sheet-out),
+				-webkit-backdrop-filter var(--sheet-out),
+				visibility 0s linear var(--sheet-out-duration);
 		}
 
 		:global([data-theme='terminal']) .app.player-open.viewport-known .sheet-backdrop {
-			background: rgb(0 0 0 / 0.28);
-			-webkit-backdrop-filter: none;
-			backdrop-filter: none;
-			transition: visibility 0s;
+			-webkit-backdrop-filter: brightness(0.72);
+			backdrop-filter: brightness(0.72);
+			transition:
+				backdrop-filter var(--sheet-in),
+				-webkit-backdrop-filter var(--sheet-in),
+				visibility 0s;
 		}
 	}
 

@@ -614,17 +614,24 @@ describe('on a phone', () => {
 				await page.waitForFunction(() => document.querySelector('.app').classList.contains('player-open'), null, {
 					timeout: 5000
 				});
-				// Liquid's blur comes in with the sheet: under 6px while it rises.
+				// Liquid's blur and dim come in with the sheet: under 6px and over 0.72 while it rises.
 				// Terminal has a separate no-blur regression below.
-				const radius = () =>
+				const backdrop = () =>
 					page.locator('.sheet-backdrop').evaluate((node) => {
 						const style = getComputedStyle(node);
-						return Number(/blur\(([\d.]+)px\)/.exec(style.backdropFilter || style.webkitBackdropFilter)?.[1] ?? NaN);
+						const filter = style.backdropFilter || style.webkitBackdropFilter;
+						return {
+							shown: style.visibility,
+							blur: Number(/blur\(([\d.]+)px\)/.exec(filter)?.[1] ?? NaN),
+							dim: Number(/brightness\(([\d.]+)\)/.exec(filter)?.[1] ?? NaN),
+							under: Number(style.zIndex)
+						};
 					});
-				const rising = await radius();
-				assert.ok(rising < 6, `the blur was whole as the sheet began to rise: ${rising}px`);
+				const rising = await backdrop();
+				assert.ok(rising.blur < 6, `the blur was whole as the sheet began to rise: ${rising.blur}px`);
+				assert.ok(rising.dim > 0.72, `the screen was dimmed at once as the sheet began to rise: ${rising.dim}`);
 				await page.waitForFunction(
-					() => /blur\(6px\)/.test(getComputedStyle(document.querySelector('.sheet-backdrop')).backdropFilter),
+					() => /blur\(6px\) brightness\(0\.72\)/.test(getComputedStyle(document.querySelector('.sheet-backdrop')).backdropFilter),
 					null,
 					{ timeout: 5000 }
 				);
@@ -632,23 +639,35 @@ describe('on a phone', () => {
 				await page.mouse.wheel(0, 800);
 				await page.waitForTimeout(300);
 				assert.equal(await page.evaluate(() => scrollY), 600, 'the page scrolled under the open sheet');
-				// Liquid's page around the open sheet is blurred by a layer whose opacity is never animated.
-				const backdrop = () =>
-					page.locator('.sheet-backdrop').evaluate((node) => {
-						const style = getComputedStyle(node);
-						return { shown: style.visibility, blur: style.backdropFilter || style.webkitBackdropFilter, under: Number(style.zIndex) };
-					});
-				assert.deepEqual(await backdrop(), { shown: 'visible', blur: 'blur(6px)', under: 44 });
+				// Liquid's page around the open sheet is blurred and dimmed by a layer whose opacity is never animated.
+				assert.deepEqual(await backdrop(), { shown: 'visible', blur: 6, dim: 0.72, under: 44 });
 
 				await tap(page, page.locator('#player-hide'));
 				await page.waitForFunction(() => !document.querySelector('.app').classList.contains('player-open'), null, {
 					timeout: 5000
 				});
-				// As the sheet falls the blur goes with it, and the layer is hidden once it has.
-				// A moment in: the exit curve starts slowly.
-				await page.waitForTimeout(120);
-				const falling = await radius();
-				assert.ok(falling < 6, `the blur stayed whole as the sheet began to fall: ${falling}px`);
+				// As the sheet falls the blur and the dim go with it, and the layer is hidden once they have.
+				await page.waitForFunction(
+					() => document.querySelector('.sheet-backdrop').getAnimations().some((animation) => animation.transitionProperty === 'backdrop-filter'),
+					null,
+					{ timeout: 5000 }
+				);
+				const falling = await page.evaluate(() => {
+					const node = document.querySelector('.sheet-backdrop');
+					for (const animation of node.getAnimations()) {
+						animation.pause();
+						animation.currentTime = 180;
+					}
+					const style = getComputedStyle(node);
+					const filter = style.backdropFilter || style.webkitBackdropFilter;
+					return {
+						blur: Number(/blur\(([\d.]+)px\)/.exec(filter)?.[1] ?? NaN),
+						dim: Number(/brightness\(([\d.]+)\)/.exec(filter)?.[1] ?? NaN)
+					};
+				});
+				assert.ok(falling.blur < 6 && falling.blur > 0, `the blur stayed whole as the sheet began to fall: ${falling.blur}px`);
+				assert.ok(falling.dim > 0.72 && falling.dim < 1, `the screen stayed dimmed as the sheet fell, then snapped away: brightness ${falling.dim}`);
+				await page.evaluate(() => document.querySelector('.sheet-backdrop').getAnimations().forEach((animation) => animation.play()));
 				await page.waitForFunction(() => getComputedStyle(document.querySelector('.sheet-backdrop')).visibility === 'hidden', null, { timeout: 5000 });
 				assert.equal(await page.evaluate(() => document.activeElement?.id), 'dock-open', 'focus is not back on the dock');
 				assert.equal((await backdrop()).shown, 'hidden', 'the page stayed blurred with the sheet closed');
@@ -675,6 +694,11 @@ describe('on a phone', () => {
 			try {
 				await playAlbum(page, 22);
 				await openSheet(page);
+				await page.waitForFunction(
+					() => getComputedStyle(document.querySelector('.sheet-backdrop')).backdropFilter === 'brightness(0.72)',
+					null,
+					{ timeout: 5000 }
+				);
 				const seen = await page.evaluate(() => {
 					const probe = document.createElement('div');
 					document.body.append(probe);
@@ -692,9 +716,8 @@ describe('on a phone', () => {
 					const lens = getComputedStyle(document.querySelector('.phone-dock .lens'));
 					const content = getComputedStyle(document.querySelector('main.content'));
 					const result = {
-						backdropBlur: backdrop.backdropFilter || backdrop.webkitBackdropFilter,
+						backdropFilter: backdrop.backdropFilter || backdrop.webkitBackdropFilter,
 						backdropVisibility: backdrop.visibility,
-						backdropColour: rgba(backdrop.backgroundColor),
 						statusBlur: status.backdropFilter || status.webkitBackdropFilter,
 						statusColour: rgba(status.backgroundColor),
 						statusToken: rgba('var(--status-scrim)'),
@@ -709,15 +732,42 @@ describe('on a phone', () => {
 					probe.remove();
 					return result;
 				});
-				assert.equal(seen.backdropBlur, 'none');
+				assert.doesNotMatch(seen.backdropFilter, /blur\(/, 'Terminal blurred the sheet backdrop');
+				assert.match(seen.backdropFilter, /brightness\(0\.72\)/, 'the sheet has no neutral dimming');
 				assert.equal(seen.backdropVisibility, 'visible');
-				assert.ok(seen.backdropColour[3] > 0, 'the sheet has no neutral dimming');
 				assert.equal(seen.statusBlur, 'none');
 				assert.deepEqual(seen.statusColour, seen.statusToken);
 				assert.deepEqual(seen.tabColour, seen.accentText);
 				assert.deepEqual(seen.lensColour, seen.selected);
 				assert.deepEqual(seen.contentColour, seen.contentToken);
 				assert.equal(seen.contentImage, 'none');
+
+				await tap(page, page.locator('#player-hide'));
+				await page.waitForFunction(() => !document.querySelector('.app').classList.contains('player-open'), null, {
+					timeout: 5000
+				});
+				await page.waitForFunction(
+					() => document.querySelector('.sheet-backdrop').getAnimations().some((animation) => animation.transitionProperty === 'backdrop-filter'),
+					null,
+					{ timeout: 5000 }
+				);
+				const falling = await page.evaluate(() => {
+					const node = document.querySelector('.sheet-backdrop');
+					for (const animation of node.getAnimations()) {
+						animation.pause();
+						animation.currentTime = 180;
+					}
+					const style = getComputedStyle(node);
+					const filter = style.backdropFilter || style.webkitBackdropFilter;
+					return {
+						filter,
+						dim: Number(/brightness\(([\d.]+)\)/.exec(filter)?.[1] ?? NaN)
+					};
+				});
+				assert.doesNotMatch(falling.filter, /blur\(/, 'Terminal blurred the sheet backdrop as it fell');
+				assert.ok(falling.dim > 0.72 && falling.dim < 1, `Terminal's dim stayed until the sheet was gone, then snapped away: brightness ${falling.dim}`);
+				await page.evaluate(() => document.querySelector('.sheet-backdrop').getAnimations().forEach((animation) => animation.play()));
+				await page.waitForFunction(() => getComputedStyle(document.querySelector('.sheet-backdrop')).visibility === 'hidden', null, { timeout: 5000 });
 			} finally {
 				await page.close();
 				await phone.request.patch(`${app.url}/api/settings`, {
