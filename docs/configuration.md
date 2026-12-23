@@ -37,6 +37,8 @@ still lands on it. Each one opens that section in the wiki.
 
 ## [The Navidrome plugin](https://github.com/zorcerer/heddohon/wiki/Configuration#the-navidrome-plugin)
 
+## [Playlist export on Navidrome](https://github.com/zorcerer/heddohon/wiki/Configuration#playlist-export-on-navidrome)
+
 ## [AI assistants (MCP)](https://github.com/zorcerer/heddohon/wiki/Configuration#ai-assistants-mcp)
 
 ## [Logging](https://github.com/zorcerer/heddohon/wiki/Configuration#logging)

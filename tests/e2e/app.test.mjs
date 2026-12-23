@@ -4010,6 +4010,47 @@ describe('Jellyfin', () => {
 		assert.match(html, /2 albums/);
 		assert.equal(jellyfin.calls.get('GET /Artists/AlbumArtists'), 0);
 	});
+
+	test('an upstream 429 on a stream or transcode says the music server is busy, keeps Retry-After, and keeps the session', async () => {
+		const client = new Client(app.url);
+		assert.equal((await client.signIn({ username: 'jfuser', password: 'jfpass', backend: 'jellyfin' })).status, 303);
+		try {
+			await client.json('/api/settings', 'PATCH', { transcode: true });
+			jellyfin.state.onStream = (path, _req, res) => {
+				if (!path.endsWith('/universal')) return false;
+				res.writeHead(429, { 'retry-after': '7' });
+				res.end('busy');
+				return true;
+			};
+			const transcode = await client.request('/api/stream/t1?mode=mp3-192', { headers: { range: 'bytes=0-' } });
+			assert.equal(transcode.status, 429, explain('a busy transcode was not reported as busy'));
+			assert.equal(transcode.headers.get('retry-after'), '7');
+			assert.match(transcode.headers.get('content-type') ?? '', /^application\/json/);
+			assert.match(await transcode.text(), /busy/i);
+			assert.equal((await client.request('/api/settings')).status, 200, 'a busy music server signed the account out');
+
+			const head = await client.request('/api/stream/t2?mode=mp3-192', { method: 'HEAD' });
+			assert.equal(head.status, 429);
+			assert.equal(head.headers.get('retry-after'), '7');
+			assert.equal(await head.text(), '');
+
+			await client.json('/api/settings', 'PATCH', { transcode: false });
+			jellyfin.state.onStream = (path, _req, res) => {
+				if (!path.endsWith('/stream')) return false;
+				res.statusCode = 429;
+				res.end('busy');
+				return true;
+			};
+			const plain = await client.request('/api/stream/t3');
+			assert.equal(plain.status, 429, explain('a busy stream was not reported as busy'));
+			assert.equal(plain.headers.get('retry-after'), null);
+			assert.match(await plain.text(), /busy/i);
+			assert.equal((await client.request('/api/settings')).status, 200, 'a busy music server signed the account out');
+		} finally {
+			jellyfin.state.onStream = null;
+			await client.json('/api/settings', 'PATCH', { transcode: false }).catch(() => undefined);
+		}
+	});
 });
 
 
@@ -4425,6 +4466,27 @@ describe('playlist files', () => {
 			assert.equal((await user.request('/api/playlists/pl1/export?format=pls')).status, 400);
 			assert.equal((await user.request('/api/playlists/nope/export?format=csv')).status, 404);
 		} finally {
+			subsonic.state.playlistEntries = ['s1a', 's2a'];
+		}
+	});
+
+	test('paths withheld from the Subsonic API are read from Navidrome\'s native API, or fall back to artist and title', async () => {
+		subsonic.state.playlistEntries = ['s1a', 's2b'];
+		subsonic.state.fakePaths = true;
+		subsonic.state.realPaths.set('s1a', 'Folders/Artist 0001/01 - Song 1a.flac');
+		subsonic.state.realPaths.set('s2b', '');
+		try {
+			const m3u = await user.request('/api/playlists/pl1/export?format=m3u');
+			assert.equal(m3u.status, 200, explain('the M3U export failed'));
+			assert.equal(
+				await m3u.text(),
+				'#EXTM3U\n#PLAYLIST:Mock Playlist\n' +
+					'#EXTINF:180,Artist 0001 - Song 1a\nFolders/Artist 0001/01 - Song 1a.flac\n' +
+					'#EXTINF:180,Artist 0002 - Song 2b\nArtist 0002 - Song 2b\n'
+			);
+		} finally {
+			subsonic.state.fakePaths = false;
+			subsonic.state.realPaths.clear();
 			subsonic.state.playlistEntries = ['s1a', 's2a'];
 		}
 	});
@@ -7626,12 +7688,11 @@ describe('smart playlists', () => {
 		assert.doesNotMatch(fromFile, /Edit rules/);
 		assert.equal((await setRules(user, 'sm-file', valid())).status, 409);
 
-		// Groups in groups, a tag, another playlist, a sort on two fields, a limit in percent.
+		// Groups in groups, a tag, another playlist, a limit in percent.
 		const beyond = [
 			{ all: [{ any: [{ is: { loved: true } }, { gt: { rating: 3 } }] }] },
 			{ all: [{ contains: { mood: 'calm' } }] },
 			{ all: [{ inPlaylist: { id: 'pl1' } }] },
-			{ all: [{ gt: { year: 1990 } }], sort: '-year,title' },
 			{ all: [{ gt: { year: 1990 } }], limitPercent: 10 },
 			{ all: [{ is: { loved: true, genre: 'Rock' } }] }
 		];
@@ -7646,6 +7707,25 @@ describe('smart playlists', () => {
 		// As an `.nsp` file may write them: keys in any case, numbers as strings, no limit as 0.
 		held('sm-loose', { rules: { ALL: [{ GT: { PlayCount: '3' } }, { is: { loved: 'true' } }], Sort: 'Random', limit: 0 } });
 		assert.match((await user.page('/playlists/sm-loose')).html, /Play count is more than 3, and favourite is yes; in random order\./);
+
+		// Navidrome 0.66.0's signed and comma-separated sort strings are the editor's.
+		held('sm-signed', { rules: { all: [{ gt: { year: 1990 } }], sort: '-album,+title' } });
+		const signed = await words(user, '/playlists/sm-signed');
+		assert.match(signed, /Year is more than 1990; by album, descending, then by title, ascending\./);
+		assert.match(signed, /Edit rules/);
+		const saved = await setRules(user, 'sm-signed', {
+			match: 'all',
+			rules: [{ field: 'year', op: 'gt', value: 1990 }],
+			sort: 'album',
+			order: 'desc',
+			then: [{ field: 'title', order: 'asc' }],
+			limit: null
+		});
+		assert.equal(saved.status, 200, explain('the signed sort was not saved'));
+		assert.deepEqual(subsonic.state.smartWrites.at(-1).rules, {
+			all: [{ gt: { year: 1990 } }],
+			sort: '-album,title'
+		});
 	});
 
 	test('another user\'s public one is read only', async () => {
@@ -7769,6 +7849,45 @@ describe('smart playlists on Jellyfin', () => {
 		assert.equal((await client.request(`/api/playlists/${id}`, { method: 'DELETE' })).status, 200);
 		assert.equal(jellyfin.state.made.has(id), false);
 		assert.equal((await client.json(`/api/playlists/${id}/rules`, 'PUT', { rules: album('First') })).status, 404);
+	});
+
+	test('descending album order reverses discs and tracks inside an album', async () => {
+		jellyfin.state.multiDisc = true;
+		try {
+			const rules = {
+				match: 'all',
+				rules: [{ field: 'album', op: 'is', value: 'Discs' }],
+				sort: 'album',
+				order: 'desc',
+				limit: null
+			};
+			const made = await client.json('/api/playlists/smart', 'POST', { name: 'Discs backwards', rules });
+			assert.equal(made.status, 201, explain('the multi-disc smart playlist was not made'));
+			assert.deepEqual(entries((await made.json()).id), ['md4', 'md3', 'md2', 'md1']);
+		} finally {
+			jellyfin.state.multiDisc = false;
+		}
+	});
+
+	test('a title sort uses Jellyfin\'s SortName where it sends one', async () => {
+		jellyfin.state.sortNames.set('t1', 'zzz');
+		jellyfin.state.sortNames.set('t2', 'aaa');
+		try {
+			const made = await client.json('/api/playlists/smart', 'POST', {
+				name: 'By sort name',
+				rules: {
+					match: 'all',
+					rules: [{ field: 'album', op: 'is', value: 'Second' }],
+					sort: 'title',
+					order: 'asc',
+					limit: null
+				}
+			});
+			assert.equal(made.status, 201);
+			assert.deepEqual(entries((await made.json()).id), ['t2', 't3', 't1']);
+		} finally {
+			jellyfin.state.sortNames.clear();
+		}
 	});
 });
 

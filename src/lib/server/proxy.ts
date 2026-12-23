@@ -119,6 +119,48 @@ const SHARED_CACHE_CONTROL: Record<MediaKind, string> = {
 	archive: 'private, no-store'
 };
 
+/** What an upstream 429 means for a stream or transcode: the music server is at a limit. */
+const BUSY_MESSAGE = 'The music server is busy. Try again shortly.';
+
+/**
+ * A `Retry-After` header from upstream, if it is the delay-seconds or HTTP-date
+ * the HTTP specification allows. Anything else is not passed on.
+ */
+function retryAfterOf(headers: Headers): string | null {
+	const value = headers.get('retry-after')?.trim();
+	if (!value || value.length > 100) return null;
+	if (/^\d{1,6}$/.test(value)) return value;
+	return Number.isFinite(Date.parse(value)) ? value : null;
+}
+
+/**
+ * The answer for an upstream 429: a 429 of Heddohon's own with the upstream's
+ * Retry-After and a message the player's probe can read. The player treats a
+ * 429 as the music server being busy, says so and retries, rather than as a
+ * stream that failed. The account's session and stored credential are left
+ * alone: a busy server has not rejected them.
+ */
+function busyResponse(event: RequestEvent, retryAfter: string | null): Response {
+	const headers = new Headers({
+		'content-type': 'application/json; charset=utf-8',
+		'cache-control': 'private, no-store',
+		'x-content-type-options': 'nosniff',
+		'content-security-policy': MEDIA_CSP
+	});
+	if (retryAfter) headers.set('retry-after', retryAfter);
+	return new Response(
+		event.request.method === 'HEAD' ? null : JSON.stringify({ message: BUSY_MESSAGE }),
+		{ status: 429, headers }
+	);
+}
+
+/** Carries an upstream 429 out of a transcode read as a response of its own. */
+class UpstreamBusy extends Error {
+	constructor(readonly retryAfter: string | null) {
+		super('Music server busy');
+	}
+}
+
 async function relay(
 	event: RequestEvent,
 	kind: MediaKind,
@@ -151,6 +193,10 @@ async function relay(
 
 	if (upstream.status === 401 || upstream.status === 403) await rejected();
 	if (upstream.status === 404) error(404, 'Not found');
+	if (upstream.status === 429) {
+		await upstream.body?.cancel().catch(() => undefined);
+		return busyResponse(event, retryAfterOf(upstream.headers));
+	}
 	if (upstream.status >= 400) error(502, strict ? 'Unavailable' : `Music server returned HTTP ${upstream.status}`);
 
 	/*
@@ -357,6 +403,10 @@ export async function proxyTranscode(
 				error(401, 'The music server rejected your saved credentials. Please sign in again.');
 			}
 			if (upstream.status === 404) error(404, 'Not found');
+			if (upstream.status === 429) {
+				await upstream.body?.cancel().catch(() => undefined);
+				throw new UpstreamBusy(retryAfterOf(upstream.headers));
+			}
 			if (upstream.status >= 400) error(502, `Music server returned HTTP ${upstream.status}`);
 			const essence = (upstream.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
 			if (!upstream.body || !MEDIA_ESSENCE.test(essence) || !essence.startsWith(ALLOWED_PREFIX.stream)) {
@@ -366,6 +416,7 @@ export async function proxyTranscode(
 			return { body: essence === 'audio/ogg' ? upstream.body.pipeThrough(stableOgg()) : upstream.body, type: essence };
 		});
 	} catch (err) {
+		if (err instanceof UpstreamBusy) return busyResponse(event, err.retryAfter);
 		if (err instanceof UpstreamError) {
 			if (err.kind === 'auth') {
 				await destroyAllSessions(session.account.id);

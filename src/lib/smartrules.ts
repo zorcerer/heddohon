@@ -20,6 +20,14 @@
  * and its server on the test rig on 2026-10-20. `notInTheLast` there also
  * matches a song with no date at all (never played), and `lt` on the year
  * matches a song with no year, which Navidrome holds as 0.
+ *
+ * Sorting is checked against Navidrome 0.66.0 (`model/criteria/sort.go`,
+ * `persistence/mediafile_repository.go`, `persistence/criteria_sql.go`): the
+ * sort string takes signed and comma-separated fields (`-album,+title`), and
+ * title, album, artist, album artist and date added use the track list's sort
+ * definitions. A descending album sort therefore reverses discs and tracks
+ * inside each album; `evaluateRules` below follows those definitions on
+ * Jellyfin.
  */
 
 import type { BackendKind, Song } from './types';
@@ -149,11 +157,18 @@ export interface SmartRule {
 	value: RuleValue;
 }
 
+export interface SortDirection {
+	field: SortField;
+	order: 'asc' | 'desc';
+}
+
 export interface SmartRules {
 	match: 'all' | 'any';
 	rules: SmartRule[];
 	sort: SortField;
 	order: 'asc' | 'desc';
+	/** Further sort keys after `sort`/`order`, from Navidrome's comma-separated sort. */
+	then?: SortDirection[];
 	/** Songs at most, or null for every song that matches. */
 	limit: number | null;
 }
@@ -243,19 +258,58 @@ export function checkRules(input: unknown, fields: readonly RuleField[] = RULE_F
 	if (!sort) return { error: 'Sort by a known field' };
 	if (sort !== 'random' && !fields.includes(sort)) return { error: 'This music server cannot sort by that field' };
 	if (input.order !== 'asc' && input.order !== 'desc') return { error: 'Order must be asc or desc' };
+	let then: SortDirection[] | undefined;
+	if (input.then !== undefined) {
+		if (!Array.isArray(input.then) || input.then.length > SORT_FIELDS.length) return { error: 'Then must be a short list of sort fields' };
+		const extra: SortDirection[] = [];
+		for (const entry of input.then) {
+			if (!isRecord(entry)) return { error: 'Each later sort must have a field and an order' };
+			const field = SORT_FIELDS.find((name) => name === entry.field);
+			if (!field) return { error: 'Sort by a known field' };
+			if (field === 'random') return { error: 'Random sort cannot be followed by another field' };
+			if (!fields.includes(field)) return { error: 'This music server cannot sort by that field' };
+			if (entry.order !== 'asc' && entry.order !== 'desc') return { error: 'Order must be asc or desc' };
+			extra.push({ field, order: entry.order });
+		}
+		if (extra.length > 0) then = extra;
+	}
+	if (sort === 'random' && then) return { error: 'Random sort cannot be followed by another field' };
 	const limit = input.limit === null ? null : within(input.limit, 1, MAX_LIMIT, true);
 	if (limit === null && input.limit !== null) return { error: `The limit must be 1 to ${MAX_LIMIT} songs, or none` };
-	return { rules: { match: input.match, rules, sort, order: input.order, limit } };
+	return { rules: { match: input.match, rules, sort, order: input.order, ...(then ? { then } : {}), limit } };
 }
 
 /** The rule set in Navidrome's format, for `/api/playlist`. */
 export function toCriteria(rules: SmartRules): Record<string, unknown> {
+	const keys: SortDirection[] = [{ field: rules.sort, order: rules.order }, ...(rules.then ?? [])];
+	if (keys.length === 1) {
+		return {
+			[rules.match]: rules.rules.map((rule) => ({ [rule.op]: { [rule.field]: rule.value } })),
+			sort: rules.sort,
+			order: rules.order,
+			...(rules.limit === null ? {} : { limit: rules.limit })
+		};
+	}
+	// Navidrome 0.66.0 reads each key's sign, and an empty order leaves them alone.
 	return {
 		[rules.match]: rules.rules.map((rule) => ({ [rule.op]: { [rule.field]: rule.value } })),
-		sort: rules.sort,
-		order: rules.order,
+		sort: keys.map(({ field, order }) => `${order === 'desc' ? '-' : ''}${field}`).join(','),
 		...(rules.limit === null ? {} : { limit: rules.limit })
 	};
+}
+
+/** One signed sort key: `-album` descending, `+title` ascending, or a bare field. */
+function signedSort(part: string, invert: boolean): SortDirection | null {
+	let name = part;
+	let desc = false;
+	if (name.startsWith('-') || name.startsWith('+')) {
+		desc = name.startsWith('-');
+		name = name.slice(1).trim();
+	}
+	const field = SORT_FIELDS.find((known) => known === name.toLowerCase());
+	if (!field) return null;
+	if (invert) desc = !desc;
+	return { field, order: desc ? 'desc' : 'asc' };
 }
 
 /** A number as Navidrome may hold it: a `.nsp` file can write one as a string. */
@@ -279,8 +333,8 @@ export function fromCriteria(criteria: unknown): SmartRules | null {
 	if (!isRecord(criteria)) return null;
 	let match: 'all' | 'any' | null = null;
 	let list: unknown = null;
-	let sort: SortField = 'title';
-	let order: 'asc' | 'desc' = 'asc';
+	let rawSort = '';
+	let globalOrder: 'asc' | 'desc' = 'asc';
 	let limit: number | null = null;
 	for (const [key, value] of Object.entries(criteria)) {
 		switch (key.toLowerCase()) {
@@ -290,17 +344,14 @@ export function fromCriteria(criteria: unknown): SmartRules | null {
 				match = key.toLowerCase() as 'all' | 'any';
 				list = value;
 				break;
-			case 'sort': {
+			case 'sort':
 				if (typeof value !== 'string' || value === '') break;
-				const named = SORT_FIELDS.find((name) => name === value.trim().toLowerCase());
-				if (!named) return null;
-				sort = named;
+				rawSort = value;
 				break;
-			}
 			case 'order':
 				if (value === '' || value === undefined) break;
 				if (typeof value !== 'string' || !['asc', 'desc'].includes(value.toLowerCase())) return null;
-				order = value.toLowerCase() as 'asc' | 'desc';
+				globalOrder = value.toLowerCase() as 'asc' | 'desc';
 				break;
 			case 'limit':
 				if (value === 0) break;
@@ -342,7 +393,21 @@ export function fromCriteria(criteria: unknown): SmartRules | null {
 		if (value === null) return null;
 		rules.push({ field, op, value });
 	}
-	return { match, rules, sort, order, limit };
+
+	const parts = rawSort
+		.split(',')
+		.map((part) => part.trim())
+		.filter((part) => part !== '');
+	const sorts: SortDirection[] = [];
+	for (const part of parts.length > 0 ? parts : ['title']) {
+		const parsed = signedSort(part, globalOrder === 'desc');
+		if (!parsed) return null;
+		sorts.push(parsed);
+	}
+	if (sorts.length === 0) return null;
+	if (sorts.length > 1 && sorts.some(({ field }) => field === 'random')) return null;
+	const [{ field: sort, order }, ...then] = sorts;
+	return { match, rules, sort, order, ...(then.length > 0 ? { then } : {}), limit };
 }
 
 function describeValue(rule: SmartRule): string {
@@ -366,7 +431,13 @@ export function describeRules(rules: SmartRules): string {
 	const sort =
 		rules.sort === 'random'
 			? 'in random order'
-			: `by ${SORT_LABELS[rules.sort].toLowerCase()}, ${rules.order === 'asc' ? 'ascending' : 'descending'}`;
+			: `by ${SORT_LABELS[rules.sort].toLowerCase()}, ${rules.order === 'asc' ? 'ascending' : 'descending'}` +
+				(rules.then ?? [])
+					.map(
+						({ field, order }) =>
+							`, then by ${SORT_LABELS[field].toLowerCase()}, ${order === 'asc' ? 'ascending' : 'descending'}`
+					)
+					.join('');
 	const limit = rules.limit === null ? '' : `, ${rules.limit} song${rules.limit === 1 ? '' : 's'} at most`;
 	return `${joined}; ${sort}${limit}`;
 }
@@ -477,17 +548,74 @@ export function matchesRule(song: Song, rule: SmartRule, now: number = Date.now(
 	}
 }
 
-/** The comparison behind a sort: no value reads as 0 or the empty string, ties break on the id. */
-function sortKey(song: Song, sort: Exclude<SortField, 'random'>): string | number {
+interface SortAtom {
+	value: string | number;
+	/** Compare numbers inside strings naturally, as Navidrome's natural sort does for a title. */
+	natural?: boolean;
+}
+
+const textKey = (value: string | null | undefined): string => (value ?? '').toLowerCase();
+const numberKey = (value: number | null | undefined): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+
+/**
+ * The columns Navidrome 0.66.0 expands a sort into. Only the last sort key
+ * expands its extra columns: an earlier key's extra columns would settle ties
+ * before the next key could (`sortExpr` in `persistence/criteria_sql.go`).
+ */
+function sortAtoms(song: Song, sort: Exclude<SortField, 'random'>, last: boolean): SortAtom[] {
 	switch (sort) {
 		case 'title':
-		case 'artist':
+			return [{ value: textKey(song.sortName ?? song.title) }];
 		case 'album':
+			if (!last) return [{ value: textKey(song.album) }];
+			return [
+				{ value: textKey(song.album) },
+				{ value: song.albumId ?? '' },
+				{ value: numberKey(song.disc) },
+				{ value: numberKey(song.track) },
+				{ value: textKey(song.artist) },
+				{ value: textKey(song.title), natural: true }
+			];
+		case 'artist':
+			if (!last) return [{ value: textKey(song.artist) }];
+			return [
+				{ value: textKey(song.artist) },
+				{ value: textKey(song.album) },
+				{ value: numberKey(song.year) },
+				{ value: numberKey(song.disc) },
+				{ value: numberKey(song.track) }
+			];
 		case 'albumartist':
-			return String(fieldValue(song, sort) ?? '').toLowerCase();
-		default:
-			return Number(fieldValue(song, sort as RuleField) ?? 0);
+			if (!last) return [{ value: textKey(song.albumArtist) }];
+			return [
+				{ value: textKey(song.albumArtist) },
+				{ value: textKey(song.album) },
+				{ value: numberKey(song.year) },
+				{ value: numberKey(song.disc) },
+				{ value: numberKey(song.track) }
+			];
+		case 'year':
+			return [{ value: numberKey(song.year) }];
+		case 'rating':
+			return [{ value: numberKey(song.rating) }];
+		case 'playcount':
+			return [{ value: numberKey(song.playCount) }];
+		case 'duration':
+			return [{ value: numberKey(song.duration) }];
+		case 'lastplayed':
+			return [{ value: numberKey(song.lastPlayedAt) }];
+		case 'dateadded':
+			return [{ value: numberKey(song.createdAt) }];
 	}
+}
+
+function compareAtoms(a: SortAtom, b: SortAtom): number {
+	if (typeof a.value === 'number' && typeof b.value === 'number') return a.value - b.value;
+	const left = String(a.value);
+	const right = String(b.value);
+	return a.natural || b.natural
+		? left.localeCompare(right, undefined, { numeric: true })
+		: left.localeCompare(right);
 }
 
 function shuffled(songs: Song[]): Song[] {
@@ -506,6 +634,10 @@ function shuffled(songs: Song[]): Song[] {
  * editor's own limit has. Ties break on the song id, so the same library
  * evaluates to the same list; `random` reshuffles on every evaluation, as
  * Navidrome reshuffles on every read.
+ *
+ * Sorting follows Navidrome 0.66.0's track list definitions for the fields
+ * the editor offers on Jellyfin, including the reversed disc and track order
+ * of a descending album sort.
  */
 export function evaluateRules(songs: Song[], rules: SmartRules, now: number = Date.now()): Song[] {
 	const matched = songs.filter((song) =>
@@ -513,16 +645,22 @@ export function evaluateRules(songs: Song[], rules: SmartRules, now: number = Da
 			? rules.rules.every((rule) => matchesRule(song, rule, now))
 			: rules.rules.some((rule) => matchesRule(song, rule, now))
 	);
-	const sort = rules.sort;
-	const ordered =
-		sort === 'random'
-			? shuffled(matched)
-			: [...matched].sort((a, b) => {
-					const direction = rules.order === 'asc' ? 1 : -1;
-					const keyA = sortKey(a, sort);
-					const keyB = sortKey(b, sort);
-					const by = typeof keyA === 'string' ? keyA.localeCompare(keyB as string) : keyA - (keyB as number);
-					return by !== 0 ? by * direction : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-				});
+	if (rules.sort === 'random') return shuffled(matched).slice(0, rules.limit ?? MAX_LIMIT);
+	const chain: SortDirection[] = [{ field: rules.sort, order: rules.order }, ...(rules.then ?? [])];
+	const ordered = [...matched].sort((a, b) => {
+		for (let index = 0; index < chain.length; index++) {
+			const { field, order } = chain[index];
+			if (field === 'random') continue;
+			const last = index === chain.length - 1;
+			const atomsA = sortAtoms(a, field, last);
+			const atomsB = sortAtoms(b, field, last);
+			const direction = order === 'asc' ? 1 : -1;
+			for (let part = 0; part < atomsA.length; part++) {
+				const by = compareAtoms(atomsA[part], atomsB[part]);
+				if (by !== 0) return by * direction;
+			}
+		}
+		return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+	});
 	return ordered.slice(0, rules.limit ?? MAX_LIMIT);
 }

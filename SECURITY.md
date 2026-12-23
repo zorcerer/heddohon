@@ -313,8 +313,15 @@ later, the first to sign the link token it sends through last.fm.
   of 1000 `getSong` calls. The ids are the account's own saved queue and the
   answer is read with the account's token; nothing from it is stored. A batch
   that fails, and a sign-in Navidrome refuses or limits, falls back to the
-  per-id Subsonic calls. The endpoint is Navidrome's interface API, not a
-  documented one, checked against 0.64.2 on 2026-11-04.
+  per-id Subsonic calls. The same lookup replaces a synthetic path in an M3U
+  export (`getPlaylistPaths` in `subsonic.ts`): with Navidrome 0.66.0's
+  `EnableReportRealPaths=false`, the Subsonic API sends non-admin accounts a
+  path built from the album and title, while `/api/song` still returns the
+  path relative to the library root. An entry the native answer leaves out,
+  or one without a path, is written by artist and title in the M3U file; the
+  `m3u-titles` export always does. The endpoint is Navidrome's interface API,
+  not a documented one, checked against 0.64.2 on 2026-11-04 and 0.66.0 on
+  2026-12-23.
 - **The Last.fm return is a GET that changes state upstream.** last.fm sends
   the browser to `/settings/lastfm` with its token, beside Navidrome's signed
   link token (`uid`, valid 5 minutes, naming the Navidrome user) and a `state`
@@ -2075,7 +2082,7 @@ GET only for a clean, valid, saved draft; a dirty or unsaved draft cannot export
 | Daily mixes | 3 a day for an account, 40 songs each, made at most once a day from this server's history and kept in `daily_mixes` |
 | Listening history export | the account's own plays; `format` `csv` or `json`, `from` and `to` whole epoch milliseconds up to 8.64e15, `from` before `to`; read 2000 plays a query and written as read. A CSV field that starts with `=`, `+`, `-`, `@`, a tab or a carriage return takes a `'` in front, so a spreadsheet does not run a track name as a formula |
 | Playlist import | 1000 tracks a request, each with a title; title, artist and album cut to 300 characters; a length above 0 and under 86400 s or none. Each track is up to two searches of 20 songs on the music server, 8 tracks at a time, stopped when the browser goes. Nothing is written until the playlist is created through `/api/playlists` |
-| Playlist export | `format` one of `m3u`, `m3u-titles` and `csv`; a playlist the account can read. An M3U line holds no line break; CSV fields as in the history export |
+| Playlist export | `format` one of `m3u`, `m3u-titles` and `csv`; a playlist the account can read. An M3U line holds no line break. On Navidrome, a path withheld from the Subsonic API is replaced by the library-relative path from `/api/song`; where that is absent or empty, the entry is named by artist and title, as `m3u-titles` always names it. CSV fields as in the history export |
 | Now-playing link | one an account; a token of `hhnp_` and 43 characters, 64 at most before it is looked up |
 | Profile page | 4 albums, each an id of 1 to 255 characters read through the account's credential, once each; a bio of 280 characters (the request's 1120); 8 recent albums and 8 artists; 8 albums taken out of the recent ones a request, 100 kept |
 | Profile link | one an account; a token of `hhpr_` and 43 characters, 64 at most before it is looked up; a cover slot `f0` to `f3` or `r0` to `r7` |

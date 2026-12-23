@@ -568,6 +568,36 @@ describe('a stream that fails', () => {
 		}
 	});
 
+	test('a busy music server is named, its Retry-After is honored, and it is tried again', async () => {
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		let gets = 0;
+		subsonic.state.onStream = (_, req, res) => {
+			if (req.method !== 'GET') {
+				res.writeHead(429, { 'retry-after': '0' });
+				res.end();
+				return true;
+			}
+			gets += 1;
+			if (gets <= 2) {
+				res.writeHead(429, { 'retry-after': '0' });
+				res.end();
+				return true;
+			}
+			return false;
+		};
+		const page = await context.newPage();
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 1a', exact: true }).click();
+			await page.locator('.hh-toast [role="status"]', { hasText: 'Music server is busy, retrying' }).waitFor();
+			await page.waitForFunction(sounding, null, { timeout: 15_000 });
+			await page.locator('.hh-toast [role="status"]').waitFor({ state: 'hidden' });
+			assert.equal(await page.locator('aside.panel .error').count(), 0);
+		} finally {
+			await reset(page);
+		}
+	});
+
 	test('a track gone from the server is passed over, with a word about it', async () => {
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
 		let first = null;

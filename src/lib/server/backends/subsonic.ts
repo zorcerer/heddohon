@@ -302,6 +302,29 @@ function toSong(raw: Record<string, any>): Song {
 }
 
 /**
+ * Navidrome's synthetic path for a track when real paths are withheld
+ * (`fakePath` in `server/subsonic/helpers.go`, 0.66.0): artist/album, then
+ * the disc and track numbers when they are not zero, then the title and
+ * suffix, with slashes in the names replaced. The Subsonic API's path is
+ * compared with this before replacing it with the native answer's relative
+ * path.
+ */
+function syntheticPath(raw: Record<string, unknown>): string {
+	const segment = (value: unknown) => String(value ?? '').replaceAll('/', '_');
+	let path = `${segment(raw.albumArtist ?? raw.artist)}/${segment(raw.album)}/`;
+	const disc = numberOrNull(raw.discNumber) ?? 0;
+	const track = numberOrNull(raw.trackNumber ?? raw.track) ?? 0;
+	if (disc !== 0) path += `${String(disc).padStart(2, '0')}-`;
+	if (track !== 0) path += `${String(track).padStart(2, '0')} - `;
+	return `${path}${segment(raw.title ?? raw.name)}.${String(raw.suffix ?? '')}`;
+}
+
+function sameSyntheticPath(path: string, raw: Record<string, unknown>): boolean {
+	const synthetic = syntheticPath(raw);
+	return path === synthetic || path === `/${synthetic}`;
+}
+
+/**
  * A song as Navidrome's own API answers it, as a `Song`.
  *
  * The names differ from Subsonic's child: `trackNumber`, `discNumber` with 0
@@ -1118,9 +1141,36 @@ export const subsonicBackend: MediaBackend = {
 	async getPlaylistPaths(cred, id) {
 		const body = await call<{ playlist?: Record<string, any> }>(cred, 'getPlaylist.view', { id });
 		if (!body.playlist) throw new UpstreamError('Playlist not found', 404, 'not_found');
-		return asArray(body.playlist.entry as Record<string, any>[]).map((entry) =>
-			typeof entry.path === 'string' && entry.path ? entry.path : null
-		);
+		const entries = asArray(body.playlist.entry as Record<string, any>[]);
+		const paths = entries.map((entry) => (typeof entry.path === 'string' && entry.path ? entry.path : null));
+		const ids = entries.map((entry) => (entry.id === undefined || entry.id === null ? '' : String(entry.id))).filter(Boolean);
+		if (ids.length === 0) return paths;
+
+		// Navidrome 0.66.0 with EnableReportRealPaths=false sends a synthetic
+		// path to non-admin accounts through the Subsonic API. Its native API
+		// still returns the path relative to the library root, so use that in
+		// place of the synthetic value; a track the native answer leaves out,
+		// or one without a path, falls back to artist and title in
+		// `playlistFile`. Another Subsonic server has no native API and is left
+		// alone. Real paths do not look synthetic, so the native call is only
+		// made when at least one entry does.
+		if (!entries.some((entry, index) => paths[index] !== null && sameSyntheticPath(paths[index]!, entry))) return paths;
+		let native: Record<string, unknown>[] | null = null;
+		try {
+			native = await songsByIds(cred, ids);
+		} catch (err) {
+			if (!(err instanceof UpstreamError)) throw err;
+		}
+		if (!native) return paths;
+		const byId = new Map(native.map((raw) => [String(raw.id), raw]));
+		return entries.map((entry, index) => {
+			const path = paths[index];
+			if (path === null) return null;
+			const raw = byId.get(entry.id === undefined || entry.id === null ? '' : String(entry.id));
+			const synthetic = (raw !== undefined && sameSyntheticPath(path, raw)) || sameSyntheticPath(path, entry);
+			if (!synthetic) return path;
+			return raw && typeof raw.path === 'string' && raw.path.trim() ? raw.path : null;
+		});
 	},
 
 	async setStarred(cred, id, kind: StarKind, starred) {
