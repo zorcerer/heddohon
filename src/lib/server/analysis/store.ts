@@ -80,6 +80,30 @@ export interface SongRef {
 	fileKey: string;
 }
 
+/** What a song's current row says about its sound. */
+export interface Measurement {
+	loudness: number | null;
+	tempo: number | null;
+	tempoConfidence: number | null;
+	key: SongKey | null;
+}
+
+/** The key `measuredMany` files a song's measurement under. */
+export function measuredKey(song: SongRef): string {
+	return `${song.songId}\u0000${song.fileKey}`;
+}
+
+type MeasuredRow = Pick<Row, 'loudness' | 'tempo' | 'tempo_confidence' | 'key_tonic' | 'key_minor'>;
+
+function measurementOf(row: MeasuredRow): Measurement {
+	return {
+		loudness: row.loudness,
+		tempo: row.tempo,
+		tempoConfidence: row.tempo_confidence,
+		key: row.key_tonic === null ? null : { tonic: row.key_tonic, minor: Boolean(row.key_minor) }
+	};
+}
+
 export class AnalysisStore {
 	readonly #file: string;
 	#db: Database.Database | null = null;
@@ -181,7 +205,7 @@ export class AnalysisStore {
 	 * or null: never measured, stale, or failed. Reads a few columns, for every
 	 * song the music server sends (`results.ts`).
 	 */
-	measuredOf(song: SongRef): { loudness: number | null; tempo: number | null; tempoConfidence: number | null; key: SongKey | null } | null {
+	measuredOf(song: SongRef): Measurement | null {
 		const row = this.#statement(
 				'SELECT file_key, version, loudness, tempo, tempo_confidence, key_tonic, key_minor FROM song_features WHERE backend = ? AND song_id = ? AND error IS NULL'
 			)
@@ -189,12 +213,46 @@ export class AnalysisStore {
 			| Pick<Row, 'file_key' | 'version' | 'loudness' | 'tempo' | 'tempo_confidence' | 'key_tonic' | 'key_minor'>
 			| undefined;
 		if (!row || row.file_key !== song.fileKey || row.version !== FEATURES_VERSION) return null;
-		return {
-			loudness: row.loudness,
-			tempo: row.tempo,
-			tempoConfidence: row.tempo_confidence,
-			key: row.key_tonic === null ? null : { tonic: row.key_tonic, minor: Boolean(row.key_minor) }
-		};
+		return measurementOf(row);
+	}
+
+	/**
+	 * `measuredOf` for a list of songs in one pass, keyed by `measuredKey`.
+	 * Songs are looked up in bounded chunks, with the same file-key and
+	 * analysis-version checks; a disabled analysis never opens this store
+	 * (`results.ts`).
+	 */
+	measuredMany(backend: string, songs: SongRef[]): Map<string, Measurement> {
+		const out = new Map<string, Measurement>();
+		const refs = new Map<string, SongRef[]>();
+		for (const song of songs) {
+			if (song.backend !== backend) continue;
+			const held = refs.get(song.songId);
+			if (held) held.push(song);
+			else refs.set(song.songId, [song]);
+		}
+		const ids = [...refs.keys()];
+		if (ids.length === 0) return out;
+		const CHUNK = 200;
+		const statement = this.#statement(
+			`SELECT song_id, file_key, version, loudness, tempo, tempo_confidence, key_tonic, key_minor FROM song_features
+			 WHERE backend = ? AND error IS NULL AND song_id IN (${Array(CHUNK).fill('?').join(', ')})`
+		);
+		for (let i = 0; i < ids.length; i += CHUNK) {
+			const chunk = ids.slice(i, i + CHUNK);
+			// Pad to one SQL shape, so the statement is prepared once: repeats answer nothing new.
+			while (chunk.length < CHUNK) chunk.push(ids[0]);
+			const rows = statement.all(backend, ...chunk) as (Pick<Row, 'file_key' | 'version' | 'loudness' | 'tempo' | 'tempo_confidence' | 'key_tonic' | 'key_minor'> & {
+				song_id: string;
+			})[];
+			for (const row of rows) {
+				for (const song of refs.get(row.song_id) ?? []) {
+					if (row.file_key !== song.fileKey || row.version !== FEATURES_VERSION) continue;
+					out.set(measuredKey(song), measurementOf(row));
+				}
+			}
+		}
+		return out;
 	}
 
 	/**

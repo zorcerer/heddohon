@@ -343,10 +343,12 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
  * Indexes over columns in `ADDED_COLUMNS`, created after those: in the schema
  * above they would fail on a database from before the column.
  *
- * `plays_album_idx` serves `forgottenAlbums` in history.ts.
+ * `plays_album_idx` serves `forgottenAlbums` in history.ts, and
+ * `plays_artist_idx` serves the new-artist check there.
  */
 const LATER_INDEXES = `
 CREATE INDEX IF NOT EXISTS plays_album_idx ON plays(account_id, album_id, played_at);
+CREATE INDEX IF NOT EXISTS plays_artist_idx ON plays(account_id, (COALESCE(artist_id, artist)), played_at);
 `;
 
 function addColumnsSqlite(instance: Database.Database) {

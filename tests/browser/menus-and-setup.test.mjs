@@ -410,6 +410,38 @@ describe('picking several songs', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	test('a queue of 1,000 entries mounts only the rows near its scroll viewport', async () => {
+		subsonic.state.albumSongs = 1000;
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al20', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 20a', exact: true }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
+			const list = page.locator('aside.panel .queue-list');
+			await list.waitFor();
+			const mounted = await list.locator('.row').count();
+			assert.ok(mounted > 0 && mounted < 120, `${mounted} rows were mounted for a queue of 1,000`);
+
+			await list.evaluate((el) => (el.scrollTop = 500 * 60));
+			await page.waitForFunction(() =>
+				[...document.querySelectorAll('aside.panel .queue-list li[data-queue-index]')].some((li) => li.dataset.queueIndex === '500')
+			);
+			assert.equal(await list.evaluate((el) => el.scrollTop), 500 * 60, 'the window moved the scroll');
+			await list.locator('li[data-queue-index="500"] .row-grip').focus();
+			await page.keyboard.press('ArrowDown');
+			await page.waitForFunction(
+				() => document.querySelector('aside.panel .queue-list li[data-queue-index="501"] .row-grip') === document.activeElement
+			);
+		} finally {
+			subsonic.state.albumSongs = 2;
+			subsonic.state.audio = null;
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('on a phone a long press picks a row, a tap then picks another, and the bar sits above the dock', async () => {
 		subsonic.state.albumSongs = 4;
 		const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });

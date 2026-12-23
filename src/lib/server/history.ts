@@ -589,16 +589,37 @@ export async function listeningStats(
 			from,
 			to
 		),
-		// First heard: the earliest play over everything kept, not only the period.
-		database.all<{ id: string | null; name: string; plays: number; cover: string | null }>(
-			`SELECT MAX(artist_id) AS id, MAX(artist) AS name, COUNT(*) AS plays, MAX(cover_art) AS cover
-			 FROM plays WHERE account_id = ? AND artist IS NOT NULL
-			 GROUP BY ${artistKey} HAVING MIN(played_at) >= ? AND MIN(played_at) < ? ORDER BY COUNT(*) DESC, MAX(artist) LIMIT ${TOP}`,
-			accountId,
-			// Everything kept is new against nothing, so the whole history names none.
-			from > 0 ? from : Number.MAX_SAFE_INTEGER,
-			to
-		),
+		/*
+		 * First heard: artists with a play in the period and none before it,
+		 * then all their plays counted. The candidate keys come from the
+		 * period alone, and the earlier-play check uses `plays_artist_idx`;
+		 * the old query grouped every play the account had kept before looking
+		 * at `MIN(played_at)`. Everything kept is new against nothing, so from
+		 * zero names none without a query.
+		 */
+		from > 0
+			? database.all<{ id: string | null; name: string; plays: number; cover: string | null }>(
+					`SELECT MAX(p.artist_id) AS id, MAX(p.artist) AS name, COUNT(*) AS plays, MAX(p.cover_art) AS cover
+					 FROM (
+					   SELECT DISTINCT COALESCE(d.artist_id, d.artist) AS key
+					   FROM plays d
+					   WHERE d.account_id = ? AND d.artist IS NOT NULL AND d.played_at >= ? AND d.played_at < ?
+					     AND NOT EXISTS (
+					       SELECT 1 FROM plays e
+					       WHERE e.account_id = d.account_id
+					         AND COALESCE(e.artist_id, e.artist) = COALESCE(d.artist_id, d.artist)
+					         AND e.played_at < ?
+					     )
+					 ) fresh
+					 JOIN plays p ON p.account_id = ? AND COALESCE(p.artist_id, p.artist) = fresh.key AND p.artist IS NOT NULL
+					 GROUP BY fresh.key ORDER BY COUNT(*) DESC, MAX(p.artist) LIMIT ${TOP}`,
+					accountId,
+					from,
+					to,
+					from,
+					accountId
+				)
+			: Promise.resolve([] as { id: string | null; name: string; plays: number; cover: string | null }[]),
 		database.all<{ hour: number; plays: number; seconds: number | null }>(
 			`SELECT played_at / ${HOUR_MS} AS hour, COUNT(*) AS plays, SUM(duration) AS seconds FROM plays WHERE ${scope}
 			 GROUP BY played_at / ${HOUR_MS} ORDER BY hour`,

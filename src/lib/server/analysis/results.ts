@@ -12,7 +12,8 @@ import type { ReplayGain, Song } from '#lib/types.ts';
 import { config } from '../config';
 import { SoundIndex } from './similar.ts';
 import { fileKeyOf } from './source.ts';
-import { AnalysisStore } from './store.ts';
+import { AnalysisStore, measuredKey } from './store.ts';
+import type { Measurement, SongRef } from './store.ts';
 
 let results: AnalysisStore | null = null;
 
@@ -49,7 +50,7 @@ export const TARGET_LUFS = -18;
  */
 export function levelled(backend: string, song: Song): Song {
 	if (song.live) return song;
-	let measured: ReturnType<AnalysisStore['measuredOf']>;
+	let measured: Measurement | null;
 	try {
 		if (!config().analysis) return song;
 		measured = analysisStore().measuredOf({ backend, songId: song.id, fileKey: fileKeyOf(song) });
@@ -58,6 +59,41 @@ export function levelled(backend: string, song: Song): Song {
 		return song;
 	}
 	if (!measured) return song;
+	return withMeasurement(song, measured);
+}
+
+/**
+ * `levelled` for a list of songs: one batched lookup of the ones that are
+ * not live, so mapping a library of 2,500 favourites or a restored queue of
+ * 1,000 tracks does not query `analysis.db` once per song.
+ */
+export function levelledMany(backend: string, songs: Song[]): Song[] {
+	if (songs.length === 0) return songs;
+	let measured: Map<string, Measurement>;
+	const refs: SongRef[] = [];
+	const keys = new Map<Song, string>();
+	try {
+		if (!config().analysis) return songs;
+		for (const song of songs) {
+			if (song.live) continue;
+			const ref = { backend, songId: song.id, fileKey: fileKeyOf(song) };
+			refs.push(ref);
+			keys.set(song, measuredKey(ref));
+		}
+		measured = analysisStore().measuredMany(backend, refs);
+	} catch {
+		// A deployment still being set up, or a file that cannot be read: as unmeasured.
+		return songs;
+	}
+	if (measured.size === 0) return songs;
+	return songs.map((song) => {
+		const found = keys.has(song) ? measured.get(keys.get(song)!) : undefined;
+		return found ? withMeasurement(song, found) : song;
+	});
+}
+
+/** The song with what was measured of it, as `levelled` applies it. */
+function withMeasurement(song: Song, measured: Measurement): Song {
 	// Measured as the file is now: a "Sounds like this" mix can start from it (#323).
 	let next: Song = { ...song, analysed: true };
 	const loudness = measured.loudness;

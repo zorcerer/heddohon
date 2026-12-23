@@ -266,28 +266,46 @@ export async function savePage(
 	return null;
 }
 
+/** Plays read per page while walking the account's history newest first. */
+const RECENT_PAGE = 200;
+
 /**
  * The albums the account played last, newest first, one entry an album. An
  * album taken out of the list stays out until it is played again after that.
+ *
+ * Walked from the `(account_id, played_at)` index newest first in bounded
+ * pages, rather than aggregating every play the account has; a profile with
+ * eight cover slots asks for this list once per slot.
  */
 async function recentAlbums(
 	accountId: string,
 	hidden: Map<string, number>
 ): Promise<{ id: string; title: string; artist: string | null; coverArt: string | null }[]> {
-	const rows = await (await store()).all<{ id: string; title: string; artist: string | null; coverArt: string | null; last_played: number }>(
-		`SELECT album_id AS id, MAX(album) AS title, MAX(artist) AS artist, MAX(cover_art) AS "coverArt", MAX(played_at) AS last_played FROM plays
-		 WHERE account_id = ? AND album_id IS NOT NULL AND album IS NOT NULL
-		 GROUP BY album_id ORDER BY MAX(played_at) DESC LIMIT ?`,
-		accountId,
-		RECENT_COUNT + hidden.size
-	);
-	return rows
-		.filter((row) => {
+	const database = await store();
+	const seen = new Set<string>();
+	const albums: { id: string; title: string; artist: string | null; coverArt: string | null }[] = [];
+	for (let offset = 0; albums.length < RECENT_COUNT; ) {
+		const rows = await database.all<{ id: string; title: string; artist: string | null; coverArt: string | null; last_played: number }>(
+			`SELECT album_id AS id, album AS title, artist, cover_art AS "coverArt", played_at AS last_played FROM plays
+			 WHERE account_id = ? AND album_id IS NOT NULL AND album IS NOT NULL
+			 ORDER BY played_at DESC LIMIT ? OFFSET ?`,
+			accountId,
+			RECENT_PAGE,
+			offset
+		);
+		if (rows.length === 0) break;
+		offset += rows.length;
+		for (const row of rows) {
+			// The first row seen for an album is its latest play.
+			if (seen.has(row.id)) continue;
+			seen.add(row.id);
 			const at = hidden.get(row.id);
-			return at === undefined || Number(row.last_played) > at;
-		})
-		.slice(0, RECENT_COUNT)
-		.map(({ id, title, artist, coverArt }) => ({ id, title, artist, coverArt }));
+			if (at !== undefined && Number(row.last_played) <= at) continue;
+			albums.push({ id: row.id, title: row.title, artist: row.artist, coverArt: row.coverArt });
+			if (albums.length === RECENT_COUNT) break;
+		}
+	}
+	return albums;
 }
 
 async function topArtists(accountId: string): Promise<TopArtist[]> {

@@ -268,6 +268,30 @@
 	let queueList = $state<HTMLOListElement | null>(null);
 
 	/*
+	 * A long queue renders only the rows near its scroll viewport, with
+	 * spacer rows keeping its full height. Every row is 60px on both layouts
+	 * (`row` min-height, and the phone SwipeRow's height). While a drag is in
+	 * progress every row is mounted, so the row being carried past the edge
+	 * stays in the DOM and keeps its pointer capture.
+	 */
+	const QUEUE_ROW_HEIGHT = 60;
+	const QUEUE_OVERSCAN = 6;
+	const QUEUE_WINDOW = 60;
+	let queueScroll = $state(0);
+	let queueViewport = $state(0);
+
+	$effect(() => {
+		const list = queueList;
+		if (!player.queueOpen || !list) return;
+		queueScroll = list.scrollTop;
+		const measure = () => (queueViewport = list.clientHeight);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(list);
+		return () => observer.disconnect();
+	});
+
+	/*
 	 * A drag is followed with transforms and applied once, on release. The row
 	 * under the pointer moves with it and the rows it passes step aside by one
 	 * row height. The queue is not touched until the drop, so the player never
@@ -276,6 +300,25 @@
 	 */
 	let drag = $state<{ from: number; to: number; offset: number; startY: number; rowHeight: number } | null>(
 		null
+	);
+
+	const queueWindowed = $derived(player.queue.length > QUEUE_WINDOW && !drag);
+	const queueStart = $derived(
+		queueWindowed ? Math.min(Math.max(0, Math.floor(queueScroll / QUEUE_ROW_HEIGHT) - QUEUE_OVERSCAN), Math.max(0, player.queue.length - 1)) : 0
+	);
+	const queueEnd = $derived(
+		queueWindowed
+			? Math.min(
+					player.queue.length,
+					Math.max(queueStart, Math.ceil((queueScroll + Math.max(queueViewport, 600)) / QUEUE_ROW_HEIGHT) + QUEUE_OVERSCAN)
+				)
+			: player.queue.length
+	);
+	const queueRows = $derived(
+		Array.from({ length: Math.max(0, queueEnd - queueStart) }, (_, offset) => {
+			const index = queueStart + offset;
+			return { track: player.queue[index], index };
+		})
 	);
 
 	function rowShift(index: number): string | undefined {
@@ -329,9 +372,20 @@
 		event.preventDefault();
 		if (to < 0 || to >= player.queue.length) return;
 		player.move(index, to);
-		requestAnimationFrame(() => {
-			queueList?.querySelectorAll<HTMLButtonElement>('.row-grip')[to]?.focus();
-		});
+		const list = queueList;
+		if (list) {
+			const top = to * QUEUE_ROW_HEIGHT;
+			const bottom = top + QUEUE_ROW_HEIGHT;
+			if (top < list.scrollTop) list.scrollTop = top;
+			else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+			queueScroll = list.scrollTop;
+			// Let the moved row and any window change render, then focus it.
+			requestAnimationFrame(() => {
+				requestAnimationFrame(() => {
+					list.querySelector<HTMLButtonElement>(`li[data-queue-index="${to}"] .row-grip`)?.focus();
+				});
+			});
+		}
 	}
 
 	/*
@@ -454,9 +508,18 @@
 				<!-- Focusable, as the library and the lyrics are: with no scrollbar,
 				     the keyboard scrolls a long queue. -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-				<ol class="queue-list" tabindex="0" bind:this={queueList}>
-					{#each player.queue as track, index (queueKeys[index])}
+				<ol
+					class="queue-list"
+					tabindex="0"
+					bind:this={queueList}
+					onscroll={(event) => (queueScroll = (event.currentTarget as HTMLOListElement).scrollTop)}
+				>
+					{#if queueWindowed && queueStart > 0}
+						<li class="queue-spacer" aria-hidden="true" style:height={`${queueStart * QUEUE_ROW_HEIGHT}px`}></li>
+					{/if}
+					{#each queueRows as { track, index } (queueKeys[index])}
 						<li
+							data-queue-index={index}
 							animate:flip={{ duration: motion(DUR.state), easing: easeOut }}
 							class:dragged={drag?.from === index}
 							style:translate={rowShift(index)}
@@ -543,6 +606,9 @@
 							{/if}
 						</li>
 					{/each}
+					{#if queueWindowed && queueEnd < player.queue.length}
+						<li class="queue-spacer" aria-hidden="true" style:height={`${(player.queue.length - queueEnd) * QUEUE_ROW_HEIGHT}px`}></li>
+					{/if}
 				</ol>
 				{#if player.queue.length === 0}
 					<p class="queue-empty hh-muted">The queue is empty.</p>
@@ -1502,6 +1568,9 @@
 		margin: 0;
 		padding: 0;
 		overflow-y: auto;
+		/* The window replaces rows above the viewport; scroll anchoring would
+		   put that change back and carry the list to the end. */
+		overflow-anchor: none;
 		min-height: 0;
 		flex: 0 1 auto;
 	}
@@ -1511,6 +1580,11 @@
 	.queue-list > li {
 		position: relative;
 		transition: translate var(--dur-hover) var(--ease-out);
+	}
+
+	.queue-list > li.queue-spacer {
+		pointer-events: none;
+		transition: none;
 	}
 
 	.queue-list > li.dragged {

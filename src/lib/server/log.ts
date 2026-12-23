@@ -143,8 +143,9 @@ function emit(want: LogLevel, event: string, fields: LogFields = {}): void {
 
 	// And to the day's file. A directory that cannot be written turns the files
 	// off and says so once, on stderr, whatever the level.
-	const failed = writeLogFile(time, line);
-	if (failed) console.error(format('warn', 'log-file-failed', { detail: failed }).line);
+	writeLogFile(time, line, (failed) => {
+		console.error(format('warn', 'log-file-failed', { detail: failed }).line);
+	});
 }
 
 export const log = {

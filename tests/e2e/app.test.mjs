@@ -6015,6 +6015,15 @@ describe('log files', () => {
 	}
 	const start = (dataDir, env) =>
 		startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, dataDir, env: { HEDDOHON_LOG_LEVEL: 'info', ...env } });
+	/** Lines are appended asynchronously; wait for the write the check reads. */
+	async function until(check) {
+		const deadline = Date.now() + 5000;
+		while (!check()) {
+			if (Date.now() > deadline) return false;
+			await new Promise((done) => setTimeout(done, 20));
+		}
+		return true;
+	}
 
 	test('one file a day under the data directory, and files more than 7 days old are deleted', async () => {
 		const dataDir = seeded([3, 7, 8, 400]);
@@ -6022,11 +6031,16 @@ describe('log files', () => {
 		try {
 			const client = new Client(logged.url);
 			await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
+			const todayFile = join(dataDir, 'logs', `heddohon-${day(0)}.log`);
+			assert.ok(
+				await until(() => existsSync(todayFile) && readFileSync(todayFile, 'utf8').includes('signed-in username=testuser')),
+				'the signed-in line was not written'
+			);
 			assert.deepEqual(
 				readdirSync(join(dataDir, 'logs')).sort(),
 				[`heddohon-${day(0)}.log`, `heddohon-${day(3)}.log`, `heddohon-${day(7)}.log`, 'notes.txt'].sort()
 			);
-			const today = readFileSync(join(dataDir, 'logs', `heddohon-${day(0)}.log`), 'utf8');
+			const today = readFileSync(todayFile, 'utf8');
 			assert.match(today, / info  started .*logFiles=7d/);
 			assert.match(today, / info  signed-in username=testuser /);
 			// What the file holds is what the logger sent to stdout and stderr
@@ -6043,6 +6057,10 @@ describe('log files', () => {
 		const longer = seeded([8, 29, 31]);
 		const kept = await start(longer, { HEDDOHON_LOG_KEEP_DAYS: '30' });
 		try {
+			assert.ok(
+				await until(() => !existsSync(join(longer, 'logs', `heddohon-${day(31)}.log`))),
+				'a file past the kept days was not deleted'
+			);
 			assert.deepEqual(
 				readdirSync(join(longer, 'logs')).sort(),
 				[`heddohon-${day(0)}.log`, `heddohon-${day(8)}.log`, `heddohon-${day(29)}.log`, 'notes.txt'].sort()
