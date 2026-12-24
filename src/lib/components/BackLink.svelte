@@ -144,15 +144,15 @@
 		}
 
 		/*
-		 * Terminal has a line along the top of the page, and the way back is
+		 * Every theme has a line along the top of the page, and the way back is
 		 * in it, in a slot of its own before the path. The link below the line
-		 * is hidden there; the strip's own copy is hidden in the other themes.
+		 * is hidden there.
 		 */
-		:global([data-theme='terminal']) .back.chromeless:not(.bar) {
+		.back.chromeless:not(.bar) {
 			display: none;
 		}
 
-		:global([data-theme='terminal']) .back.bar.chromeless {
+		.back.bar.chromeless {
 			position: relative;
 			z-index: 2;
 			display: inline-flex;
@@ -166,7 +166,7 @@
 			font-size: 0.75rem;
 		}
 
-		:global([data-theme='terminal']) .back.bar.chromeless:hover {
+		.back.bar.chromeless:hover {
 			color: var(--text-strong);
 			background: var(--bg-hover);
 		}

@@ -646,6 +646,29 @@ describe('the settings tabs', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	test('marks each card with its scope and shows the autosave state', async () => {
+		const original = await (await context.request.get(`${app.url}/api/settings`)).json();
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings?tab=playback', { waitUntil: 'networkidle' });
+			const visibleScopes = () =>
+				page.locator('.group-head .scope').evaluateAll((nodes) => nodes.filter((n) => n.getClientRects().length > 0).map((n) => n.textContent.trim()));
+			assert.deepEqual(await visibleScopes(), ['This account', 'This account', 'This device']);
+			await page.goto(app.url + '/settings?tab=storage', { waitUntil: 'domcontentloaded' });
+			await page.getByRole('heading', { name: 'This server', exact: true }).waitFor();
+			const serverScopes = await visibleScopes();
+			assert.ok(serverScopes.includes('Server'), `scopes: ${serverScopes.join(', ')}`);
+
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			await autosaved(page, () => pick(select(page, 'gridSize'), original.gridSize === 'roomy' ? 'compact' : 'roomy'));
+			await page.locator('.save-state').filter({ hasText: 'Saved.' }).waitFor();
+		} finally {
+			await context.request.patch(`${app.url}/api/settings`, { data: { gridSize: original.gridSize }, headers: { origin: app.url } });
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('show one group at a time, switch without reloading, and save the fields on other tabs', async () => {
 		await context.request.patch(`${app.url}/api/settings`, {
 			headers: { origin: app.url },

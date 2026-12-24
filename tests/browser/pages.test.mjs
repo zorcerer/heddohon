@@ -771,6 +771,7 @@ describe('instant mix', () => {
 			// The mix starts with the track it is made from, and the queue is the mix.
 			await page.waitForFunction(() => document.querySelector('aside.panel button[aria-label^="Queue"] .count')?.textContent === '5', null, { timeout: 5000 });
 			// Not among the track's details any more.
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
 			await page.getByRole('button', { name: 'Track details' }).click();
 			assert.equal(await page.locator('aside.panel .facts button.mix, aside.panel .details button.mix').count(), 0);
 		} finally {
@@ -1228,6 +1229,27 @@ describe('playing across page changes', () => {
 
 	after(() => {
 		subsonic.state.audio = null;
+	});
+
+	test('on a wide screen, the rail links the Library hub and expands to show its labels', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			const rail = page.locator('nav.rail');
+			await rail.getByRole('link', { name: 'Library', exact: true }).waitFor();
+			const label = rail.locator('a[href="/albums"] .nav-label');
+			assert.ok((await label.boundingBox()).width <= 1, 'the labels are shown while collapsed');
+			await rail.getByRole('button', { name: 'Expand navigation' }).click();
+			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('expanded'));
+			assert.ok((await label.boundingBox()).width > 20, 'the labels did not show when expanded');
+			await rail.getByRole('button', { name: 'Collapse navigation' }).click();
+			await page.waitForFunction(() => !document.querySelector('nav.rail')?.classList.contains('expanded'));
+			assert.ok((await label.boundingBox()).width <= 1, 'the labels stayed after collapsing');
+		} finally {
+			await page.evaluate(() => localStorage.removeItem('heddohon:rail-expanded')).catch(() => undefined);
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
 	});
 
 	test('on a wide screen, through the rail and by cards', async () => {

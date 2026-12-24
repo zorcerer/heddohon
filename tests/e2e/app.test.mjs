@@ -2594,7 +2594,7 @@ describe('listening history', () => {
 
 	test('Recently played, Your listening and Recap are tabs of each other, under History on the rail', async () => {
 		// The tab open is the segment's checked radio.
-		const current = (html) => /aria-label="Listening history"[\s\S]*?aria-checked="true"[^>]*>(?:<!--[^>]*-->|\s)*([^<]+?)\s*(?:<!--|<)/.exec(html)?.[1];
+		const current = (html) => /aria-label="Listening history"[\s\S]*?aria-checked="true"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1].replace(/<!--[\s\S]*?-->/g, '').trim();
 		const rail = (html) => /class="link[^"]*" href="[^"]*" aria-current="page"[^>]*>[\s\S]*?hh-visually-hidden">([^<]+)</.exec(html)?.[1];
 		for (const [path, tab] of [['/history', 'Recently played'], ['/stats', 'Your listening'], ['/stats/recap', 'Recap']]) {
 			const { html } = await user.page(path);

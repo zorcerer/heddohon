@@ -316,9 +316,9 @@
 	);
 
 	function choose(item: Extract<Item, { kind: 'action' }>) {
-		// Closed first: an action that opens a dialog moves the focus there, and
-		// the menu's own return of it would take it back.
-		if (!item.stays) contextMenu.close();
+		// Closed first, returning focus to the key it opened from: an action that
+		// opens a dialog then has that key to return to when the dialog closes.
+		if (!item.stays) contextMenu.close(true);
 		void item.run();
 	}
 

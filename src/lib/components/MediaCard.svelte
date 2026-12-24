@@ -64,6 +64,43 @@
 	 * before the sleeve is captured.
 	 */
 	let art = $state<HTMLDivElement | null>(null);
+	let card = $state<HTMLAnchorElement | null>(null);
+
+	/*
+	 * A finger held on a card opens its menu, as the row's `...` button does on
+	 * a phone. The browser's callout and the click that may follow are dropped.
+	 */
+	let press: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+	let swallowClick = false;
+	const LONG_PRESS_MS = 450;
+
+	function pressDown(event: PointerEvent) {
+		if (event.pointerType === 'mouse' || !album || !card) return;
+		pressUp();
+		swallowClick = false;
+		press = {
+			id: event.pointerId,
+			x: event.clientX,
+			y: event.clientY,
+			timer: setTimeout(() => {
+				if (!press || !card || !album) return;
+				press = null;
+				swallowClick = true;
+				contextMenu.openFrom(card, { kind: 'album', album });
+			}, LONG_PRESS_MS)
+		};
+	}
+
+	function pressMove(event: PointerEvent) {
+		if (!press || event.pointerId !== press.id) return;
+		if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) pressUp();
+	}
+
+	function pressUp() {
+		if (press) clearTimeout(press.timer);
+		press = null;
+	}
+
 	function tilt(event: PointerEvent) {
 		if (!art || event.pointerType !== 'mouse' || portrait) return;
 		const box = art.getBoundingClientRect();
@@ -92,6 +129,12 @@
 	 * opening in a new tab keeps working.
 	 */
 	function open(event: MouseEvent) {
+		if (swallowClick) {
+			swallowClick = false;
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
 		if (!transitionId) return;
 		if (event.defaultPrevented) return;
 		if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -109,6 +152,7 @@
 <!-- Album cards fetch the album page's cover size on the way in; see
      `warmAlbumCover`. -->
 <a
+	bind:this={card}
 	class="card hh-media-card"
 	class:portrait
 	class:launching
@@ -116,8 +160,16 @@
 	onclick={open}
 	onpointerenter={warm}
 	onfocusin={warm}
-	onpointerdown={warm}
-	onpointermove={tilt}
+	onpointerdown={(event) => {
+		warm();
+		pressDown(event);
+	}}
+	onpointermove={(event) => {
+		pressMove(event);
+		tilt(event);
+	}}
+	onpointerup={pressUp}
+	onpointercancel={pressUp}
 	onpointerleave={untilt}
 	oncontextmenu={album ? (event) => contextMenu.open(event, { kind: 'album', album }) : undefined}
 >
@@ -167,6 +219,14 @@
 		gap: var(--space-3);
 		padding: var(--space-2) var(--space-2) var(--space-3);
 		border-radius: var(--r-md);
+	}
+
+	@media (pointer: coarse) {
+		.card {
+			-webkit-touch-callout: none;
+			-webkit-user-select: none;
+			user-select: none;
+		}
 	}
 
 	/* The record slides out past the card's box, so hovering raises the whole

@@ -71,6 +71,16 @@ const OPEN_STALL_MS = 40_000;
 const SKIP_LIMIT = 3;
 /** How long a passing message stays on the player. */
 const NOTICE_MS = 5000;
+
+/** A queue as it was before a removal, for the notice's Undo. */
+interface QueueSnapshot {
+	queue: Song[];
+	index: number;
+	shuffle: boolean;
+	unshuffled: string[] | null;
+	position: number;
+	playing: boolean;
+}
 const RECONNECTING = 'Reconnecting';
 const STREAM_LOST = 'The stream stopped. Press play to try again';
 const BUSY = 'Music server is busy, retrying';
@@ -234,6 +244,8 @@ class Player {
 	error = $state<string | null>(null);
 	/** A passing message: reconnecting, a track skipped, tracks queued. */
 	notice = $state<string | null>(null);
+	/** A button on the notice, for what can be put back. */
+	noticeAction = $state<{ label: string; run: () => void } | null>(null);
 	/**
 	 * Whether tracks play as karaoke, their vocals turned down by the server
 	 * (`/api/karaoke`), until it is switched off. For this tab only, and not
@@ -778,13 +790,46 @@ class Player {
 		this.#persist();
 	}
 
+	#snapshot(): QueueSnapshot {
+		return {
+			queue: [...this.queue],
+			index: this.index,
+			shuffle: this.shuffle,
+			unshuffled: this.#unshuffledIds ? [...this.#unshuffledIds] : null,
+			position: this.currentTime,
+			playing: this.engaged
+		};
+	}
+
+	#undoNotice(text: string, snapshot: QueueSnapshot, reload: boolean) {
+		this.#say(text, 8000, {
+			label: 'Undo',
+			run: () => {
+				this.queue = snapshot.queue;
+				this.index = snapshot.index;
+				this.shuffle = snapshot.shuffle;
+				this.#unshuffledIds = snapshot.unshuffled;
+				this.#invalidatePreload();
+				this.#persist();
+				if (reload) {
+					this.#pendingSeek = snapshot.position;
+					this.engaged = snapshot.playing;
+					void this.#loadCurrent(snapshot.playing, snapshot.position > 1);
+				}
+			}
+		});
+	}
+
 	removeAt(position: number) {
 		if (position < 0 || position >= this.queue.length) return;
+		const snapshot = this.#snapshot();
 		const wasCurrent = position === this.index;
+		const title = this.queue[position]?.title ?? 'Track';
 		this.queue = this.queue.filter((_, i) => i !== position);
 		if (this.queue.length === 0) {
 			this.stop();
 			this.#persist();
+			this.#undoNotice(`Removed ${title}`, snapshot, true);
 			return;
 		}
 		if (position < this.index) this.index -= 1;
@@ -794,6 +839,7 @@ class Player {
 		}
 		this.#invalidatePreload();
 		this.#persist();
+		this.#undoNotice(`Removed ${title}`, snapshot, wasCurrent);
 	}
 
 	/**
@@ -808,13 +854,16 @@ class Player {
 			this.removeAt([...gone][0]);
 			return;
 		}
+		const snapshot = this.#snapshot();
 		const wasCurrent = gone.has(this.index);
 		const before = [...gone].filter((position) => position < this.index).length;
 		const kept = this.queue.filter((_, i) => !gone.has(i));
+		const count = gone.size;
 		if (kept.length === 0) {
 			this.queue = kept;
 			this.stop();
 			this.#persist();
+			this.#undoNotice(`Removed ${count} tracks`, snapshot, true);
 			return;
 		}
 		this.queue = kept;
@@ -822,6 +871,7 @@ class Player {
 		if (wasCurrent) void this.#loadCurrent(this.engaged);
 		this.#invalidatePreload();
 		this.#persist();
+		this.#undoNotice(`Removed ${count} tracks`, snapshot, wasCurrent);
 	}
 
 	/**
@@ -855,12 +905,16 @@ class Player {
 	}
 
 	clearQueue() {
+		if (this.queue.length === 0) return;
+		const snapshot = this.#snapshot();
+		const count = this.queue.length;
 		this.stop();
 		this.queue = [];
 		this.index = 0;
 		this.shuffle = false;
 		this.#unshuffledIds = null;
 		this.#persist();
+		this.#undoNotice(count === 1 ? 'Cleared 1 track' : `Cleared ${count} tracks`, snapshot, true);
 	}
 
 	async jumpTo(position: number) {
@@ -1604,7 +1658,10 @@ class Player {
 		if (this.#recoveryTimer !== null) clearTimeout(this.#recoveryTimer);
 		this.#recoveryTimer = null;
 		this.#disarmStall();
-		if (this.notice === RECONNECTING || this.notice === BUSY) this.notice = null;
+		if (this.notice === RECONNECTING || this.notice === BUSY) {
+			this.notice = null;
+			this.noticeAction = null;
+		}
 	}
 
 	/** Lets go of a seek waiting for a whole transcode, and of its spinner. */
@@ -1726,13 +1783,21 @@ class Player {
 		if (this.#noticeTimer) clearTimeout(this.#noticeTimer);
 		this.#noticeTimer = null;
 		this.notice = null;
+		this.noticeAction = null;
 	}
 
 	/** Shows a passing message, for `ms` or until it is taken away with 0. */
-	#say(text: string, ms = NOTICE_MS) {
+	#say(text: string, ms = NOTICE_MS, action: { label: string; run: () => void } | null = null) {
 		if (this.#noticeTimer) clearTimeout(this.#noticeTimer);
-		this.#noticeTimer = ms > 0 ? setTimeout(() => (this.notice = null), ms) : null;
+		this.#noticeTimer =
+			ms > 0
+				? setTimeout(() => {
+						this.notice = null;
+						this.noticeAction = null;
+					}, ms)
+				: null;
 		this.notice = text;
+		this.noticeAction = action;
 	}
 
 	#clearFadeTimer() {

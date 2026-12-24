@@ -1,6 +1,7 @@
 /**
- * Terminal's command line (`CommandLine.svelte`): `play kind of blue`,
- * `queue artist:miles`, `seek 1:30`, `cd albums`, `theme paper`.
+ * The quick search and command line (`CommandLine.svelte`): `play kind of
+ * blue`, `queue artist:miles`, `seek 1:30`, `cd albums`, `theme paper`, or
+ * plain words to search the library. It opens in every theme.
  *
  * Every command does what a button or a page already does here, through the
  * same calls, so the line reaches nothing an account could not reach with the
@@ -13,6 +14,7 @@ import { player } from './player.svelte';
 import { EQ_PRESETS, processing } from './processing.svelte';
 import { ratingOf, setRating } from './ratings.svelte';
 import { SCHEMES } from '../commands.ts';
+import { shortcutSheet } from './quick-open.svelte.ts';
 import type { Album, Artist, SearchResults, Song } from '#lib/types.ts';
 
 export { SCHEMES } from '../commands.ts';
@@ -410,6 +412,17 @@ export const COMMANDS: Command[] = [
 		}
 	},
 	{
+		name: 'shortcuts',
+		aliases: ['keys'],
+		usage: 'shortcuts',
+		help: 'Shows the keyboard shortcuts.',
+		takes: null,
+		async run() {
+			shortcutSheet.show();
+			return 'keyboard shortcuts';
+		}
+	},
+	{
 		name: 'search',
 		aliases: ['find'],
 		usage: 'search <words>',
@@ -447,7 +460,7 @@ export const COMMANDS: Command[] = [
 	{
 		name: 'theme',
 		usage: 'theme <terminal|liquid|paper|phosphor>',
-		help: "Changes the theme. The command line is Terminal's, and goes with it.",
+		help: 'Changes the theme.',
 		takes: 'theme',
 		async run(arg) {
 			const theme = arg.trim().toLowerCase();

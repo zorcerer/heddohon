@@ -4,11 +4,13 @@
 
 	let {
 		title,
+		count = null,
 		href = null,
 		actions,
 		level = 2
 	}: {
 		title: string;
+		count?: string | number | null;
 		href?: string | null;
 		actions?: Snippet;
 		/** A page's own title is its one h1; section headings under it are h2. */
@@ -36,6 +38,9 @@
 		{:else}
 			<h2>{title}</h2>
 		{/if}
+		{#if count !== null && count !== undefined}
+			<span class="count hh-numeric hh-muted">{count}</span>
+		{/if}
 	</div>
 
 	<span class="rule" aria-hidden="true"></span>
@@ -54,10 +59,16 @@
 	}
 
 	.titles {
-		display: grid;
-		gap: 0.1rem;
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
 		min-width: 0;
 		flex: none;
+	}
+
+	.count {
+		font-size: 0.8125rem;
+		white-space: nowrap;
 	}
 
 	.link {

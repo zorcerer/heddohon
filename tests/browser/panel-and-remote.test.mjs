@@ -344,7 +344,8 @@ describe('playback on another browser', () => {
 			await desktop.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused), null, { timeout: 5000 });
 
 			await phone.goto(remoteApp.url + '/', { waitUntil: 'load' });
-			const devices = phone.getByRole('button', { name: /^Devices/ });
+			await phone.locator('aside.panel .tools button[aria-label="More"]').click();
+			const devices = phone.locator('aside.panel [role="group"][aria-label="More"]').getByRole('button', { name: /^Devices/ });
 			await devices.waitFor({ timeout: 5000 });
 			await devices.click();
 			const dialog = phone.locator('dialog.devices');
@@ -381,7 +382,8 @@ describe('playback on another browser', () => {
 			// An app that says a track started and nothing more. The browsers of
 			// the tests before this one are still open, and listed below it.
 			assert.equal((await report('playing', 0)).status, 200);
-			const devices = page.getByRole('button', { name: /^Devices/ });
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
+			const devices = page.locator('aside.panel [role="group"][aria-label="More"]').getByRole('button', { name: /^Devices/ });
 			await devices.waitFor({ timeout: 5000 });
 			await devices.click();
 			const app = page.locator('dialog.devices li.peer').filter({ hasText: 'another app' });
@@ -423,7 +425,8 @@ describe('playback on another browser', () => {
 			await titleIs(phone, 'Song 8a');
 
 			// Every other browser of the account is listed; this one is the newest.
-			await phone.getByRole('button', { name: /^Devices/ }).click();
+			await phone.locator('aside.panel .tools button[aria-label="More"]').click();
+			await phone.locator('aside.panel [role="group"][aria-label="More"]').getByRole('button', { name: /^Devices/ }).click();
 			const peer = phone.locator('dialog.devices li.peer').first();
 			await peer.getByRole('button', { name: 'Play this queue there' }).click();
 			await titleIs(desktop, 'Song 8a');
@@ -555,7 +558,8 @@ describe('playback on another browser', () => {
 			await hostPage.getByRole('button', { name: 'Play Song 17a', exact: true }).click();
 			await hostPage.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused), null, { timeout: 5000 });
 
-			await hostPage.getByRole('button', { name: 'Share a link to this song' }).click();
+			await hostPage.locator('aside.panel .tools button[aria-label="More"]').click();
+			await hostPage.locator('aside.panel .more').getByRole('button', { name: 'Share', exact: true }).click();
 			await hostPage.getByRole('button', { name: 'Listen together' }).click();
 			const field = hostPage.getByRole('textbox', { name: 'Listen-together link' });
 			await field.waitFor({ timeout: 5000 });
@@ -673,7 +677,8 @@ describe('playback on another browser', () => {
 			await hostPage.goto(remoteApp.url + '/albums/al17', { waitUntil: 'load' });
 			await hostPage.getByRole('button', { name: 'Play Song 17a', exact: true }).click();
 			await hostPage.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused), null, { timeout: 5000 });
-			await hostPage.getByRole('button', { name: 'Share a link to this song' }).click();
+			await hostPage.locator('aside.panel .tools button[aria-label="More"]').click();
+			await hostPage.locator('aside.panel .more').getByRole('button', { name: 'Share', exact: true }).click();
 			await hostPage.getByRole('button', { name: 'Listen together' }).click();
 			const field = hostPage.getByRole('textbox', { name: 'Listen-together link' });
 			await field.waitFor({ timeout: 5000 });
