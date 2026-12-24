@@ -104,6 +104,9 @@ describe('Terminal, a theme', () => {
 		try {
 			await page.goto(app.url + '/albums', { waitUntil: 'networkidle' });
 			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('measured'));
+			// An active tool to read: the queue is one of the row's keys.
+			await page.locator('aside.panel .tools button[aria-label^="Queue"]').click();
+			await page.waitForFunction(() => document.querySelector('aside.panel .tools .tool.on')?.getAnimations().length === 0);
 			const read = () =>
 				page.evaluate(() => {
 					const root = document.documentElement;
@@ -267,7 +270,7 @@ describe('Terminal, a theme', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('the line along the top of the page says where it is, in Terminal alone and not on a phone', async () => {
+	test('the line along the top of the page says where it is, in every theme and not on a phone', async () => {
 		await settings({ theme: 'terminal' });
 		const { page, problems } = await watchedPage();
 		const strip = page.locator('main.content > nav.strip');
@@ -310,8 +313,9 @@ describe('Terminal, a theme', () => {
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await settings({ theme: 'dark' });
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
-			assert.equal(await strip.isVisible(), false, 'the line is shown in Liquid');
-			assert.equal(await page.locator('main.content > a.back').isVisible(), true, 'Liquid lost the Back link below the line');
+			assert.ok(await strip.isVisible(), 'the line is not shown in Liquid');
+			assert.equal((await strip.locator('.path').textContent()).replace(/\s+/g, ''), `~/albums/${slug}`);
+			assert.ok(await strip.getByRole('button', { name: 'Command line' }).isVisible(), 'Liquid has no command button');
 		} finally {
 			await liquid();
 			await page.close();
@@ -904,7 +908,8 @@ describe('Terminal, a theme', () => {
 			assert.equal(await tile.locator('.thumb').evaluate((el) => getComputedStyle(el, '::before').display), 'none', 'the cover still casts a glow');
 
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
-			await page.locator('.track').first().getByRole('button', { name: 'Add Song 1a to a playlist' }).click();
+			await page.locator('.track').first().getByRole('button', { name: 'More for Song 1a' }).click();
+			await page.getByRole('menuitem', { name: 'Add to playlist…' }).click();
 			const row = page.locator('dialog.picker .row').first();
 			await row.hover();
 			await page.waitForTimeout(400);
@@ -957,11 +962,11 @@ describe('Terminal, a theme', () => {
 			await page.keyboard.press('Enter');
 			await page.getByRole('status').filter({ hasText: 'volume 40' }).waitFor();
 
-			// A line that is not a command keeps the line open with why.
+			// Plain words that are not a command search the library instead.
 			await page.keyboard.press(':');
 			await field.pressSequentially('frobnicate');
 			await page.keyboard.press('Enter');
-			await page.getByRole('alert').filter({ hasText: 'frobnicate: no such command' }).waitFor();
+			await page.getByRole('alert').filter({ hasText: 'Nothing in the library matches "frobnicate"' }).waitFor();
 			await page.keyboard.press('Escape');
 			assert.equal(await field.count(), 0);
 			assert.equal(await button.evaluate((node) => node.classList.contains('fresh')), false, 'the button still asks to be found');
@@ -1027,15 +1032,63 @@ describe('Terminal, a theme', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('the command line is Terminal\'s alone', async () => {
+	test('the shortcuts sheet opens on ?, and Q, L and M work in any theme', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.locator('body').focus();
+			await page.keyboard.press('?');
+			const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+			await sheet.waitFor({ state: 'visible' });
+			assert.ok((await sheet.textContent()).includes('Play or pause'));
+			await page.keyboard.press('Escape');
+			await sheet.waitFor({ state: 'hidden' });
+
+			// L opens the lyrics and the same key closes them; Q opens the queue.
+			await page.keyboard.press('l');
+			await page.locator('aside.panel .lyrics-layer').waitFor();
+			await page.keyboard.press('l');
+			await page.locator('aside.panel .lyrics-layer').waitFor({ state: 'detached' });
+			await page.keyboard.press('q');
+			await page.locator('aside.panel .queue').waitFor();
+			await page.keyboard.press('q');
+			await page.locator('aside.panel .queue').waitFor({ state: 'detached' });
+
+			// M mutes and unmutes: the volume fold's key changes its name.
+			const mute = page.locator('aside.panel .volume button[aria-label="Mute"]');
+			await mute.waitFor();
+			await page.keyboard.press('m');
+			await page.locator('aside.panel .volume button[aria-label="Unmute"]').waitFor();
+			await page.keyboard.press('m');
+			await mute.waitFor();
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('the command line and quick search open in every theme', async () => {
 		const { page } = await watchedPage();
 		try {
 			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
-			await page.keyboard.press(':');
-			// In the DOM at all: the strip is hidden outside Terminal, and a line open
-			// in it would hold the focus out of sight.
-			assert.equal(await page.locator('input[aria-label="Command"]').count(), 0);
-			assert.equal(await page.getByRole('button', { name: 'Command line' }).isVisible(), false);
+			await page.keyboard.press('/');
+			const field = page.getByRole('combobox', { name: 'Command' });
+			await field.waitFor();
+			// Plain words show library results, taken on Enter.
+			await field.pressSequentially('Album 4');
+			await page.getByRole('option').first().waitFor();
+			await page.keyboard.press('Enter');
+			await page.waitForURL(/\/albums\/al4$/);
+			await field.waitFor({ state: 'detached' });
+
+			// The path strip's button opens the same panel in Liquid.
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			const button = page.getByRole('button', { name: 'Command line' });
+			await button.waitFor();
+			await button.click();
+			await field.waitFor();
+			await page.keyboard.press('Escape');
+			assert.equal(await field.count(), 0);
 		} finally {
 			await page.close();
 		}

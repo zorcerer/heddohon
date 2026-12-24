@@ -102,6 +102,71 @@ describe('the menu on a right click', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	test('a track row keeps the heart and one More key, and clearing the queue can be undone', async () => {
+		subsonic.state.albumSongs = 4;
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 1a', exact: true }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			const row = page.locator('.track', { hasText: 'Song 1a' }).first();
+			await row.hover();
+			assert.equal(await row.getByRole('button', { name: 'Add Song 1a to the queue' }).count(), 0, 'the row still has an inline queue key');
+			const keys = await row.locator('.actions button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') || el.textContent.trim()));
+			assert.equal(keys.length, 2, `the row has ${keys.length} keys`);
+			await row.getByRole('button', { name: 'More for Song 1a' }).click();
+			await page.getByRole('menu').getByRole('menuitem', { name: 'Add to queue', exact: true }).waitFor();
+			await page.keyboard.press('Escape');
+
+			// Clearing the queue leaves an Undo that brings its entries back.
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
+			await page.locator('aside.panel .queue-clear').click();
+			await page.locator('aside.panel .queue-empty').waitFor();
+			await page.getByRole('status').filter({ hasText: 'Cleared 4 tracks' }).waitFor();
+			await page.getByRole('button', { name: 'Undo', exact: true }).click();
+			await page.locator('aside.panel .queue-list .row').first().waitFor();
+			assert.equal(await page.locator('aside.panel .queue-list .row').count(), 4);
+		} finally {
+			subsonic.state.albumSongs = 2;
+			subsonic.state.audio = null;
+			await page.evaluate(() => [...document.querySelectorAll('audio')].forEach((a) => a.pause())).catch(() => undefined);
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('a card answers a long press with its menu, and the collapsed player still plays and pauses', async () => {
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums', { waitUntil: 'networkidle' });
+			const card = page.locator('main a.card[href="/albums/al1"]').first();
+			await card.dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 100, button: 0 });
+			await page.getByRole('menu').waitFor({ timeout: 3000 });
+			await card.dispatchEvent('pointerup', { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 100 });
+			await page.keyboard.press('Escape');
+
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 1a', exact: true }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			await page.getByRole('button', { name: 'Hide the player', exact: true }).click();
+			await page.waitForFunction(() => !document.querySelector('.app').classList.contains('player-open'));
+			const gripPlay = page.locator('#player-grip .grip-play');
+			await page.locator('#player-grip .grip-play[aria-label="Pause"]').waitFor();
+			await gripPlay.click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].every((a) => a.paused));
+			await page.locator('#player-grip .grip-play[aria-label="Play"]').waitFor();
+			await gripPlay.click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused));
+		} finally {
+			subsonic.state.audio = null;
+			await page.evaluate(() => [...document.querySelectorAll('audio')].forEach((a) => a.pause())).catch(() => undefined);
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('the menu key opens it on a focused row, the arrow keys move in it, and Escape returns the focus', async () => {
 		const { page, problems } = await watchedPage();
 		try {
@@ -883,6 +948,7 @@ describe("a song's sound in Track details", () => {
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 2a');
 			// Nothing is asked for until the details are open.
 			assert.deepEqual(asked, []);
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
 			await page.getByRole('button', { name: 'Track details' }).click();
 			const facts = page.locator('aside.panel .facts');
 			await facts.getByText('124 BPM').waitFor();

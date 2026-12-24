@@ -5,8 +5,8 @@
 	import MediaCard from '#lib/components/MediaCard.svelte';
 	import MediaGrid from '#lib/components/MediaGrid.svelte';
 	import Pager from '#lib/components/Pager.svelte';
-	import SectionHeader from '#lib/components/SectionHeader.svelte';
 	import SortChips from '#lib/components/SortChips.svelte';
+	import ListHeader from '#lib/components/ListHeader.svelte';
 	import Segment from '#lib/components/Segment.svelte';
 	import TrackList from '#lib/components/TrackList.svelte';
 	import Busy from '#lib/components/Busy.svelte';
@@ -106,7 +106,7 @@
 </svelte:head>
 
 <div class="page">
-	<SectionHeader title="Favourites" level={1}>
+	<ListHeader title="Favourites" count={shown ? shown.counts[shown.tab].toLocaleString() : null}>
 		{#snippet actions()}
 			{#if pageSongs.length > 0}
 				<button class="hh-button hh-button--primary" onclick={() => player.playNow(pageSongs)}>
@@ -115,7 +115,27 @@
 				</button>
 			{/if}
 		{/snippet}
-	</SectionHeader>
+		{#snippet toolbar()}
+			{#if shown && shown.counts.songs + shown.counts.albums + shown.counts.artists > 0}
+				<Segment
+					items={shown.tabs
+						.filter((tab) => shown.counts[tab] > 0)
+						.map((tab) => ({ value: tab, label: `${LABELS[tab]} ${shown.counts[tab].toLocaleString()}`, href: tabHref(tab) }))}
+					value={shown.tab}
+					label="Favourite type"
+				/>
+				{#if shown.counts[shown.tab] > 1}
+					<SortChips
+						sorts={shown.sorts}
+						active={shown.sort}
+						labels={SORT_LABELS}
+						href={sortHref}
+						label="Sort favourites"
+					/>
+				{/if}
+			{/if}
+		{/snippet}
+	</ListHeader>
 
 	{#if !shown}
 		<div class="waiting" role="status" aria-label={failed ? 'The music server did not answer' : 'Loading favourites'}>
@@ -131,25 +151,6 @@
 			<h2>No favourites yet</h2>
 		</div>
 	{:else}
-		<div class="bar">
-			<Segment
-				items={shown.tabs
-					.filter((tab) => shown.counts[tab] > 0)
-					.map((tab) => ({ value: tab, label: `${LABELS[tab]} ${shown.counts[tab].toLocaleString()}`, href: tabHref(tab) }))}
-				value={shown.tab}
-				label="Favourite type"
-			/>
-			{#if shown.counts[shown.tab] > 1}
-				<SortChips
-					sorts={shown.sorts}
-					active={shown.sort}
-					labels={SORT_LABELS}
-					href={sortHref}
-					label="Sort favourites"
-				/>
-			{/if}
-		</div>
-
 		{#if shown.songs}
 			<TrackList songs={shown.songs.items} variant="artwork" showAlbum />
 			<Pager {...shown.songs} href={pageHref} label="Favourite track pages" noun="tracks" />
@@ -190,16 +191,6 @@
 		display: grid;
 		gap: var(--space-4);
 		max-width: var(--grid-max);
-	}
-
-	.bar {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: var(--space-2);
-		border-bottom: 1px solid var(--border-hairline);
-		padding-bottom: var(--space-2);
 	}
 
 	.waiting {

@@ -454,9 +454,10 @@ describe('dialogs from the keyboard', () => {
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
 			const row = page.locator('main .track').first();
 
-			const pickerOpener = row.getByRole('button', { name: 'Add Song 1a to a playlist' });
+			const pickerOpener = row.getByRole('button', { name: 'More for Song 1a' });
 			await pickerOpener.focus();
 			await page.keyboard.press('Enter');
+			await page.getByRole('menuitem', { name: 'Add to playlist…' }).click();
 			const picker = page.locator('dialog.picker');
 			await picker.waitFor({ state: 'visible' });
 			assert.equal(await page.getByRole('dialog', { name: /Add .* to a playlist/ }).count(), 1);
@@ -473,9 +474,10 @@ describe('dialogs from the keyboard', () => {
 			await picker.waitFor({ state: 'hidden' });
 			assert.ok(await pickerOpener.evaluate((el) => el === document.activeElement), 'the playlist picker did not return the focus');
 
-			const shareOpener = row.getByRole('button', { name: 'Share a link to Song 1a' });
+			const shareOpener = row.getByRole('button', { name: 'More for Song 1a' });
 			await shareOpener.focus();
 			await page.keyboard.press('Enter');
+			await page.getByRole('menuitem', { name: 'Share…' }).click();
 			const share = page.locator('dialog.share');
 			await share.waitFor({ state: 'visible' });
 			assert.equal(await page.getByRole('dialog', { name: 'Song 1a' }).count(), 1);

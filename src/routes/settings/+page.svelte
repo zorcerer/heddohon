@@ -208,6 +208,8 @@
 	}
 
 	let saving = $state(false);
+	/** Autosave status for Appearance and Playback: pending, saving, saved or failed. */
+	let saveState = $state<'idle' | 'pending' | 'saving' | 'saved' | 'failed'>('idle');
 	let clearing = $state(false);
 	let clearingHistory = $state(false);
 
@@ -863,9 +865,12 @@
 
 	$effect(() => {
 		const now = JSON.stringify(settings);
-		if (now === sent || saving) return;
+		if (now === sent) return;
+		if (saving) return;
+		saveState = 'pending';
 		const timer = setTimeout(() => {
 			sent = now;
+			saveState = 'saving';
 			saveForm?.requestSubmit();
 		}, 400);
 		return () => clearTimeout(timer);
@@ -1086,6 +1091,15 @@
 					{/each}
 				</nav>
 			{/if}
+			{#if saveState !== 'idle'}
+				<p class="save-state hh-muted" role="status" aria-live="polite">
+					{saveState === 'failed'
+						? 'Settings were not saved.'
+						: saveState === 'saved'
+							? 'Saved.'
+							: 'Saving…'}
+				</p>
+			{/if}
 		</div>
 
 		<div class="body" bind:this={settingsBody}>
@@ -1103,13 +1117,20 @@
 				hidden={shown !== 'appearance' && shown !== 'playback'}
 				use:enhance={() => {
 					saving = true;
+					saveState = 'saving';
 					return async ({ update }) => {
-						await update({ reset: false });
-						// The action returns only this page's data. Settings also drive the
-						// layout (theme, grid density, player behaviour), so the layout load
-						// re-runs.
-						await refreshAll();
-						saving = false;
+						try {
+							await update({ reset: false });
+							// The action returns only this page's data. Settings also drive the
+							// layout (theme, grid density, player behaviour), so the layout load
+							// re-runs.
+							await refreshAll();
+							saveState = 'saved';
+						} catch {
+							saveState = 'failed';
+						} finally {
+							saving = false;
+						}
 					};
 				}}
 			>
@@ -1225,6 +1246,7 @@
 				<section class="hh-card hh-glass group" id="playback" data-settings-tab="playback" hidden={shown !== 'playback'}>
 					<div class="group-head">
 						<h2>Playback</h2>
+						<span class="scope hh-eyebrow">This account</span>
 					</div>
 
 					<label class="row">
@@ -1287,6 +1309,7 @@
 				<section class="hh-card hh-glass group" id="transcoding" data-settings-tab="playback" hidden={shown !== 'playback'}>
 					<div class="group-head">
 						<h2>Transcoding</h2>
+						<span class="scope hh-eyebrow">This account</span>
 					</div>
 
 					<label class="row switch">
@@ -1326,6 +1349,7 @@
 			<section class="hh-card hh-glass group" id="this-browser" data-settings-tab="playback" hidden={shown !== 'playback'}>
 				<div class="group-head">
 					<h2>This browser</h2>
+					<span class="scope hh-eyebrow">This device</span>
 				</div>
 
 				<label class="row switch">
@@ -2443,6 +2467,7 @@
 				<section class="hh-card hh-glass group" id="server" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>This server</h2>
+						<span class="scope hh-eyebrow">Server</span>
 					</div>
 
 					<form
@@ -2516,6 +2541,7 @@
 				<section class="hh-card hh-glass group" id="features" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>Features</h2>
+						<span class="scope hh-eyebrow">Server</span>
 					</div>
 					<form
 						method="POST"
@@ -2555,6 +2581,7 @@
 				<section class="hh-card hh-glass group" id="analysis" data-settings-tab="analysis" hidden={shown !== 'analysis'}>
 					<div class="group-head">
 						<h2>Sound analysis</h2>
+						<span class="scope hh-eyebrow">Server</span>
 					</div>
 					{#if shown === 'analysis'}
 						<AnalysisSettings on={data.analysis.on} fromEnvironment={data.analysis.fromEnvironment} />
@@ -3058,10 +3085,22 @@
 	}
 
 	.group-head {
-		display: grid;
-		gap: 0.2rem;
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: var(--space-3);
 		padding-bottom: var(--space-3);
 		border-bottom: 1px solid var(--border-hairline);
+	}
+
+	.group-head .scope {
+		flex: none;
+		color: var(--text-faint);
+	}
+
+	.save-state {
+		margin: 0;
+		font-size: 0.8125rem;
 	}
 
 	.row {

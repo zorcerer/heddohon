@@ -43,6 +43,28 @@ describe('folders', () => {
 });
 
 describe('searching', () => {
+	test('results have counts, kind filters and playback actions', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/search?q=Album%204', { waitUntil: 'networkidle' });
+			const results = page.locator('header.list-header');
+			assert.match((await results.textContent()).replace(/\s+/g, ' '), /Results.*results/);
+			for (const name of ['Play all', 'Shuffle']) {
+				assert.ok(await results.getByRole('button', { name, exact: true }).isVisible(), `${name} is missing`);
+			}
+			const filters = page.getByRole('group', { name: 'Result types' });
+			await filters.getByRole('button', { name: /^Albums/ }).click();
+			await page.getByRole('heading', { name: 'Albums', exact: true }).waitFor();
+			assert.equal(await page.getByRole('heading', { name: 'Tracks', exact: true }).count(), 0, 'the Tracks section stayed');
+			await filters.getByRole('button', { name: /^Tracks/ }).click();
+			await page.getByRole('heading', { name: 'Tracks', exact: true }).waitFor();
+			assert.equal(await page.getByRole('heading', { name: 'Albums', exact: true }).count(), 0, 'the Albums section stayed');
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('typing waits 280ms after the last key and sends the final query once; Enter sends at once', async () => {
 		// A context of its own: Playwright's clock belongs to the context, and
 		// pausing it would freeze every page the shared context opens next.
@@ -148,6 +170,7 @@ describe('star ratings', () => {
 
 			await page.getByRole('button', { name: 'Play Song 5a', exact: true }).click();
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 5a');
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
 			await page.getByRole('button', { name: 'Track details' }).click();
 			saved = rated();
 			await panel.getByRole('radio', { name: '5 of 5' }).click();

@@ -4,11 +4,7 @@
 	import { formatDuration } from '#lib/client/format.ts';
 	import { contextMenu } from '#lib/client/context-menu.svelte.ts';
 	import { SelectableList } from '#lib/client/selection.svelte.ts';
-	import { addSongsToPlaylist } from '#lib/client/playlists.svelte.ts';
 	import { occurrenceKeys } from '#lib/client/keys.ts';
-	import { shareComposer } from '#lib/client/share.svelte.ts';
-	import { together } from '#lib/client/together.svelte.ts';
-	import { page } from '$app/state';
 	import Cover from './Cover.svelte';
 	import FavouriteButton from './FavouriteButton.svelte';
 	import Icon from './Icon.svelte';
@@ -367,93 +363,31 @@
 
 					<div class="actions">
 						<FavouriteButton id={song.id} kind="song" starred={song.starred} />
+						<!-- The rest of the song's actions live in its menu, on every width;
+						     the row keeps play, the heart and this one key. -->
 						<button
-							class="row-action"
+							class="row-more"
+							data-select-skip
+							type="button"
+							aria-label="More for {song.title}"
+							aria-haspopup="menu"
 							onclick={(event) => {
 								event.stopPropagation();
-								player.addToQueue([song]);
+								contextMenu.openFrom(
+									event.currentTarget,
+									{
+										kind: 'song',
+										song,
+										play: () => activate(index),
+										remove: onremove ? { label: 'Remove from this playlist', run: () => onremove?.([index]) } : null
+									},
+									event.detail === 0
+								);
 							}}
-							aria-label="Add {song.title} to the queue"
-							title="Add to queue"
 						>
-							<Icon name="queue" size={16} />
+							<Icon name="more" size={18} />
 						</button>
-						<button
-							class="row-action"
-							onclick={(event) => {
-								event.stopPropagation();
-								addSongsToPlaylist([song], song.title);
-							}}
-							aria-label="Add {song.title} to a playlist"
-							title="Add to playlist"
-						>
-							<Icon name="plus" size={16} />
-						</button>
-						<!-- While the account is a member of someone's listen-together session. -->
-						{#if together.joined && !song.live}
-							<button
-								class="row-action"
-								onclick={(event) => {
-									event.stopPropagation();
-									void together.add(song);
-								}}
-								aria-label="Add {song.title} to listen together"
-								title="Add to listen together"
-							>
-								<Icon name="radio" size={15} />
-							</button>
-						{/if}
-						{#if page.data.sharing}
-							<button
-								class="row-action"
-								onclick={(event) => {
-									event.stopPropagation();
-									shareComposer.open(song);
-								}}
-								aria-label="Share a link to {song.title}"
-								title="Share"
-							>
-								<Icon name="share" size={15} />
-							</button>
-						{/if}
-						{#if onremove}
-							<button
-								class="row-action row-action--danger"
-								onclick={(event) => {
-									event.stopPropagation();
-									onremove?.([index]);
-								}}
-								aria-label="Remove {song.title} from this playlist"
-								title="Remove from playlist"
-							>
-								<Icon name="close" size={15} />
-							</button>
-						{/if}
 					</div>
-
-					<!-- On a phone, in place of the actions: the song's menu, as a right click opens it. -->
-					<button
-						class="row-more"
-						data-select-skip
-						type="button"
-						aria-label="More for {song.title}"
-						aria-haspopup="menu"
-						onclick={(event) => {
-							event.stopPropagation();
-							contextMenu.openFrom(
-								event.currentTarget,
-								{
-									kind: 'song',
-									song,
-									play: () => activate(index),
-									remove: onremove ? { label: 'Remove from this playlist', run: () => onremove?.([index]) } : null
-								},
-								event.detail === 0
-							);
-						}}
-					>
-						<Icon name="more" size={18} />
-					</button>
 
 					<span class="duration hh-numeric hh-muted">{formatDuration(song.duration)}</span>
 				</div>
@@ -485,6 +419,9 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
+		/* The row adapts to the width it actually has, including when the player
+		   panel narrows the content column. */
+		container-type: inline-size;
 	}
 
 	.disc-header {
@@ -846,9 +783,9 @@
 		transition-delay: 105ms;
 	}
 
-	/* The song's menu, on a phone only; see below. */
+	/* The song's menu key, beside the heart, on every width. */
 	.row-more {
-		display: none;
+		display: grid;
 		place-items: center;
 		width: 2.25rem;
 		height: 2.25rem;
@@ -859,26 +796,6 @@
 
 	.row-more:active {
 		background: var(--bg-hover);
-	}
-
-	.row-action {
-		display: grid;
-		place-items: center;
-		padding: 0.3rem;
-		border-radius: var(--r-sm);
-		color: var(--text-faint);
-		transition:
-			color var(--transition),
-			background var(--transition);
-	}
-
-	.row-action:hover {
-		color: var(--glow-color);
-		filter: var(--glow-icon);
-	}
-
-	.row-action--danger:hover {
-		color: var(--danger);
 	}
 
 	/* The last column, whether or not a row lays out a quality cell or its
@@ -973,19 +890,24 @@
 		}
 
 		/*
-		 * A phone has no hover, so the row actions sat invisible and still took
-		 * their width: four of them left an iPhone 16 (393px) about 120px of
-		 * title. Then they showed only on the row a tap had focused, and the
-		 * tap also played it, so a song's actions were found by accident and
-		 * Play next and Go to artist not at all. One key opens the song's menu,
-		 * which holds all of them.
+		 * A phone has no hover, so the row keeps its two keys visible: the heart
+		 * and the menu that holds the rest.
 		 */
-		.actions {
+		.actions > :global(*) {
+			opacity: 1;
+			translate: none;
+			transition: none;
+		}
+	}
+
+	@container (max-width: 36rem) {
+		.quality {
 			display: none;
 		}
 
-		.row-more {
-			display: grid;
+		.track,
+		.tracks.artwork .track {
+			gap: var(--space-2);
 		}
 	}
 
@@ -1077,7 +999,6 @@
 	}
 
 	:global([data-theme='terminal']) .track.current .duration,
-	:global([data-theme='terminal']) .track.current .row-action,
 	:global([data-theme='terminal']) .track.current .row-more {
 		color: var(--text-faint-raised);
 	}
@@ -1100,15 +1021,6 @@
 	:global([data-theme='terminal']) .track:hover :global(.fav) {
 		--fav-idle: var(--text-faint-raised);
 		--fav-liked: var(--favourite-raised);
-	}
-
-	:global([data-theme='terminal']) .row-action:hover {
-		color: var(--text-strong-raised);
-		filter: none;
-	}
-
-	:global([data-theme='terminal']) .row-action--danger:hover {
-		color: var(--danger-raised);
 	}
 
 	:global([data-theme='terminal']) .tracks.reorderable > li.dragged .track {

@@ -30,6 +30,7 @@
 	import { sheetDrag } from '#lib/client/sheet.svelte.ts';
 	import { installPress } from '#lib/client/press.ts';
 	import Cover from '#lib/components/Cover.svelte';
+	import Busy from '#lib/components/Busy.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import NowPlayingPanel from '#lib/components/NowPlayingPanel.svelte';
 	import PhoneDock from '#lib/components/PhoneDock.svelte';
@@ -41,6 +42,11 @@
 	import Reactions from '#lib/components/Reactions.svelte';
 	import TogetherDialog from '#lib/components/TogetherDialog.svelte';
 	import ContextMenu from '#lib/components/ContextMenu.svelte';
+	import CommandLine from '#lib/components/CommandLine.svelte';
+	import ShortcutsDialog from '#lib/components/ShortcutsDialog.svelte';
+	import { lyricsWindow } from '#lib/client/lyrics.svelte.ts';
+	import { quickOpen, shortcutSheet } from '#lib/client/quick-open.svelte.ts';
+	import { navigation } from '#lib/client/nav.svelte.ts';
 	import SelectionBar from '#lib/components/SelectionBar.svelte';
 	import PlaylistPicker from '#lib/components/PlaylistPicker.svelte';
 	import OfflineDownloadDialog from '#lib/components/OfflineDownloadDialog.svelte';
@@ -825,6 +831,7 @@
 		// Never steal keys from a field or control that has its own use for them:
 		// Space on a button activates it and Space on the selection picks rows.
 		if (target?.closest('input, textarea, select, button, a, summary, [contenteditable="true"], [role="button"], [role="link"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="tab"], [role="combobox"], [role="dialog"], [role="listbox"]')) return;
+		if (!quickOpen.open && target?.closest('dialog[open]')) return;
 
 		if (event.code === 'Space') {
 			event.preventDefault();
@@ -835,6 +842,22 @@
 		} else if (event.key === 'ArrowLeft' && event.shiftKey) {
 			event.preventDefault();
 			void player.previous();
+		} else if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+			event.preventDefault();
+			shortcutSheet.show();
+		} else if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !shortcutSheet.open) {
+			const key = event.key.toLowerCase();
+			if (key === 'q') {
+				event.preventDefault();
+				player.toggleQueuePanel();
+			} else if (key === 'l') {
+				event.preventDefault();
+				if (player.queueOpen) player.toggleQueuePanel();
+				lyricsWindow.toggle(player.current);
+			} else if (key === 'm') {
+				event.preventDefault();
+				player.toggleMute();
+			}
 		}
 	}
 </script>
@@ -866,6 +889,7 @@
 {#if signedIn && data.account && !data.isScreenPage}
 	<div
 		class="app"
+		class:rail-expanded={navigation.expanded}
 		class:player-open={player.panelOpen}
 		class:panel-arriving={panelArriving}
 		class:panel-in={panelIn}
@@ -887,6 +911,12 @@
 		<SwipeToast
 			open={player.notice !== null}
 			title={player.notice}
+			actionLabel={player.noticeAction?.label ?? ''}
+			onAction={() => {
+				const run = player.noticeAction?.run;
+				player.dismissNotice();
+				run?.();
+			}}
 			duration={0}
 			closeButton={false}
 			onClose={() => player.dismissNotice()}
@@ -932,29 +962,48 @@
 				</div>
 
 				<!--
-					The sliver's own face: the cover, the track and the way back. A raw
-					crop of the panel's first 44px would show half a title and a
-					sliced button.
+					The sliver's own face: the cover, the track and the way back, with
+					play/pause so the player can be controlled while it is closed.
 				-->
-				<button
+				<div
 					id="player-grip"
 					class="grip hh-glass hh-glass--deep hh-float"
-					type="button"
 					inert={player.panelOpen}
-					onclick={showPanel}
-					title="Show the player"
-					aria-label="Show the player"
 				>
-					<span class="grip-art">
-						<Cover coverArt={player.current?.coverArt} offlineSrc={player.current?.offline?.cover ?? null} size={64} radius="var(--r-sm)" />
-					</span>
-					<span class="grip-title">{player.current?.title ?? 'Now playing'}</span>
-					<Icon name="chevron-left" size={18} />
-				</button>
+					<button
+						class="grip-open"
+						type="button"
+						onclick={showPanel}
+						title="Show the player"
+						aria-label="Show the player"
+					>
+						<span class="grip-art">
+							<Cover coverArt={player.current?.coverArt} offlineSrc={player.current?.offline?.cover ?? null} size={64} radius="var(--r-sm)" />
+						</span>
+						<span class="grip-title">{player.current?.title ?? 'Now playing'}</span>
+						<Icon name="chevron-left" size={18} />
+					</button>
+					<button
+						class="grip-play"
+						type="button"
+						onclick={() => void player.toggle()}
+						disabled={!player.current}
+						aria-label={player.running ? 'Pause' : 'Play'}
+						aria-busy={player.buffering}
+					>
+						{#if player.buffering}
+							<span class="spinner"><Busy cell={3} /></span>
+						{:else}
+							<Icon name={player.running ? 'pause' : 'play'} size={15} />
+						{/if}
+					</button>
+				</div>
 			</div>
 		</div>
 
 		<ContextMenu />
+		<CommandLine />
+		<ShortcutsDialog />
 		<PlaylistPicker />
 		{#if offline.available}
 			<OfflineDownloadDialog />
@@ -1243,6 +1292,10 @@
 	 * Closed, the column is the sliver, at once. The page is its new width
 	 * from the first frame, under the panel as it leaves.
 	 */
+	.app.rail-expanded {
+		--rail-width: 11rem;
+	}
+
 	.app:not(.player-open) {
 		grid-template-columns: var(--rail-width) minmax(0, 1fr) minmax(0, var(--player-sliver));
 	}
@@ -1387,9 +1440,53 @@
 	}
 
 	.grip:hover,
-	.grip:focus-visible {
+	.grip:focus-within {
 		color: var(--glow-color);
 		text-shadow: var(--glow-text);
+	}
+
+	.grip-open {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-3);
+		padding: 0;
+		color: inherit;
+		text-shadow: inherit;
+	}
+
+	.grip-play {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 2.25rem;
+		height: 2.25rem;
+		border-radius: var(--r-pill);
+		background: var(--control-face);
+		border: 1px solid var(--border-hairline);
+		color: var(--text-strong);
+	}
+
+	.grip-play:disabled {
+		opacity: 0.35;
+	}
+
+	.grip-play:active:not(:disabled) {
+		scale: 0.92;
+		background: var(--bg-hover);
+	}
+
+	.grip-open:focus-visible,
+	.grip-play:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	.grip .spinner {
+		display: grid;
+		place-items: center;
 	}
 
 	.grip-art {
