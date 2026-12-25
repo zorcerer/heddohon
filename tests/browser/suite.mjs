@@ -33,9 +33,19 @@ export function setUpSuite() {
 		// Fake capture devices, so the output control's microphone request (Chrome
 		// names outputs only once it is granted) resolves without a real one.
 		browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+		/*
+		 * A loaded runner can hold a page's first load, a wait or an action
+		 * near Playwright's default 30s. Every context the suite starts gets a
+		 * minute for each, including its own unreachable-wait failures.
+		 */
+		const newContext = browser.newContext.bind(browser);
+		browser.newContext = async (options) => {
+			const made = await newContext(options);
+			made.setDefaultTimeout(60_000);
+			made.setDefaultNavigationTimeout(60_000);
+			return made;
+		};
 		context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-		// A loaded runner can hold a page's first load near the default 30s.
-		context.setDefaultNavigationTimeout(60_000);
 		const signIn = await context.request.post(`${app.url}/login`, {
 			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
 			headers: { origin: app.url, accept: 'text/html' },

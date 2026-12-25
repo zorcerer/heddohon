@@ -25,8 +25,6 @@ describe('on a phone', () => {
 
 	before(async () => {
 		phone = await browser.newContext({ viewport: { width: 393, height: 641 }, isMobile: true, hasTouch: true });
-		// A loaded runner can hold a page's first load near the default 30s.
-		phone.setDefaultNavigationTimeout(60_000);
 		const signIn = await phone.request.post(`${app.url}/login`, {
 			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
 			headers: { origin: app.url, accept: 'text/html' },
