@@ -8,7 +8,7 @@
 	 * under the library, and whose library it is. `~/albums/kind-of-blue`
 	 * on an album, `miles@navidrome` at the other end.
 	 *
-	 * It is shown in every theme. Terminal and Phosphor style it as a display;
+	 * It is shown in every theme. Terminal and Glitch style it as a display;
 	 * Liquid and Paper use the same path line in the interface face.
 	 */
 	let shortcut = $state('Ctrl K');

@@ -15,13 +15,13 @@ import type { AlbumSort } from '#lib/types.ts';
  * A value of `data-theme`. Settings shows `dark` as Liquid and `light` as
  * Paper, the names they took after they were stored under these.
  */
-export type ThemeName = 'terminal' | 'dark' | 'light' | 'phosphor';
+export type ThemeName = 'terminal' | 'dark' | 'light' | 'glitch';
 
 /**
- * The accents Terminal and Phosphor offer beside the artwork's own colour. A
+ * The accents Terminal and Glitch offer beside the artwork's own colour. A
  * fixed list and not a colour picked freely: each is written into the HTML by
  * name, and each holds 4.5:1 on the theme's ground and under its dark label.
- * Phosphor draws each as a phosphor of that colour (`phosphor.css`).
+ * Glitch draws each as a light in that colour (`glitch.css`).
  */
 const ACCENTS = ['artwork', 'green', 'amber', 'cyan', 'violet', 'rose', 'white'] as const;
 
@@ -42,7 +42,7 @@ const PLAYER_ART = ['dither', 'plain', 'scanlines', 'duotone'] as const;
  * rename hold the old value, which would otherwise be sanitised to the
  * default: a light-theme user put on the dark one.
  */
-const LEGACY_THEMES: Record<string, ThemeName> = { polar: 'dark', snow: 'light' };
+const LEGACY_THEMES: Record<string, ThemeName> = { polar: 'dark', snow: 'light', phosphor: 'glitch' };
 type CrossfadeMode = 'off' | 'gapless' | 'crossfade';
 
 /**
@@ -58,9 +58,9 @@ const TRANSCODE_BITRATES = [96, 128, 192, 256, 320] as const;
 export interface UserSettings {
 	theme: ThemeName;
 	/**
-	 * Where Terminal and Phosphor take their accent from: the cover of what is
+	 * Where Terminal and Glitch take their accent from: the cover of what is
 	 * playing, as Liquid and Paper always do, or one fixed colour. See
-	 * `[data-accent]` in terminal.css and phosphor.css.
+	 * `[data-accent]` in terminal.css and glitch.css.
 	 */
 	accent: (typeof ACCENTS)[number];
 	/**
@@ -189,13 +189,13 @@ export interface UserSettings {
  * Each theme's ground, `--bg-base`, for what is painted before the stylesheet
  * loads: `theme-color` in the served page and the manifest's colours. Liquid's
  * and Paper's are read from their files (`schemes.ts`); Terminal's own ground
- * comes from the shared scheme registry, and Phosphor repeats `phosphor.css`.
+ * comes from the shared scheme registry, and Glitch repeats `glitch.css`.
  */
 export const THEME_GROUND: Record<ThemeName, string> = {
 	terminal: TERMINAL_SCHEMES[0].ground,
 	dark: OWN_GROUND.dark,
 	light: OWN_GROUND.light,
-	phosphor: '#0a0b0c'
+	glitch: '#05060a'
 };
 
 /** The ground the page is drawn on, for `theme-color`: the colour scheme's, from the registry or a file, else the theme's. */
@@ -230,7 +230,7 @@ const DEFAULT_SETTINGS: UserSettings = {
 	aurora: 'moving',
 	backdrop: 'drift',
 	showQualityBadge: true,
-	gridSize: 'comfortable',
+	gridSize: 'compact',
 	uiScale: '100',
 	font: 'manrope',
 	preloadNext: true,
@@ -307,7 +307,7 @@ function sanitizeSettings(input: unknown, base: UserSettings = defaultSettings()
 	return {
 		theme: pick(
 			'theme',
-			['terminal', 'dark', 'light', 'phosphor'] as const,
+			['terminal', 'dark', 'light', 'glitch'] as const,
 			// `hasOwnProperty`, not a bare index: `{ theme: 'constructor' }` would
 			// return a function from the prototype chain.
 			Object.prototype.hasOwnProperty.call(LEGACY_THEMES, String(raw.theme))

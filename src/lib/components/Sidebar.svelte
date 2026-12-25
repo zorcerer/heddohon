@@ -14,17 +14,13 @@
 		navigation.read();
 	});
 
+	// The library's own views live on the Library hub page, so the rail keeps
+	// one destination for all of them and points at Library while any is open.
+	const LIBRARY = ['/library', '/albums', '/artists', '/genres', '/playlists', '/folders', '/radio'];
+
 	const LINKS = $derived([
 		{ href: '/', label: 'Home', icon: 'home' as const, exact: true, group: 'top' },
-		{ href: '/library', label: 'Library', icon: 'library' as const, exact: false, group: 'top' },
-		{ href: '/albums', label: 'Albums', icon: 'album' as const, exact: false, group: 'library' },
-		{ href: '/artists', label: 'Artists', icon: 'artist' as const, exact: false, group: 'library' },
-		{ href: '/genres', label: 'Genres', icon: 'genre' as const, exact: false, group: 'library' },
-		{ href: '/playlists', label: 'Playlists', icon: 'playlist' as const, exact: false, group: 'library' },
-		// Unless the deployment has switched the folder view off (`HEDDOHON_FOLDERS`).
-		...(page.data.folders === false ? [] : [{ href: '/folders', label: 'Folders', icon: 'folder' as const, exact: false, group: 'library' }]),
-		// Where the music server keeps stations; see `radio.ts`.
-		...(page.data.radio ? [{ href: '/radio', label: 'Radio', icon: 'radio' as const, exact: false, group: 'library' }] : []),
+		{ href: '/library', label: 'Library', icon: 'library' as const, exact: false, also: LIBRARY, group: 'top' },
 		{ href: '/history', label: 'History', icon: 'history' as const, exact: false, also: '/stats', group: 'yours' },
 		{ href: '/favourites', label: 'Favourites', icon: 'heart' as const, exact: false, group: 'yours' },
 		...(page.data.profiles ? [{ href: '/people', label: 'People', icon: 'people' as const, exact: false, group: 'yours' }] : []),
@@ -39,11 +35,12 @@
 	 */
 	const path = $derived(navigating.to?.url.pathname ?? page.url.pathname);
 
-	// `also` is a second page the entry stands for, and the pages under it:
+	// `also` names other pages the entry stands for, and the pages under them:
 	// History is Recently played, Your listening and the recap, which are tabs
-	// of one another.
-	function isActive(href: string, exact: boolean, also?: string): boolean {
-		if (also && (path === also || path.startsWith(`${also}/`))) return true;
+	// of one another; Library is every view it links to.
+	function isActive(href: string, exact: boolean, also?: string | readonly string[]): boolean {
+		const others = typeof also === 'string' ? [also] : (also ?? []);
+		if (others.some((other) => path === other || path.startsWith(`${other}/`))) return true;
 		return exact ? path === href : path === href || path.startsWith(`${href}/`);
 	}
 
@@ -96,11 +93,12 @@
 </script>
 
 <!--
-	Icons only. A column of labels beside them was 11rem of rail.
+	Labels by default, collapse to icons when the browser remembers that choice.
 
-	The labels stay in the markup, clipped and not `display: none`: a removed
-	label takes the accessible name with it, leaving the primary navigation as
-	unnamed links. `title` gives a pointer the same word on hover.
+	The labels stay in the markup, clipped and not `display: none` while
+	collapsed: a removed label takes the accessible name with it, leaving the
+	primary navigation as unnamed links. `title` gives a pointer the same word
+	on hover.
 -->
 <nav class="rail hh-glass hh-tint-morph hh-float" class:measured class:expanded={navigation.expanded} aria-label="Primary">
 	<Tip group>
@@ -170,9 +168,9 @@
 			{/if}
 
 			<Tip label={navigation.expanded ? undefined : 'Living-room screen'} side="right">
-				<a class="link" href="/screen">
+				<a class="link" href="/screen" aria-label="Living-room screen" title="Living-room screen">
 					<Icon name="screen" size={19} />
-					<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>Living-room screen</span>
+					<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>Screen</span>
 				</a>
 			</Tip>
 
@@ -286,13 +284,15 @@
 		position: static;
 		width: auto;
 		height: auto;
+		min-width: 0;
 		margin: 0;
-		overflow: visible;
+		overflow: hidden;
 		clip: auto;
 		clip-path: none;
 		font-size: 0.875rem;
 		font-weight: 500;
 		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 
 	/* Glass with the crest in the accent, not a filled accent tile, so the mark

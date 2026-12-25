@@ -15,13 +15,16 @@ import { subsonic, jellyfin, app, browser, pick, shown, watchedPage, playable, s
 setUpSuite();
 
 describe('folders', () => {
-	test('are opened from the rail down to an album\'s folder, played, and left by the trail', async (t) => {
+	test('are opened from the Library hub down to an album\'s folder, played, and left by the trail', async (t) => {
 		playable(t);
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
-			await page.locator('nav.rail a[href="/folders"]').click();
+			await page.locator('nav.rail a[href="/library"]').click();
+			await page.waitForURL(/\/library$/);
+			await page.locator('main a[href="/folders"]').click();
 			await page.waitForURL(/\/folders$/);
+			assert.equal(await page.locator('nav.rail a[href="/library"]').getAttribute('aria-current'), 'page', 'Library is not selected under Folders');
 			await page.locator('ul.folders').getByRole('link', { name: 'Artist 0006' }).click();
 			await page.waitForURL(/\/folders\/d-ar6$/);
 			await page.locator('ul.folders').getByRole('link', { name: 'Album 6' }).click();
@@ -266,7 +269,9 @@ describe('Jellyfin favourites changed elsewhere', () => {
 		// In place, as the rail and the cards do: a full load would forget
 		// every press anyway.
 		const openAlbumInPlace = async () => {
-			await page.locator('nav.rail a[href="/albums"]').click();
+			await page.locator('nav.rail a[href="/library"]').click();
+			await page.waitForURL(/\/library$/);
+			await page.locator('main nav.ways a[href="/albums"]').click();
 			await page.waitForURL(/\/albums$/);
 			await page.locator('main a[href="/albums/b2"]').first().click();
 			await page.waitForURL(/\/albums\/b2$/);
@@ -884,6 +889,7 @@ describe('motion', () => {
 	test('the rail marker travels to the destination at the click, and lands under it', async () => {
 		const { page, problems } = await watchedPage();
 		try {
+			// The Albums view is under Library, so the marker starts under Library.
 			await page.goto(app.url + '/albums', { waitUntil: 'networkidle' });
 			const marker = page.locator('nav.rail .marker');
 			const centreOf = (locator) =>
@@ -892,17 +898,13 @@ describe('motion', () => {
 					return r.top + r.height / 2;
 				});
 			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('measured'));
-			const albums = await centreOf(page.locator('nav.rail a[href="/albums"]'));
-			assert.ok(Math.abs((await centreOf(marker)) - albums) < 1.5, 'the marker starts under Albums');
+			const library = await centreOf(page.locator('nav.rail a[href="/library"]'));
+			assert.ok(Math.abs((await centreOf(marker)) - library) < 1.5, 'the marker starts under Library');
 
-			// The playlists page held back, so the marker has to move on the click and
-			// not wait for the page it is pointing at. The mock's delay only holds an
-			// upstream call, and the listing may be served from the app's own cache,
-			// so the page's request is held here instead: this is the one that decides
-			// when the page arrives.
-			subsonic.state.delays.set('getPlaylists', 3000);
+			// The favourites page held back, so the marker has to move on the click
+			// and not wait for the page it is pointing at.
 			await page.route(/__data\.json/, async (route) => {
-				if (!route.request().url().includes('/playlists')) return route.continue();
+				if (!route.request().url().includes('/favourites')) return route.continue();
 				await new Promise((done) => setTimeout(done, 3000));
 				await route.continue();
 			});
@@ -924,18 +926,17 @@ describe('motion', () => {
 				};
 				requestAnimationFrame(sample);
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Playlists', exact: true }).click();
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites', exact: true }).click();
 			await page.waitForFunction(() => window.__markerDone, null, { timeout: 2900 });
 			const path = await page.evaluate(() => window.__marker);
-			assert.equal(new URL(page.url()).pathname, '/albums', 'the playlists page arrived before the marker was checked');
-			const playlists = await centreOf(page.locator('nav.rail a[href="/playlists"]'));
+			assert.equal(new URL(page.url()).pathname, '/albums', 'the favourites page arrived before the marker was checked');
+			const favourites = await centreOf(page.locator('nav.rail a[href="/favourites"]'));
 
-			assert.ok(Math.abs(path.at(-1) - playlists) < 1.5, `the marker ended at ${path.at(-1)}, not under Playlists at ${playlists}`);
-			const between = path.filter((y) => y > albums + 4 && y < playlists - 4);
+			assert.ok(Math.abs(path.at(-1) - favourites) < 1.5, `the marker ended at ${path.at(-1)}, not under Favourites at ${favourites}`);
+			const between = path.filter((y) => y > library + 4 && y < favourites - 4);
 			// A loaded runner renders two or three frames of a 480ms move.
 			assert.ok(between.length >= 1, `the marker jumped rather than travelled: ${path.map(Math.round).join(' ')}`);
 		} finally {
-			subsonic.state.delays.clear();
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
@@ -944,7 +945,7 @@ describe('motion', () => {
 	test('a page opened from the rail rises in, and its list with it', async () => {
 		const { page, problems } = await watchedPage();
 		try {
-			await page.goto(app.url + '/playlists', { waitUntil: 'networkidle' });
+			await page.goto(app.url + '/history', { waitUntil: 'networkidle' });
 			const onFirstPaint = await page.evaluate(() => ({
 				names: document.getAnimations().map((a) => a.animationName).filter((name) => /rise/.test(name ?? '')),
 				moved: [...document.querySelectorAll('.hh-rise')].filter((el) => el.style.transform !== '').length
@@ -968,7 +969,7 @@ describe('motion', () => {
 				};
 				requestAnimationFrame(look);
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Albums', exact: true }).click();
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites', exact: true }).click();
 			await page.waitForFunction(() => window.__rise !== null, null, { timeout: 5000 });
 			const rise = await page.evaluate(() => window.__rise);
 			assert.ok(rise.page, 'the page did not rise');
@@ -1032,7 +1033,7 @@ describe('moving between pages', () => {
 				};
 				requestAnimationFrame(watch);
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Playlists' }).click();
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites' }).click();
 			await page.waitForFunction(() => window.__veil.length >= 5, null, { timeout: 5000 });
 			const samples = await page.evaluate(() => window.__veil);
 
@@ -1146,7 +1147,9 @@ describe('Back in a window without one', () => {
 		const { page: tab, problems: tabProblems } = await watchedPage();
 		try {
 			await tab.goto(app.url + '/', { waitUntil: 'networkidle' });
-			await tab.locator('nav.rail a[href="/albums"]').click();
+			await tab.locator('nav.rail a[href="/library"]').click();
+			await tab.waitForURL(/\/library$/);
+			await tab.locator('main a[href="/albums"]').click();
 			await tab.waitForURL(/\/albums$/);
 			await tab.locator('main a[href="/albums/al2"]').first().click();
 			await tab.waitForURL(/\/albums\/al2$/);
@@ -1165,13 +1168,17 @@ describe('Back in a window without one', () => {
 		try {
 			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
 			assert.equal(await back(page).count(), 0, 'Back with nothing of this load behind');
-			await page.locator('nav.rail a[href="/albums"]').click();
-			await page.waitForURL(/\/albums$/);
+			await page.locator('nav.rail a[href="/library"]').click();
+			await page.waitForURL(/\/library$/);
 			await back(page).waitFor();
+			await page.locator('main a[href="/albums"]').click();
+			await page.waitForURL(/\/albums$/);
 			await page.locator('main a[href="/albums/al2"]').first().click();
 			await page.waitForURL(/\/albums\/al2$/);
 			await back(page).click();
 			await page.waitForURL(/\/albums$/);
+			await back(page).click();
+			await page.waitForURL(/\/library$/);
 			await back(page).click();
 			await page.waitForURL(new RegExp(`^${app.url}/$`));
 			// Back on the first page of the load, with nothing behind it.

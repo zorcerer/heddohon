@@ -7,10 +7,10 @@
 	 * left nothing of the player on screen once the sheet was closed. Here play
 	 * and pause, the next track and the way into the sheet are one tap away.
 	 *
-	 * Four destinations, not seven. Albums, artists, playlists and genres are
-	 * one tab, Library, which opens a page listing them, and Settings is
-	 * reached from there too. Four with their labels fit a 320px screen at 80px
-	 * each.
+	 * Four destinations, not seven. Albums, artists, playlists, genres, folders
+	 * and radio are one tab, Library, which opens a page listing them, and
+	 * Settings is reached from there too. Four with their labels fit a 320px
+	 * screen at 80px each.
 	 *
 	 * Wider than 60rem this is not shown, and the rail and the docked panel do
 	 * its job.
@@ -33,7 +33,7 @@
 			label: 'Library',
 			icon: 'library' as const,
 			// Everything the Library page lists, and Settings, which it links to.
-			pattern: /^\/(library|albums|artists|genres|playlists|folders|history|stats|screen|settings|people)(\/|$)/
+			pattern: /^\/(library|albums|artists|genres|playlists|folders|radio|history|stats|screen|settings|people)(\/|$)/
 		},
 		{ href: '/favourites', label: 'Favourites', icon: 'heart' as const, pattern: /^\/favourites(\/|$)/ },
 		{ href: '/search', label: 'Search', icon: 'search' as const, pattern: /^\/search(\/|$)/ }
@@ -569,50 +569,6 @@
 		.progress {
 			transition: none;
 		}
-	}
-
-	/*
-	 * Phosphor: the title and the artist are a small display, as the panel's
-	 * are, with the control grid over them (`::after`), and the line of how far
-	 * into the track glows in the accent.
-	 */
-	:global([data-theme='phosphor']) .text {
-		position: relative;
-		padding: 0.3rem 0.55rem;
-		border-radius: var(--r-sm);
-		background: var(--vfd-glass);
-		box-shadow: var(--vfd-bezel);
-		overflow: hidden;
-	}
-
-	:global([data-theme='phosphor']) .text::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: var(--vfd-mesh);
-		pointer-events: none;
-	}
-
-	:global([data-theme='phosphor']) .title,
-	:global([data-theme='phosphor']) .artist {
-		font-family: var(--font-readout);
-		font-weight: 400;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-	}
-
-	:global([data-theme='phosphor']) .title {
-		color: var(--accent);
-		text-shadow: var(--glow-text);
-	}
-
-	:global([data-theme='phosphor']) .artist {
-		color: var(--led);
-		text-shadow: var(--glow-led);
-	}
-
-	:global([data-theme='phosphor']) .progress {
-		box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent);
 	}
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */

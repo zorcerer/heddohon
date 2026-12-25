@@ -1,17 +1,19 @@
 /**
  * Whether the wide-screen navigation rail shows its labels. Kept in this
  * browser: a layout preference, like the command line having been opened once.
+ * Labelled by default so the destinations are clear on first use; collapsing
+ * is the choice that is remembered.
  */
 const KEY = 'heddohon:rail-expanded';
 
 class NavigationState {
-	expanded = $state(false);
+	expanded = $state(true);
 
 	read() {
 		try {
-			this.expanded = localStorage.getItem(KEY) === '1';
+			this.expanded = localStorage.getItem(KEY) !== '0';
 		} catch {
-			this.expanded = false;
+			this.expanded = true;
 		}
 	}
 

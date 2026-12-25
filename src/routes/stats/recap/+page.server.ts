@@ -1,5 +1,6 @@
 import type { PageServerLoad } from './$types';
 import { historySpan, listeningStats } from '#lib/server/history.ts';
+import { storyOf } from '#lib/server/story.ts';
 import { recapRange } from '#lib/recap-range.ts';
 
 /**
@@ -13,9 +14,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const now = new Date();
 	const range = recapRange(url.searchParams, now.getTime());
 
-	const [stats, span] = await Promise.all([listeningStats(accountId, range.from, range.before, range.to), historySpan(accountId)]);
+	const [stats, story, span] = await Promise.all([
+		listeningStats(accountId, range.from, range.before, range.to),
+		storyOf(accountId, range.from, range.to),
+		historySpan(accountId)
+	]);
 	const years: number[] = [];
 	if (span) for (let y = new Date(span.last).getUTCFullYear(); y >= new Date(span.first).getUTCFullYear(); y--) years.push(y);
+	// The story's per-artist songs are for its slides; the recap page does not need them.
+	const { session, sessionCount, sessionAverageSeconds, repeat, comebacks, loop, album, repeats, opening, closing } = story;
 	return {
 		kind: range.kind,
 		year: range.year,
@@ -25,6 +32,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		query: range.query,
 		first: span?.first ?? null,
 		stats,
+		story: { session, sessionCount, sessionAverageSeconds, repeat, comebacks, loop, album, repeats, opening, closing },
 		years,
 		now: now.getTime()
 	};

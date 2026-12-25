@@ -919,15 +919,36 @@ describe('your listening', () => {
 			const busiest = page.locator('.figure', { hasText: 'Busiest day' }).locator('.value');
 			assert.notEqual((await busiest.textContent()).trim(), '–');
 			assert.equal(await page.locator('.months li').count(), 12);
+			assert.equal(await page.locator('.weekdays li').count(), 7);
+			for (const label of ['Favourite weekday', 'Part of day']) {
+				const value = page.locator('.figure', { hasText: label }).locator('.value');
+				assert.ok((await value.textContent()).trim().length > 0, `the ${label} figure is empty`);
+			}
+			const streak = page.locator('.figure', { hasText: 'Longest streak' }).locator('.value');
+			assert.ok(Number(await streak.textContent()) >= 1);
 
+			// The link is in the page for its click: some mobile browsers drop a detached link's download.
+			await page.evaluate(() => {
+				window.__downloadLink = null;
+				const click = HTMLAnchorElement.prototype.click;
+				HTMLAnchorElement.prototype.click = function () {
+					window.__downloadLink = { attached: this.isConnected, download: this.download };
+					click.call(this);
+				};
+			});
 			const download = page.waitForEvent('download');
 			await page.getByRole('button', { name: 'Save as a picture' }).click();
 			const file = await download;
 			assert.match(file.suggestedFilename(), /^heddohon-recap-\d{4}\.png$/);
+			const link = await page.evaluate(() => window.__downloadLink);
+			assert.equal(link?.attached, true, 'the download link was detached');
+			assert.equal(link?.download, file.suggestedFilename());
 			const bytes = await readFile(await file.path());
 			// A PNG, 1080 by 1350: the signature, then the width and height in IHDR.
 			assert.deepEqual([...bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
 			assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1080, 1350]);
+			// The card has the figures and lists in it, not just a filled ground.
+			assert.ok(bytes.length > 20_000, `the exported card is blank (${bytes.length} bytes)`);
 		} finally {
 			await page.close();
 		}
@@ -968,6 +989,20 @@ describe('your listening', () => {
 			// Space holds it rather than playing the queue.
 			await page.keyboard.press(' ');
 			assert.equal(await page.getByRole('button', { name: 'Go on' }).count(), 1);
+
+			// The three plays of one song are a back-to-back loop, on a slide of their own.
+			for (let i = 0; i < 20 && !(await page.locator('.slide', { hasText: 'In a row' }).count()); i++) {
+				const at = await now();
+				await page.keyboard.press('ArrowRight');
+				await page.waitForFunction(
+					(previous) => {
+						if (!document.querySelector('.story')) return true;
+						return [...document.querySelectorAll('.steps li')].findIndex((li) => li.getAttribute('aria-current') === 'step') !== previous;
+					},
+					at
+				);
+			}
+			await page.locator('.slide', { hasText: 'In a row' }).waitFor();
 
 			await page.keyboard.press('Escape');
 			await page.waitForURL(/\/stats\/recap\?year=\d{4}$/);

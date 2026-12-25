@@ -1,5 +1,5 @@
 /**
- * Terminal and Phosphor, and signing in on a slow device.
+ * Terminal and Glitch, and signing in on a slow device.
  *
  *   npm run build
  *   node --test tests/browser/themes.test.mjs
@@ -517,7 +517,7 @@ describe('Terminal, a theme', () => {
 				};
 				requestAnimationFrame(look);
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Albums', exact: true }).click();
+			await page.locator('nav.rail').getByRole('link', { name: 'Library', exact: true }).click();
 			await page.waitForFunction(() => window.__rise !== null, null, { timeout: 5000 });
 			const rise = await page.evaluate(() => window.__rise);
 			assert.deepEqual(rise.names, [], 'the page rose with the list');
@@ -552,11 +552,11 @@ describe('Terminal, a theme', () => {
 			// Saved without them on the form, the two keep their stored values:
 			// set behind the page's back, they survive the next save.
 			await settings({ accent: 'cyan', dots: 'medium' });
-			await autosaved(page, () => pick(select(page, 'gridSize'), 'compact'));
+			await autosaved(page, () => pick(select(page, 'gridSize'), 'comfortable'));
 			const saved = await (await context.request.get(`${app.url}/api/settings`)).json();
 			assert.deepEqual([saved.theme, saved.accent, saved.dots], ['dark', 'cyan', 'medium']);
 		} finally {
-			await settings({ gridSize: 'comfortable' });
+			await settings({ gridSize: 'compact' });
 			await liquid();
 			await page.close();
 		}
@@ -1095,19 +1095,19 @@ describe('Terminal, a theme', () => {
 	});
 });
 
-describe('Phosphor', () => {
+describe('Glitch', () => {
 	/* As for Terminal: each test sets the theme and puts Liquid back. */
 	const settings = (patch) => context.request.patch(`${app.url}/api/settings`, { data: patch, headers: { origin: app.url } });
 	const liquid = () => settings({ theme: 'dark', accent: 'artwork' });
 
 	test('no page logs an error in it', async () => {
-		await settings({ theme: 'phosphor' });
+		await settings({ theme: 'glitch' });
 		const { page, problems } = await watchedPage();
 		try {
 			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/history', '/stats', '/stats/recap', '/stats/recap/story', '/search?q=song', '/people', '/settings', '/downloads']) {
 				const response = await page.goto(app.url + path, { waitUntil: 'networkidle' });
 				assert.equal(response?.status(), 200, path);
-				assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'phosphor', path);
+				assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'glitch', path);
 			}
 		} finally {
 			await liquid();
@@ -1116,13 +1116,8 @@ describe('Phosphor', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	/*
-	 * Opaque panes over the ground alone while a red cover plays, as in
-	 * Terminal, and the player's title drawn as a display: in the dot-matrix
-	 * face, in the accent, glowing, with the lamp under the pause glyph lit.
-	 */
-	test('is opaque metal panes over the ground alone, with the player\'s title lit as a display', async () => {
-		await settings({ theme: 'phosphor' });
+	test('draws a subtle CRT overlay, dithered player art, halftone album art and monospace type', async () => {
+		await settings({ theme: 'glitch' });
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
 		subsonic.state.coverColors.set('al-37', [220, 60, 30]);
 		const { page, problems } = await watchedPage();
@@ -1130,44 +1125,49 @@ describe('Phosphor', () => {
 			await page.goto(app.url + '/albums/al37', { waitUntil: 'networkidle' });
 			await page.getByRole('button', { name: 'Play Song 37a', exact: true }).click();
 			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
-			await page.waitForTimeout(2200);
+			await page.waitForTimeout(500);
 			const seen = await page.evaluate(() => {
-				const rail = document.querySelector('nav.rail');
 				const panel = document.querySelector('aside.panel');
 				const title = panel.querySelector('.title');
+				const art = panel.querySelector('.art');
+				const volume = panel.querySelector('.volume-slider [role="slider"]');
+				const overlay = document.querySelector('.glitch-overlay');
 				const accent = document.createElement('div');
 				accent.style.color = 'var(--accent)';
 				document.body.append(accent);
 				const drawn = {
-					blur: [getComputedStyle(rail).backdropFilter, getComputedStyle(panel).backdropFilter],
-					tint: [getComputedStyle(rail, '::before').display, getComputedStyle(rail, '::after').display],
-					radius: getComputedStyle(rail).borderTopLeftRadius,
+					theme: document.documentElement.dataset.theme,
 					canvas: getComputedStyle(document.documentElement).backgroundColor,
 					bar: document.querySelector('meta[name="theme-color"]').getAttribute('content'),
+					overlay: Boolean(overlay?.querySelector('canvas')),
+					overlayPointer: overlay ? getComputedStyle(overlay).pointerEvents : null,
+					overlayOpacity: overlay ? Number(getComputedStyle(overlay).opacity) : null,
+					halftone: Boolean(document.querySelector('.halftone-art canvas')),
+					playerArtCanvas: Boolean(art?.querySelector('canvas')),
+					playerArtCover: Boolean(art?.querySelector('.cover')),
+					volume: Boolean(volume),
 					face: getComputedStyle(document.body).fontFamily.split(',')[0].replaceAll('"', '').trim(),
 					titleFace: getComputedStyle(title).fontFamily.split(',')[0].replaceAll('"', '').trim(),
 					titleColour: getComputedStyle(title).color === getComputedStyle(accent).color,
-					titleGlow: getComputedStyle(title).textShadow,
-					grid: getComputedStyle(panel.querySelector('.text'), '::after').backgroundImage,
-					lamp: getComputedStyle(panel.querySelector('.play'), '::after').boxShadow
+					titleShadow: getComputedStyle(title).textShadow
 				};
 				accent.remove();
 				return drawn;
 			});
-			assert.deepEqual(seen.blur, ['none', 'none']);
-			assert.deepEqual(seen.tint, ['none', 'none'], 'a tint layer is painted');
-			assert.equal(seen.radius, '6px');
-			assert.equal(seen.canvas, 'rgb(10, 11, 12)', 'the canvas took the cover\'s colour');
-			assert.equal(seen.bar, '#0a0b0c');
-			assert.equal(seen.face, 'Barlow');
-			assert.equal(seen.titleFace, 'DotGothic16');
+			assert.equal(seen.theme, 'glitch');
+			assert.equal(seen.canvas, 'rgb(5, 6, 10)');
+			assert.equal(seen.bar, '#05060a');
+			assert.equal(seen.overlay, true, 'the CRT overlay is missing');
+			assert.equal(seen.overlayPointer, 'none', 'the CRT overlay takes pointer events');
+			assert.ok(seen.overlayOpacity > 0 && seen.overlayOpacity < 0.4, `the CRT overlay is not subtle: ${seen.overlayOpacity}`);
+			assert.equal(seen.halftone, true, 'album art is not a halftone');
+			assert.equal(seen.playerArtCanvas, true, 'the player art is not the dither canvas');
+			assert.equal(seen.playerArtCover, false, 'the player still draws a plain cover');
+			assert.equal(seen.volume, true, 'the volume slider is missing');
+			assert.equal(seen.face, 'Heddohon Terminal');
+			assert.equal(seen.titleFace, 'Heddohon Terminal');
 			assert.ok(seen.titleColour, 'the title is not in the accent');
-			assert.notEqual(seen.titleGlow, 'none');
-			assert.match(seen.grid, /repeating-linear-gradient/, 'the display has no control grid');
-			assert.notEqual(seen.lamp, 'none', 'the lamp under the pause glyph is not lit while it plays');
-
-			await page.getByRole('button', { name: 'Pause', exact: true }).first().click();
-			await page.waitForFunction(() => getComputedStyle(document.querySelector('aside.panel .play'), '::after').boxShadow === 'none');
+			assert.notEqual(seen.titleShadow, 'none');
 		} finally {
 			await liquid();
 			subsonic.state.audio = null;
@@ -1181,11 +1181,11 @@ describe('Phosphor', () => {
 	 * The accent from the artwork is swept round the hue circle at the lowest
 	 * saturation `artwork.ts` writes and at a high one; each fixed accent is
 	 * measured as set. The accent as text on a pane, the dark label on the
-	 * accent and the lamps' colour on a pane each hold 4.5:1, as do the text
+	 * accent and the indicator colour on a pane each hold 4.5:1, as do the text
 	 * tones.
 	 */
-	test('every accent, from the artwork or fixed, and its lamps hold 4.5:1', async () => {
-		await settings({ theme: 'phosphor' });
+	test('every accent, from the artwork or fixed, holds 4.5:1', async () => {
+		await settings({ theme: 'glitch' });
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
@@ -1216,7 +1216,7 @@ describe('Phosphor', () => {
 					for (const [label, one, two] of [
 						['the accent on the pane', 'var(--accent)', 'var(--bg-surface)'],
 						['the label on the accent', 'var(--accent-contrast)', 'var(--accent)'],
-						['the lamps on the pane', 'var(--led)', 'var(--bg-surface)']
+						['the indicator on the pane', 'var(--led)', 'var(--bg-surface)']
 					]) {
 						const found = ratio(one, two);
 						if (found < 4.5) low.push(`${name}: ${label} at ${found.toFixed(2)}`);
@@ -1238,17 +1238,13 @@ describe('Phosphor', () => {
 				for (const accent of ['green', 'amber', 'cyan', 'violet', 'rose', 'white']) {
 					root.dataset.accent = accent;
 					check(accent);
-					fixed[accent] = [rgb('var(--accent)').join(','), rgb('var(--led)').join(',')];
+					fixed[accent] = rgb('var(--accent)').join(',');
 				}
 				probe.remove();
 				return { low, fixed };
 			});
 			assert.deepEqual(measured.low, []);
-			const accents = Object.values(measured.fixed).map(([accent]) => accent);
-			assert.equal(new Set(accents).size, 6, 'two fixed accents are the same colour');
-			// The lamps set the accent off: amber beside cyan, cyan beside amber.
-			assert.notEqual(measured.fixed.cyan[1], measured.fixed.amber[1]);
-			assert.equal(measured.fixed.amber[1], measured.fixed.cyan[0]);
+			assert.equal(new Set(Object.values(measured.fixed)).size, 6, 'two fixed accents are the same colour');
 		} finally {
 			await liquid();
 			await page.close();
@@ -1257,12 +1253,12 @@ describe('Phosphor', () => {
 	});
 
 	test('Settings offers it the accent and not Terminal\'s scheme, dots or player artwork', async () => {
-		await settings({ theme: 'phosphor' });
+		await settings({ theme: 'glitch' });
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
-			assert.equal(await page.locator('input[name=\"theme\"]').inputValue(), 'phosphor');
-			assert.equal(new Map(await optionsOf(select(page, 'theme'))).get('phosphor'), 'Phosphor');
+			assert.equal(await page.locator('input[name="theme"]').inputValue(), 'glitch');
+			assert.equal(new Map(await optionsOf(select(page, 'theme'))).get('glitch'), 'Glitch');
 			const rows = {
 				scheme: await select(page, 'scheme').count(),
 				accent: await select(page, 'accent').count(),
@@ -1271,7 +1267,7 @@ describe('Phosphor', () => {
 				aurora: await select(page, 'aurora').count(),
 				face: new Map(await optionsOf(select(page, 'font'))).get('manrope')
 			};
-			assert.deepEqual(rows, { scheme: 0, accent: 1, dots: 0, art: 0, aurora: 0, face: 'Barlow' });
+			assert.deepEqual(rows, { scheme: 0, accent: 1, dots: 0, art: 0, aurora: 0, face: 'JetBrains Mono' });
 			await autosaved(page, () => pick(select(page, 'accent'), 'amber'));
 			await page.waitForFunction(() => document.documentElement.dataset.accent === 'amber');
 		} finally {

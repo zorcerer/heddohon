@@ -2,7 +2,7 @@
 	import '#lib/styles/app.css';
 	import '#lib/styles/terminal.css';
 	import '#lib/styles/terminal-schemes.css';
-	import '#lib/styles/phosphor.css';
+	import '#lib/styles/glitch.css';
 	import '#lib/styles/bits.css';
 	import { onMount, tick, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, onNavigate, preloadCode, goto } from '$app/navigation';
@@ -36,6 +36,7 @@
 	import PhoneDock from '#lib/components/PhoneDock.svelte';
 	import SwipeToast from '#lib/components/bits/SwipeToast.svelte';
 	import Aurora from '#lib/components/Aurora.svelte';
+	import GlitchOverlay from '#lib/components/GlitchOverlay.svelte';
 	import DevicesDialog from '#lib/components/DevicesDialog.svelte';
 	import InstallCard from '#lib/components/InstallCard.svelte';
 	import ListeningNow from '#lib/components/ListeningNow.svelte';
@@ -898,7 +899,7 @@
 	>
 		<!-- The room, and the aurora drifting in it when turned on; see `.aurora` in app.css. -->
 		<div class="hh-ambience" aria-hidden="true">
-			{#if data.settings?.aurora === 'moving' || data.settings?.aurora === 'still'}
+			{#if data.settings?.theme !== 'glitch' && (data.settings?.aurora === 'moving' || data.settings?.aurora === 'still')}
 				<div class="aurora" data-backdrop={data.settings.backdrop}><Aurora still={data.settings.aurora === 'still'} kind={data.settings.backdrop} /></div>
 			{/if}
 		</div>
@@ -1055,6 +1056,10 @@
 	</div>
 {:else}
 	{@render children()}
+{/if}
+
+{#if data.settings?.theme === 'glitch'}
+	<GlitchOverlay />
 {/if}
 
 <style>
@@ -1847,28 +1852,4 @@
 		}
 	}
 
-	/* ── Phosphor ────────────────────────────────────────────────────────────── */
-
-	/*
-	 * The page is a pane of the same metal as the rail and the player, with the
-	 * path strip along its top as a display. The layers that cover it during a
-	 * navigation take its corners.
-	 */
-	@media (min-width: 60.0625rem) {
-		:global([data-theme='phosphor']) .content {
-			border: 1px solid var(--border-hairline);
-			border-radius: var(--r-xl);
-			background:
-				linear-gradient(to bottom, rgb(255 255 255 / 0.03), transparent 10rem),
-				var(--bg-surface);
-			box-shadow:
-				inset 0 1px 0 var(--glass-sheen),
-				var(--float-shadow);
-		}
-
-		:global([data-theme='phosphor']) .app .page-veil,
-		:global([data-theme='phosphor']) .app .wait-veil {
-			border-radius: var(--r-xl);
-		}
-	}
 </style>

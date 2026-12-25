@@ -293,9 +293,9 @@ describe('the scheme engine', { skip }, () => {
 		assert.match(ownLiquid.css, /--text-faint: #808086;/);
 		assert.match(ownPaper.css, /--text-faint: #6c6256;/);
 		assert.match(ownLiquid.css, /^\/\* liquid.json \*\/\n:root,\n\[data-theme='dark'\]/);
-		const phosphor = readScheme('amber-crt', { heddohon: 2, name: 'Amber CRT', base: 'phosphor', ground: '#0c0a06', raised: '#1a160d', foreground: '#ffd28a' });
-		assert.equal(phosphor.base, 'phosphor');
-		assert.equal(phosphor.polarity, 'dark');
+		const glitch = readScheme('amber-crt', { heddohon: 2, name: 'Amber CRT', base: 'glitch', ground: '#0c0a06', raised: '#1a160d', foreground: '#ffd28a' });
+		assert.equal(glitch.base, 'glitch');
+		assert.equal(glitch.polarity, 'dark');
 	});
 
 	test('reads a light version 2 Terminal scheme and every surface override', () => {
@@ -519,18 +519,18 @@ describe('the administrator scheme store', { skip }, () => {
 		const themes = join(dir, 'themes');
 		mkdirSync(themes, { recursive: true });
 		const target = join(themes, 'amber-crt.json');
-		const phosphor = {
+		const glitch = {
 			heddohon: 2,
 			name: 'Amber CRT',
-			base: 'phosphor',
+			base: 'glitch',
 			ground: '#0c0a06',
 			raised: '#1a160d',
 			foreground: '#ffd28a'
 		};
-		const original = JSON.stringify(phosphor);
+		const original = JSON.stringify(glitch);
 		writeFileSync(target, original);
 		reloadCustomSchemes();
-		assert.equal(customSchemes()[0].base, 'phosphor');
+		assert.equal(customSchemes()[0].base, 'glitch');
 		assert.equal(customSchemes()[0].document.id, 'amber-crt');
 		refused(() => readCustomScheme('amber-crt'), 'terminal_scheme_required');
 		refused(() => saveCustomScheme('amber-crt', terminalDark()), 'terminal_scheme_required');
@@ -627,14 +627,14 @@ describe('the administrator scheme store', { skip }, () => {
 		assert.equal(child.status, 0, `${child.stdout}\n${child.stderr}`);
 	});
 
-	test('loads general Liquid, Paper and Phosphor files larger than the editor cap', (t) => {
+	test('loads general Liquid, Paper and Glitch files larger than the editor cap', (t) => {
 		const dir = schemeDataDir(t);
 		const themes = join(dir, 'themes');
 		mkdirSync(themes);
 		const bases = [
 			['liquid', 'dark'],
 			['paper', 'light'],
-			['phosphor', 'phosphor']
+			['glitch', 'glitch']
 		];
 		for (const [base] of bases) {
 			const id = `large-${base}`;
@@ -681,7 +681,7 @@ describe('the administrator scheme store', { skip }, () => {
 		mkdirSync(themes);
 		for (let i = 0; i <= MAX_SCHEME_FILES; i++) {
 			const id = `scheme-${String(i).padStart(2, '0')}`;
-			writeFileSync(join(themes, `${id}.json`), JSON.stringify(general('phosphor', { name: id })));
+			writeFileSync(join(themes, `${id}.json`), JSON.stringify(general('glitch', { name: id })));
 		}
 		reloadCustomSchemes();
 		assert.equal(customSchemes().length, MAX_SCHEME_FILES);
@@ -694,7 +694,7 @@ describe('the administrator scheme store', { skip }, () => {
 		const themes = join(dir, 'themes');
 		mkdirSync(themes);
 		for (const id of ['bytes-a', 'bytes-b']) {
-			writeFileSync(join(themes, `${id}.json`), JSON.stringify(general('phosphor', { padding: 'x'.repeat(600_000) })));
+			writeFileSync(join(themes, `${id}.json`), JSON.stringify(general('glitch', { padding: 'x'.repeat(600_000) })));
 		}
 		reloadCustomSchemes();
 		const schemes = customSchemes();
@@ -711,11 +711,11 @@ describe('the administrator scheme store', { skip }, () => {
 		mkdirSync(themes);
 		const target = join(themes, 'nearly-full.json');
 		const padding = MAX_SCHEME_STORE_BYTES - 4096;
-		writeFileSync(target, JSON.stringify(general('phosphor', { padding: 'x'.repeat(padding) })));
+		writeFileSync(target, JSON.stringify(general('glitch', { padding: 'x'.repeat(padding) })));
 		reloadCustomSchemes();
 		const initialBytes = Buffer.byteLength(customSchemes()[0].json, 'utf8');
 		const adjustment = MAX_SCHEME_STORE_BYTES - 128 - initialBytes;
-		writeFileSync(target, JSON.stringify(general('phosphor', { padding: 'x'.repeat(padding + adjustment) })));
+		writeFileSync(target, JSON.stringify(general('glitch', { padding: 'x'.repeat(padding + adjustment) })));
 		reloadCustomSchemes();
 		assert.equal(Buffer.byteLength(customSchemes()[0].json, 'utf8'), MAX_SCHEME_STORE_BYTES - 128);
 		refused(() => saveCustomScheme('crosses-bytes', terminalDark()), 'scheme_store_full');

@@ -852,9 +852,11 @@ describe('internet radio', () => {
 				if (request.method() !== 'GET' && (path === '/api/playback' || path === '/api/play-state')) sent.push(`${request.method()} ${path}`);
 			});
 
-			// The rail has the link where the music server keeps stations.
+			// The Library hub has the link where the music server keeps stations.
 			await page.goto(on.url + '/', { waitUntil: 'networkidle' });
-			await page.locator('nav.rail a[href="/radio"]').click();
+			await page.locator('nav.rail a[href="/library"]').click();
+			await page.waitForURL(/\/library$/);
+			await page.locator('main a[href="/radio"]').click();
 			await page.waitForURL(/\/radio$/);
 			assert.equal(await page.getByRole('link', { name: 'radio.example' }).getAttribute('rel'), 'noopener noreferrer');
 
