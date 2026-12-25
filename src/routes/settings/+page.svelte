@@ -3,12 +3,13 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { afterNavigate, refreshAll, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import Cover from '#lib/components/Cover.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import SecuritySettings from '#lib/components/SecuritySettings.svelte';
 	import AnalysisSettings from '#lib/components/AnalysisSettings.svelte';
+	import SchemeEditor from '#lib/components/SchemeEditor.svelte';
 	import Switch from '#lib/components/Switch.svelte';
 	import Select from '#lib/components/Select.svelte';
 	import ElasticSlider from '#lib/components/bits/ElasticSlider.svelte';
@@ -20,26 +21,17 @@
 	import { APP_KINDS, APP_RELEASES, installer, INSTALL_STEPS } from '#lib/client/install.svelte.ts';
 	import { formatBytes, formatLongDuration } from '#lib/client/format.ts';
 	import type { ReportStatus } from '#lib/server/libraryreport.ts';
+	import { HOME_SHELF_NAMES, type HomeShelf } from '#lib/homeshelves.ts';
+	import { TERMINAL_SCHEMES } from '#lib/commands.ts';
 
 	// The choices of the selects below, as each names them.
 	const THEMES = [
 		{ value: 'terminal', label: 'Terminal' },
 		{ value: 'dark', label: 'Liquid' },
 		{ value: 'light', label: 'Paper' },
-		{ value: 'phosphor', label: 'Phosphor' }
+		{ value: 'glitch', label: 'Glitch' }
 	] as const;
-	const TERMINAL_SCHEME_OPTIONS = [
-		{ value: 'heddohon', label: 'Heddohon' },
-		{ value: 'nord', label: 'Nord' },
-		{ value: 'dracula', label: 'Dracula' },
-		{ value: 'gruvbox', label: 'Gruvbox' },
-		{ value: 'catppuccin', label: 'Catppuccin' },
-		{ value: 'tokyo-night', label: 'Tokyo Night' },
-		{ value: 'solarized', label: 'Solarized' },
-		{ value: 'one-dark', label: 'One Dark' },
-		{ value: 'monokai', label: 'Monokai' },
-		{ value: 'everforest', label: 'Everforest' }
-	];
+	const TERMINAL_SCHEME_OPTIONS = TERMINAL_SCHEMES.map((scheme) => ({ value: scheme.id, label: scheme.name }));
 	const ACCENTS = [
 		{ value: 'artwork', label: 'From the artwork' },
 		{ value: 'green', label: 'Green' },
@@ -183,8 +175,6 @@
 	let settings = $state(untrack(() => ({ ...data.settings })));
 	/** The colour schemes from files for the chosen theme, other than Terminal (`schemes.ts`). */
 	const themeSchemes = $derived(data.customSchemes.filter((scheme) => scheme.base === settings.theme));
-	/** Terminal's own schemes, written into `terminal-schemes.css`. */
-	const TERMINAL_SCHEMES = ['heddohon', 'nord', 'dracula', 'gruvbox', 'catppuccin', 'tokyo-night', 'solarized', 'one-dark', 'monokai', 'everforest'];
 	/**
 	 * A scheme colours one theme. A theme changed to one it does not colour goes
 	 * back to that theme's own colours, so the scheme menu never shows a value it
@@ -193,7 +183,8 @@
 	function keepScheme() {
 		const offered =
 			settings.theme === 'terminal'
-				? TERMINAL_SCHEMES.includes(settings.scheme) || data.customSchemes.some((scheme) => scheme.id === settings.scheme && scheme.base === 'terminal')
+				? TERMINAL_SCHEMES.some((scheme) => scheme.id === settings.scheme) ||
+					data.customSchemes.some((scheme) => scheme.id === settings.scheme && scheme.base === 'terminal')
 				: settings.scheme === 'heddohon' || themeSchemes.some((scheme) => scheme.id === settings.scheme);
 		if (!offered) settings.scheme = 'heddohon';
 	}
@@ -217,6 +208,8 @@
 	}
 
 	let saving = $state(false);
+	/** Autosave status for Appearance and Playback: pending, saving, saved or failed. */
+	let saveState = $state<'idle' | 'pending' | 'saving' | 'saved' | 'failed'>('idle');
 	let clearing = $state(false);
 	let clearingHistory = $state(false);
 
@@ -345,6 +338,41 @@
 			body: JSON.stringify({ newReleases: on })
 		}).catch(() => undefined);
 	}
+	/*
+	 * The home page's shelves (issue #386): their order and which are hidden,
+	 * saved as each is changed. New releases is listed only where the server
+	 * offers it; a move steps over it where it is not.
+	 */
+	let homeShelves = $state<HomeShelf[]>(untrack(() => data.settings.homeShelves));
+	let homeHidden = $state<HomeShelf[]>(untrack(() => data.settings.homeHidden));
+	const listedShelf = (shelf: HomeShelf) => shelf !== 'newReleases' || data.newReleasesOffered;
+	const listedShelves = $derived(homeShelves.filter(listedShelf));
+	async function saveShelves() {
+		await fetch('/api/settings', {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ homeShelves, homeHidden })
+		}).catch(() => undefined);
+	}
+	function showShelf(shelf: HomeShelf, on: boolean) {
+		homeHidden = on ? homeHidden.filter((other) => other !== shelf) : [...homeHidden, shelf];
+		void saveShelves();
+	}
+	async function moveShelf(shelf: HomeShelf, by: -1 | 1) {
+		const order = [...homeShelves];
+		const from = order.indexOf(shelf);
+		let to = from + by;
+		while (to >= 0 && to < order.length && !listedShelf(order[to])) to += by;
+		if (to < 0 || to >= order.length) return;
+		[order[from], order[to]] = [order[to], order[from]];
+		homeShelves = order;
+		void saveShelves();
+		// The row is moved in the document, which takes the focus off its key:
+		// it goes back to the same key, or to the other one at the end of the list.
+		await tick();
+		const key = document.getElementById(`shelf-${shelf}-${by < 0 ? 'up' : 'down'}`) as HTMLButtonElement | null;
+		(key && !key.disabled ? key : document.getElementById(`shelf-${shelf}-${by < 0 ? 'down' : 'up'}`))?.focus();
+	}
 	/** The session lifetime in days where it is a whole number of them, and in hours otherwise. */
 	const sessionLifetime = $derived(
 		data.sessionMaxHours % 24 === 0
@@ -468,6 +496,126 @@
 	const group = $derived(groups.find((entry) => entry.sections.some((section) => section.id === shown)) ?? groups[0]);
 
 	/*
+	 * The search field above the tabs (#413). The settings cards are the
+	 * sections it finds, each by its heading and the labels inside it, and its
+	 * command-line path is shown beside it. It searches every tab without
+	 * leaving this page.
+	 */
+	interface FoundSection {
+		id: string;
+		tab: Tab;
+		label: string;
+		path: string;
+		terms: string;
+	}
+	let settingsBody = $state<HTMLElement | null>(null);
+	let findInput = $state<HTMLInputElement | null>(null);
+	let findQuery = $state('');
+	let found = $state<FoundSection[]>([]);
+
+	const fold = (text: string) =>
+		text
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.replace(/\s+/g, ' ')
+			.trim()
+			.toLowerCase();
+
+	function allSections(): FoundSection[] {
+		if (!settingsBody) return [];
+		const sections: FoundSection[] = [];
+		for (const element of settingsBody.querySelectorAll<HTMLElement>('section[data-settings-tab]')) {
+			const sectionTab = element.dataset.settingsTab as Tab;
+			const heading = element.querySelector<HTMLElement>('.group-head h2');
+			const label = fold(heading?.textContent ?? '');
+			if (!element.id || !label || !offered(sectionTab)) continue;
+			const path = `~/settings/${sectionTab}`;
+			const terms = fold(
+				[
+					label,
+					path,
+					element.id.replace(/-/g, ' '),
+					...[...element.querySelectorAll('.subhead, .label, dt')].map((node) => node.textContent ?? '')
+				].join(' ')
+			);
+			sections.push({
+				id: element.id,
+				tab: sectionTab,
+				label: heading?.textContent?.replace(/\s+/g, ' ').trim() ?? label,
+				path,
+				terms
+			});
+		}
+		return sections;
+	}
+
+	function findSections() {
+		const words = fold(findQuery)
+			.split(/[^a-z0-9]+/)
+			.filter(Boolean);
+		found = words.length === 0 ? [] : allSections().filter((section) => words.every((word) => section.terms.includes(word)));
+	}
+
+	function typeFind(event: Event) {
+		findQuery = (event.currentTarget as HTMLInputElement).value;
+		findSections();
+	}
+
+	function resultLinks(): HTMLAnchorElement[] {
+		return [...(document.getElementById('settings-found')?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])];
+	}
+
+	function keyFind(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			findQuery = '';
+			found = [];
+			return;
+		}
+		if (found.length === 0) return;
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			resultLinks()[0]?.focus();
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+			void openSection(found[0]);
+		}
+	}
+
+	function keyResult(event: KeyboardEvent, index: number) {
+		const links = resultLinks();
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			findQuery = '';
+			found = [];
+			findInput?.focus();
+		} else if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			links[index + 1]?.focus();
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			if (index === 0) findInput?.focus();
+			else links[index - 1]?.focus();
+		}
+	}
+
+	async function openSection(section: FoundSection, event?: MouseEvent) {
+		if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)) return;
+		event?.preventDefault();
+		findQuery = '';
+		found = [];
+		tab = section.tab;
+		await goto(`?tab=${section.tab}#${section.id}`, { shallow: true, replace: true, state: page.state });
+		await tick();
+		const target = document.getElementById(section.id);
+		if (!target) return;
+		const heading = target.querySelector<HTMLElement>('.group-head h2');
+		heading?.setAttribute('tabindex', '-1');
+		target.scrollIntoView({ block: 'start' });
+		heading?.focus({ preventScroll: true });
+	}
+
+	/*
 	 * The features that are off and that this administrator has not been told
 	 * of (`features.ts`): a dot on the Server tab, as on the rail's link here
 	 * (`notices.svelte.ts`), until the tab is opened, which marks them seen.
@@ -502,16 +650,81 @@
 		tabRow?.querySelector<HTMLElement>('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	});
 
+	/*
+	 * The open tab's block slides from one tab to the next, as the rail's
+	 * marker slides between its icons (`Sidebar.svelte`). The tabs are a row
+	 * across a phone and a list down the side on a wide page, so the marker
+	 * takes its box as well as its place. Until it has a position, the open
+	 * tab draws the block itself, which is also what a page without
+	 * JavaScript keeps.
+	 */
+	let tabAnchors = $state<Array<HTMLAnchorElement | null>>([]);
+	let tabMarker = $state<{ x: number; y: number; width: number; height: number } | null>(null);
+	let tabMeasured = $state(false);
+	let tabSettled = $state(false);
+
+	function placeTab() {
+		const index = groups.findIndex((entry) => entry.id === group?.id);
+		const anchor = index >= 0 ? tabAnchors[index] : null;
+		if (!anchor || !tabRow || anchor.offsetWidth === 0) {
+			tabMarker = null;
+			return;
+		}
+		const box = anchor.getBoundingClientRect();
+		const base = tabRow.getBoundingClientRect();
+		tabMarker = {
+			x: box.left - base.left + tabRow.scrollLeft,
+			y: box.top - base.top + tabRow.scrollTop,
+			width: box.width,
+			height: box.height
+		};
+		if (!tabMeasured) {
+			tabMeasured = true;
+			// Travel only from the second position on.
+			requestAnimationFrame(() => requestAnimationFrame(() => (tabSettled = true)));
+		}
+	}
+
+	$effect(() => {
+		void group;
+		placeTab();
+	});
+
+	$effect(() => {
+		if (!tabRow) return;
+		const observer = new ResizeObserver(() => placeTab());
+		observer.observe(tabRow);
+		return () => observer.disconnect();
+	});
+
 	function selectTab(event: MouseEvent, next: Tab) {
 		// A modified click opens the tab's link as a link would.
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
 		event.preventDefault();
+		findQuery = '';
+		found = [];
 		tab = next;
 		goto(`?tab=${next}`, { shallow: true, replace: true, state: page.state });
 	}
 
 	// A browser signs out only sessions that began before it did.
 	const endableSessions = $derived(data.sessions.filter((entry) => entry.endable).length);
+	/*
+	 * How many signed-in browsers the account card lists before "Show all".
+	 * An account keeps up to 50 sessions, and listing them all pushed the rest
+	 * of the Account tab out of sight (issue #386). The browser in use stays in
+	 * the list even if it is not among the five most recently used.
+	 */
+	const SESSIONS_SHOWN = 5;
+	let showAllSessions = $state(false);
+	const listedSessions = $derived.by(() => {
+		const all = data.sessions;
+		if (showAllSessions || all.length <= SESSIONS_SHOWN) return all;
+		const shown = all.slice(0, SESSIONS_SHOWN);
+		const current = all.find((entry) => entry.current);
+		if (current && !shown.includes(current)) shown[shown.length - 1] = current;
+		return shown;
+	});
 
 	const shortDate = (at: number) =>
 		new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -652,9 +865,12 @@
 
 	$effect(() => {
 		const now = JSON.stringify(settings);
-		if (now === sent || saving) return;
+		if (now === sent) return;
+		if (saving) return;
+		saveState = 'pending';
 		const timer = setTimeout(() => {
 			sent = now;
+			saveState = 'saving';
 			saveForm?.requestSubmit();
 		}, 400);
 		return () => clearTimeout(timer);
@@ -776,11 +992,60 @@
 
 	<div class="layout">
 		<div class="side">
-			<nav class="tabs" aria-label="Settings" bind:this={tabRow}>
-				{#each groups as entry (entry.id)}
+			<div class="find" role="search">
+				<input
+					class="hh-input"
+					type="search"
+					bind:this={findInput}
+					value={findQuery}
+					placeholder="Find a setting"
+					aria-label="Find a setting"
+					aria-controls={findQuery.trim().length > 0 ? 'settings-found' : undefined}
+					autocomplete="off"
+					oninput={typeFind}
+					onkeydown={keyFind}
+				/>
+				{#if findQuery.trim().length > 0}
+					<div id="settings-found">
+						{#if found.length === 0}
+							<p class="find-empty hh-muted" role="status">No settings match.</p>
+						{:else}
+							<ul class="found" aria-label="Settings found">
+								{#each found as section, index (section.id)}
+									<li>
+										<a
+											href="?tab={section.tab}#{section.id}"
+											data-sveltekit-reset="false"
+											data-sveltekit-preload-data="false"
+											onclick={(event) => void openSection(section, event)}
+											onkeydown={(event) => keyResult(event, index)}
+										>
+											<span>{section.label}</span>
+											<span class="find-path hh-numeric">{section.path}</span>
+										</a>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+				{/if}
+			</div>
+			<nav class="tabs" class:measured={tabMeasured} aria-label="Settings" bind:this={tabRow}>
+				<span
+					class="marker"
+					class:settled={tabSettled}
+					class:gone={tabMarker === null}
+					aria-hidden="true"
+					style:--marker-x="{tabMarker?.x ?? 0}px"
+					style:--marker-y="{tabMarker?.y ?? 0}px"
+					style:--marker-w="{tabMarker?.width ?? 0}px"
+					style:--marker-h="{tabMarker?.height ?? 0}px"
+				></span>
+				{#each groups as entry, index (entry.id)}
 					<a
 						class="tab"
 						class:active={entry.id === group.id}
+						bind:this={tabAnchors[index]}
 						href="?tab={entry.sections[0].id}"
 						aria-current={entry.id === group.id ? 'page' : undefined}
 						data-sveltekit-reset="false"
@@ -826,9 +1091,18 @@
 					{/each}
 				</nav>
 			{/if}
+			{#if saveState !== 'idle'}
+				<p class="save-state hh-muted" role="status" aria-live="polite">
+					{saveState === 'failed'
+						? 'Settings were not saved.'
+						: saveState === 'saved'
+							? 'Saved.'
+							: 'Saving…'}
+				</p>
+			{/if}
 		</div>
 
-		<div class="body">
+		<div class="body" bind:this={settingsBody}>
 			{#if form?.saved}
 				<FadeContent duration={300} threshold={0}>
 					<p class="saved" role="status">Settings saved.</p>
@@ -843,33 +1117,42 @@
 				hidden={shown !== 'appearance' && shown !== 'playback'}
 				use:enhance={() => {
 					saving = true;
+					saveState = 'saving';
 					return async ({ update }) => {
-						await update({ reset: false });
-						// The action returns only this page's data. Settings also drive the
-						// layout (theme, grid density, player behaviour), so the layout load
-						// re-runs.
-						await refreshAll();
-						saving = false;
+						try {
+							await update({ reset: false });
+							// The action returns only this page's data. Settings also drive the
+							// layout (theme, grid density, player behaviour), so the layout load
+							// re-runs.
+							await refreshAll();
+							saveState = 'saved';
+						} catch {
+							saveState = 'failed';
+						} finally {
+							saving = false;
+						}
 					};
 				}}
 			>
-				<section class="hh-card hh-glass group" hidden={shown !== 'appearance'}>
+				<section class="hh-card hh-glass group" id="appearance" data-settings-tab="appearance" hidden={shown !== 'appearance'}>
 					<div class="group-head">
 						<h2>Appearance</h2>
 					</div>
 
 					<label class="row">
 						<span class="label">Theme</span>
-						<Select label="Theme" name="theme" bind:value={settings.theme} onchange={keepScheme} options={THEMES} />
+						<Select label="Theme" name="theme" bind:value={settings.theme} onchange={keepScheme} options={THEMES} menuWidth={320} align="right" />
 					</label>
 
-					<!-- Terminal's own four, of which Phosphor has the accent. Liquid and
+					<!-- Terminal's own four, of which Glitch has the accent. Liquid and
 					     Paper take every colour from the artwork, have no grid, and fade
 					     the player's artwork one way. -->
 					{#if settings.theme === 'terminal'}
 						<label class="row">
 							<span class="label">Colour scheme</span>
 							<Select label="Colour scheme"
+								menuWidth={320}
+								align="right"
 								name="scheme"
 								bind:value={settings.scheme}
 								options={[
@@ -879,11 +1162,13 @@
 							/>
 						</label>
 					{:else if themeSchemes.length}
-						<!-- Liquid, Paper and Phosphor have no schemes of their own: one from a
+						<!-- Liquid, Paper and Glitch have no schemes of their own: one from a
 						     file (`schemes.ts`) is offered under the theme it colours. -->
 						<label class="row">
 							<span class="label">Colour scheme</span>
 							<Select label="Colour scheme"
+								menuWidth={320}
+								align="right"
 								name="scheme"
 								bind:value={settings.scheme}
 								options={[{ value: 'heddohon', label: 'Heddohon' }, ...themeSchemes.map((scheme) => ({ value: scheme.id, label: scheme.name }))]}
@@ -891,38 +1176,40 @@
 						</label>
 					{/if}
 
-					{#if settings.theme === 'terminal' || settings.theme === 'phosphor'}
+					{#if settings.theme === 'terminal' || settings.theme === 'glitch'}
 						<label class="row">
 							<span class="label">Accent</span>
-							<Select label="Accent" name="accent" bind:value={settings.accent} options={ACCENTS} />
+							<Select label="Accent" name="accent" bind:value={settings.accent} options={ACCENTS} menuWidth={320} align="right" />
 						</label>
 					{/if}
 
 					{#if settings.theme === 'terminal'}
 						<label class="row">
 							<span class="label">Background dots</span>
-							<Select label="Background dots" name="dots" bind:value={settings.dots} options={DOTS} />
+							<Select label="Background dots" name="dots" bind:value={settings.dots} options={DOTS} menuWidth={320} align="right" />
 						</label>
 
 						<label class="row">
 							<span class="label">Player artwork</span>
-							<Select label="Player artwork" name="playerArt" bind:value={settings.playerArt} options={PLAYER_ART} />
+							<Select label="Player artwork" name="playerArt" bind:value={settings.playerArt} options={PLAYER_ART} menuWidth={320} align="right" />
 						</label>
 					{/if}
 
 					<label class="row">
 						<span class="label">Interface scale</span>
-						<Select label="Interface scale" name="uiScale" bind:value={settings.uiScale} options={SCALES} />
+						<Select label="Interface scale" name="uiScale" bind:value={settings.uiScale} options={SCALES} menuWidth={320} align="right" />
 					</label>
 
 					<label class="row">
 						<span class="label">Font</span>
 						<!-- In the face chosen, before it is saved; see `[data-font]` in app.css. -->
 						<Select label="Font"
+							menuWidth={320}
+							align="right"
 							name="font"
 							bind:value={settings.font}
 							options={[
-								{ value: 'manrope', label: settings.theme === 'terminal' ? 'JetBrains Mono' : settings.theme === 'phosphor' ? 'Barlow' : 'Manrope' },
+								{ value: 'manrope', label: settings.theme === 'terminal' ? 'Geist' : settings.theme === 'glitch' ? 'JetBrains Mono' : 'Manrope' },
 								...FONTS
 							]}
 						/>
@@ -930,12 +1217,12 @@
 
 					<label class="row">
 						<span class="label">Grid density</span>
-						<Select label="Grid density" name="gridSize" bind:value={settings.gridSize} options={GRID_SIZES} />
+						<Select label="Grid density" name="gridSize" bind:value={settings.gridSize} options={GRID_SIZES} menuWidth={320} align="right" />
 					</label>
 
 					<label class="row">
 						<span class="label">Default album sort</span>
-						<Select label="Default album sort" name="defaultAlbumSort" bind:value={settings.defaultAlbumSort} options={ALBUM_SORTS} />
+						<Select label="Default album sort" name="defaultAlbumSort" bind:value={settings.defaultAlbumSort} options={ALBUM_SORTS} menuWidth={320} align="right" />
 					</label>
 
 					<label class="row switch">
@@ -943,27 +1230,28 @@
 						<Switch name="showQualityBadge" bind:checked={settings.showQualityBadge} />
 					</label>
 
-					<!-- Terminal and Phosphor have no glass and no room behind it for a glow. -->
-					{#if settings.theme !== 'terminal' && settings.theme !== 'phosphor'}
+					<!-- Terminal and Glitch have no room for an aurora. -->
+					{#if settings.theme !== 'terminal' && settings.theme !== 'glitch'}
 						<label class="row">
 							<span class="label">Background</span>
-							<Select label="Background" name="backdrop" bind:value={settings.backdrop} options={BACKDROPS} />
+							<Select label="Background" name="backdrop" bind:value={settings.backdrop} options={BACKDROPS} menuWidth={320} align="right" />
 						</label>
 						<label class="row">
 							<span class="label">Background motion</span>
-							<Select label="Background motion" name="aurora" bind:value={settings.aurora} options={AURORAS} />
+							<Select label="Background motion" name="aurora" bind:value={settings.aurora} options={AURORAS} menuWidth={320} align="right" />
 						</label>
 					{/if}
 				</section>
 
-				<section class="hh-card hh-glass group" hidden={shown !== 'playback'}>
+				<section class="hh-card hh-glass group" id="playback" data-settings-tab="playback" hidden={shown !== 'playback'}>
 					<div class="group-head">
 						<h2>Playback</h2>
+						<span class="scope hh-eyebrow">This account</span>
 					</div>
 
 					<label class="row">
 						<span class="label">Track transitions</span>
-						<Select label="Track transitions" name="transition" bind:value={settings.transition} options={TRANSITIONS} />
+						<Select label="Track transitions" name="transition" bind:value={settings.transition} options={TRANSITIONS} menuWidth={320} align="right" />
 					</label>
 
 					{#if settings.transition === 'crossfade'}
@@ -1018,9 +1306,10 @@
 					</label>
 				</section>
 
-				<section class="hh-card hh-glass group" hidden={shown !== 'playback'}>
+				<section class="hh-card hh-glass group" id="transcoding" data-settings-tab="playback" hidden={shown !== 'playback'}>
 					<div class="group-head">
 						<h2>Transcoding</h2>
+						<span class="scope hh-eyebrow">This account</span>
 					</div>
 
 					<label class="row switch">
@@ -1030,12 +1319,14 @@
 
 					<label class="row">
 						<span class="label">Codec</span>
-						<Select label="Codec" name="transcodeCodec" bind:value={settings.transcodeCodec} options={CODECS} />
+						<Select label="Codec" name="transcodeCodec" bind:value={settings.transcodeCodec} options={CODECS} menuWidth={320} align="right" />
 					</label>
 
 					<label class="row">
 						<span class="label">Bitrate</span>
 						<Select label="Bitrate"
+							menuWidth={320}
+							align="right"
 							name="transcodeBitrateKbps"
 							value={String(settings.transcodeBitrateKbps)}
 							onchange={(kbps) => (settings.transcodeBitrateKbps = Number(kbps))}
@@ -1046,14 +1337,19 @@
 
 			</form>
 
+			{#if data.isAdmin && data.schemeEditor}
+				<SchemeEditor schemes={data.schemeEditor.schemes} maxBytes={data.schemeEditor.maxBytes} hidden={shown !== 'appearance'} />
+			{/if}
+
 			<!--
 				Kept in this browser, for the headphones or speakers it plays through, and
 				applied as they are changed. Outside the save form; its inputs have no
 				names either way.
 			-->
-			<section class="hh-card hh-glass group" id="this-browser" hidden={shown !== 'playback'}>
+			<section class="hh-card hh-glass group" id="this-browser" data-settings-tab="playback" hidden={shown !== 'playback'}>
 				<div class="group-head">
 					<h2>This browser</h2>
+					<span class="scope hh-eyebrow">This device</span>
 				</div>
 
 				<label class="row switch">
@@ -1082,6 +1378,8 @@
 					<label class="row" class:set-aside={processing.bandsOff}>
 						<span class="label">Equaliser</span>
 						<Select label="Equaliser"
+							menuWidth={320}
+							align="right"
 							disabled={processing.bandsOff}
 							value={processing.preset ?? ''}
 							onchange={(key) => processing.applyPreset(key)}
@@ -1181,7 +1479,50 @@
 			</section>
 
 			<!-- Outside the save form: nothing here is posted with it. -->
-			<section class="hh-card hh-glass group" id="install" hidden={shown !== 'appearance'}>
+			<section class="hh-card hh-glass group" id="home-page" data-settings-tab="appearance" hidden={shown !== 'appearance'}>
+				<div class="group-head">
+					<h2>Home page</h2>
+				</div>
+
+				<ol class="shelves">
+					{#each listedShelves as shelf, at (shelf)}
+						<li class="row switch shelf">
+							<span class="label" id="shelf-{shelf}">{HOME_SHELF_NAMES[shelf]}</span>
+							<span class="shelf-keys">
+								<button
+									class="hh-button step"
+									type="button"
+									id="shelf-{shelf}-up"
+									aria-label="Move {HOME_SHELF_NAMES[shelf]} up"
+									title="Move up"
+									disabled={at === 0}
+									onclick={() => void moveShelf(shelf, -1)}
+								>
+									<Icon name="chevron-up" size={16} />
+								</button>
+								<button
+									class="hh-button step"
+									type="button"
+									id="shelf-{shelf}-down"
+									aria-label="Move {HOME_SHELF_NAMES[shelf]} down"
+									title="Move down"
+									disabled={at === listedShelves.length - 1}
+									onclick={() => void moveShelf(shelf, 1)}
+								>
+									<Icon name="chevron-down" size={16} />
+								</button>
+								<Switch
+									label="Show {HOME_SHELF_NAMES[shelf]}"
+									checked={!homeHidden.includes(shelf)}
+									onchange={(on) => showShelf(shelf, on)}
+								/>
+							</span>
+						</li>
+					{/each}
+				</ol>
+			</section>
+
+			<section class="hh-card hh-glass group" id="install" data-settings-tab="appearance" hidden={shown !== 'appearance'}>
 				<div class="group-head">
 					<h2>Install the app</h2>
 				</div>
@@ -1213,7 +1554,7 @@
 				{/if}
 			</section>
 
-			<section class="hh-card hh-glass group" hidden={shown !== 'account'}>
+			<section class="hh-card hh-glass group" id="session" data-settings-tab="account" hidden={shown !== 'account'}>
 				<div class="group-head">
 					<h2>Session &amp; security</h2>
 				</div>
@@ -1244,8 +1585,8 @@
 					<p class="hh-muted note-inline" role="alert">{form.sessionError}</p>
 				{/if}
 
-				<ul class="shares sessions">
-					{#each data.sessions as entry (entry.handle)}
+				<ul class="shares sessions" id="sessions-list">
+					{#each listedSessions as entry (entry.handle)}
 						<li class="session">
 							<span class="share-text">
 								<span class="share-title hh-truncate">
@@ -1291,6 +1632,17 @@
 				</ul>
 
 				<div class="session-actions">
+					{#if data.sessions.length > SESSIONS_SHOWN}
+						<button
+							class="hh-button"
+							type="button"
+							aria-expanded={showAllSessions}
+							aria-controls="sessions-list"
+							onclick={() => (showAllSessions = !showAllSessions)}
+						>
+							{showAllSessions ? 'Show fewer' : `Show all ${data.sessions.length}`}
+						</button>
+					{/if}
 					<form method="POST" action="/logout">
 						<button class="hh-button danger" type="submit">
 							<Icon name="logout" size={16} />
@@ -1322,7 +1674,7 @@
 
 			<!-- The account's second factors; see `twofactor.ts`. Mounted while shown,
 			     since it reads them from the server when it starts. -->
-			<section class="hh-card hh-glass group" id="security" hidden={shown !== 'security'}>
+			<section class="hh-card hh-glass group" id="security" data-settings-tab="security" hidden={shown !== 'security'}>
 				<div class="group-head">
 					<h2>Two-step sign-in</h2>
 				</div>
@@ -1334,7 +1686,7 @@
 			<!-- Only where the music server keeps more than one library (issue #365). -->
 			{#await data.libraries then libraries}
 				{#if libraries && libraries.length > 1}
-					<section class="hh-card hh-glass group" id="libraries" hidden={shown !== 'account'}>
+					<section class="hh-card hh-glass group" id="libraries" data-settings-tab="account" hidden={shown !== 'account'}>
 						<div class="group-head">
 							<h2>Libraries</h2>
 						</div>
@@ -1354,7 +1706,7 @@
 
 			<!-- Only where the operator has left it on; see `HEDDOHON_LISTENERS`. -->
 			{#if profile}
-				<section class="hh-card hh-glass group" id="listening" hidden={shown !== 'account'}>
+				<section class="hh-card hh-glass group" id="listening" data-settings-tab="account" hidden={shown !== 'account'}>
 					<div class="group-head">
 						<h2>Listening now</h2>
 					</div>
@@ -1439,7 +1791,7 @@
 			     with Last.fm or ListenBrainz turned on. -->
 			{#await data.scrobblerLinks then links}
 				{#if links && (links.lastfm.available || links.listenbrainz.available)}
-					<section class="hh-card hh-glass group" id="scrobbling" hidden={shown !== 'connections'}>
+					<section class="hh-card hh-glass group" id="scrobbling" data-settings-tab="connections" hidden={shown !== 'connections'}>
 						<div class="group-head">
 							<h2>Scrobbling</h2>
 						</div>
@@ -1514,7 +1866,7 @@
 
 			<!-- Only where the operator has turned one of them on; see `integrations.ts`. -->
 			{#if data.integrations.offered.discord || data.integrations.offered.listenbrainz}
-				<section class="hh-card hh-glass group" id="activity" hidden={shown !== 'connections'}>
+				<section class="hh-card hh-glass group" id="activity" data-settings-tab="connections" hidden={shown !== 'connections'}>
 					<div class="group-head">
 						<h2>Your plays, elsewhere</h2>
 					</div>
@@ -1602,7 +1954,7 @@
 
 			{#if data.nowPlaying}
 				{@const madeLink = form && 'nowPlayingToken' in form ? form.nowPlayingToken : null}
-				<section class="hh-card hh-glass group" id="now-playing" hidden={shown !== 'account'}>
+				<section class="hh-card hh-glass group" id="now-playing" data-settings-tab="account" hidden={shown !== 'account'}>
 					<div class="group-head">
 						<h2>Now-playing link</h2>
 					</div>
@@ -1652,7 +2004,7 @@
 				{@const mcp = data.mcp}
 				{@const made = form && 'mcpToken' in form ? form.mcpToken : null}
 				{#if mcp.admin}
-					<section class="hh-card hh-glass group" id="assistants-server" hidden={shown !== 'ai'}>
+					<section class="hh-card hh-glass group" id="assistants-server" data-settings-tab="ai" hidden={shown !== 'ai'}>
 						<div class="group-head">
 							<h2>AI assistants on this server</h2>
 						</div>
@@ -1692,7 +2044,7 @@
 				{/if}
 
 				{#if mcp.on || mcp.tokens.length > 0}
-					<section class="hh-card hh-glass group" id="assistants" hidden={shown !== 'ai'}>
+					<section class="hh-card hh-glass group" id="assistants" data-settings-tab="ai" hidden={shown !== 'ai'}>
 						<div class="group-head">
 							<h2>AI assistants</h2>
 						</div>
@@ -1793,7 +2145,7 @@
 			<!-- Kept while sharing is off if the account still has links, so they can
 			     be withdrawn before the operator turns it back on. -->
 			{#if data.sharing || data.shares.length > 0}
-			<section class="hh-card hh-glass group" hidden={shown !== 'sharing'}>
+			<section class="hh-card hh-glass group" id="sharing" data-settings-tab="sharing" hidden={shown !== 'sharing'}>
 				<div class="group-head">
 					<h2>Shared links</h2>
 				</div>
@@ -1882,7 +2234,7 @@
 			</section>
 			{/if}
 
-			<section class="hh-card hh-glass group" hidden={shown !== 'storage'}>
+			<section class="hh-card hh-glass group" id="cover-cache" data-settings-tab="storage" hidden={shown !== 'storage'}>
 				<div class="group-head">
 					<h2>Cover cache</h2>
 				</div>
@@ -1987,7 +2339,7 @@
 				rows.
 			-->
 			{#if data.isAdmin}
-				<section class="hh-card hh-glass group" id="backup" hidden={shown !== 'storage'}>
+				<section class="hh-card hh-glass group" id="backup" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>Database backup</h2>
 					</div>
@@ -2006,7 +2358,7 @@
 			{/if}
 
 			{#if report}
-				<section class="hh-card hh-glass group" id="library-report" hidden={shown !== 'storage'}>
+				<section class="hh-card hh-glass group" id="library-report" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>Library report</h2>
 					</div>
@@ -2112,9 +2464,10 @@
 			-->
 			{#if data.server}
 				{@const server = data.server}
-				<section class="hh-card hh-glass group" id="server" hidden={shown !== 'storage'}>
+				<section class="hh-card hh-glass group" id="server" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>This server</h2>
+						<span class="scope hh-eyebrow">Server</span>
 					</div>
 
 					<form
@@ -2185,9 +2538,10 @@
 			{/if}
 
 			{#if data.features}
-				<section class="hh-card hh-glass group" id="features" hidden={shown !== 'storage'}>
+				<section class="hh-card hh-glass group" id="features" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>Features</h2>
+						<span class="scope hh-eyebrow">Server</span>
 					</div>
 					<form
 						method="POST"
@@ -2224,9 +2578,10 @@
 
 			{#if data.analysis}
 				<!-- What the job is doing, and its controls. Mounted while shown, since it asks the server every 5 seconds. -->
-				<section class="hh-card hh-glass group" id="analysis" hidden={shown !== 'analysis'}>
+				<section class="hh-card hh-glass group" id="analysis" data-settings-tab="analysis" hidden={shown !== 'analysis'}>
 					<div class="group-head">
 						<h2>Sound analysis</h2>
+						<span class="scope hh-eyebrow">Server</span>
 					</div>
 					{#if shown === 'analysis'}
 						<AnalysisSettings on={data.analysis.on} fromEnvironment={data.analysis.fromEnvironment} />
@@ -2239,7 +2594,7 @@
 					The account sound analysis reads the library as (`analysis/account.ts`).
 					Its password goes to the server once and is not shown again.
 				-->
-				<section class="hh-card hh-glass group" id="analysis-account" hidden={shown !== 'analysis'}>
+				<section class="hh-card hh-glass group" id="analysis-account" data-settings-tab="analysis" hidden={shown !== 'analysis'}>
 					<div class="group-head">
 						<h2>Account</h2>
 					</div>
@@ -2317,7 +2672,7 @@
 				</section>
 			{/if}
 
-			<section class="hh-card hh-glass group" hidden={shown !== 'history'}>
+			<section class="hh-card hh-glass group" id="history" data-settings-tab="history" hidden={shown !== 'history'}>
 				<div class="group-head">
 					<h2>Listening history</h2>
 				</div>
@@ -2325,6 +2680,8 @@
 				<label class="row">
 					<span class="label">Keep</span>
 					<Select label="Keep"
+						menuWidth={320}
+						align="right"
 						value={String(historyDays)}
 						onchange={(days) => void keepHistory(Number(days))}
 						options={[
@@ -2366,6 +2723,8 @@
 				<label class="row">
 					<span class="label">Format</span>
 					<Select label="Format"
+						menuWidth={320}
+						align="right"
 						bind:value={exportFormat}
 						options={[
 							{ value: 'csv', label: 'CSV' },
@@ -2490,8 +2849,62 @@
 		align-content: start;
 	}
 
+	/* The settings search (#413): above the tabs, on the phone and down the side. */
+	.find {
+		display: grid;
+		gap: var(--space-2);
+	}
+
+	.find input {
+		min-width: 0;
+		width: 100%;
+		font-size: 0.8125rem;
+	}
+
+	.find-empty {
+		margin: 0;
+		padding: 0.35rem 0.55rem;
+		font-size: 0.8125rem;
+	}
+
+	.found {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 2px;
+	}
+
+	.found a {
+		display: grid;
+		gap: 0.1rem;
+		padding: 0.4rem 0.55rem;
+		border-radius: var(--r-md);
+		color: var(--text-default);
+		font-size: 0.8125rem;
+		line-height: 1.25;
+		transition:
+			color var(--transition),
+			background var(--transition);
+	}
+
+	.found a:hover,
+	.found a:focus-visible {
+		color: var(--text-strong);
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
+	}
+
+	.find-path {
+		color: var(--text-faint);
+		font-size: 0.6875rem;
+		overflow-wrap: anywhere;
+	}
+
 	/* Under the side list only; on a narrow page the chips hold the sections. */
 	.sub {
+		position: relative;
+		/* Over the marker, which travels past it where the open group has sections. */
+		z-index: 1;
 		display: none;
 	}
 
@@ -2502,6 +2915,7 @@
 
 	/* The same tabs as the favourites page. */
 	.tabs {
+		position: relative;
 		display: flex;
 		gap: var(--space-1);
 		border-bottom: 1px solid var(--border-hairline);
@@ -2562,21 +2976,76 @@
 	}
 
 	.tab {
+		position: relative;
+		/* Over the marker, which is earlier in the row. */
+		z-index: 1;
 		padding: 0.35rem 0.8rem;
 		border-radius: var(--r-pill);
 		color: var(--text-muted);
 		font-size: 0.875rem;
 		font-weight: 500;
 		white-space: nowrap;
-		transition:
-			background var(--transition),
-			color var(--transition);
+		transition: color var(--transition);
 	}
 
 	.tab:hover,
 	.tab.active {
 		color: var(--glow-color);
 		text-shadow: var(--glow-text);
+	}
+
+	/*
+	 * The open tab's block. It is placed by `placeTab`: a `translate` to the
+	 * tab's corner and its width and height, so it travels the same way the
+	 * rail's marker does.
+	 */
+	.marker {
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: var(--marker-w);
+		height: var(--marker-h);
+		translate: var(--marker-x) var(--marker-y);
+		border-radius: var(--r-pill);
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+		pointer-events: none;
+		opacity: 0;
+	}
+
+	.measured .marker:not(.gone) {
+		opacity: 1;
+	}
+
+	.marker.settled {
+		transition:
+			translate var(--dur-travel) var(--ease-out),
+			width var(--dur-travel) var(--ease-out),
+			height var(--dur-travel) var(--ease-out),
+			opacity var(--dur-hover) var(--ease-out);
+	}
+
+	/* Until the marker has a position, the open tab draws the block itself. */
+	.tabs:not(.measured) .tab.active {
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	/* Quiet section hierarchy and a soft accent for the chosen chip. */
+	:global([data-theme='terminal']) .group-head h2 {
+		font-size: 1rem;
+		font-weight: 600;
+	}
+
+	:global([data-theme='terminal']) .label {
+		color: var(--text-default);
+		font-size: 0.875rem;
+	}
+
+	:global([data-theme='terminal']) .chip.active {
+		border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
+		color: var(--accent);
 	}
 
 	/* `.group` and `form` set `display`, which the `hidden` attribute alone does not win against. */
@@ -2616,10 +3085,22 @@
 	}
 
 	.group-head {
-		display: grid;
-		gap: 0.2rem;
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: var(--space-3);
 		padding-bottom: var(--space-3);
 		border-bottom: 1px solid var(--border-hairline);
+	}
+
+	.group-head .scope {
+		flex: none;
+		color: var(--text-faint);
+	}
+
+	.save-state {
+		margin: 0;
+		font-size: 0.8125rem;
 	}
 
 	.row {
@@ -2670,6 +3151,37 @@
 	.eq {
 		display: grid;
 		gap: var(--space-1);
+	}
+
+	.shelves {
+		display: grid;
+		gap: var(--space-3);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.shelf-keys {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+	}
+
+	/* The switch stands apart from the two keys that move the row. */
+	.shelf-keys > :last-child {
+		margin-left: var(--space-2);
+	}
+
+	.step {
+		width: 2rem;
+		height: 2rem;
+		padding: 0;
+		justify-content: center;
+		border-radius: 50%;
+	}
+
+	.step:disabled {
+		opacity: 0.35;
 	}
 
 	.install-ways {
@@ -3132,8 +3644,8 @@
 			border-radius: var(--r-md);
 		}
 
-		.tab.active {
-			background: color-mix(in srgb, var(--accent) 14%, transparent);
+		.marker {
+			border-radius: var(--r-md);
 		}
 
 		.sub {
@@ -3159,33 +3671,4 @@
 		}
 	}
 
-	/* ── Terminal ────────────────────────────────────────────────────────────── */
-
-	/* The tab that is open: the accent, on a rule of it. The other themes light
-	   the label, and this one has no glow to do it with. */
-	/* The buttons' corner: Terminal's pill radius is 3px, which reads as square. */
-	:global([data-theme='terminal']) .chip {
-		border-radius: var(--r-md);
-	}
-
-	:global([data-theme='terminal']) .chip.active {
-		background: var(--accent-quiet);
-	}
-
-	:global([data-theme='terminal']) .tab.active {
-		color: var(--accent);
-		box-shadow: inset 0 -2px 0 var(--accent);
-	}
-
-	/* In the side list the open tab is a rounded block of the accent, as the
-	   buttons are, with the rule along its left edge. */
-	@container (min-width: 50rem) {
-		:global([data-theme='terminal']) .tab.active {
-			box-shadow: inset 2px 0 0 var(--accent);
-		}
-
-		:global([data-theme='terminal']) .sub.active {
-			color: var(--accent);
-		}
-	}
 </style>

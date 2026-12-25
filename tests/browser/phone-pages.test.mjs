@@ -231,8 +231,14 @@ describe('finding things on a phone', () => {
 			// The sheet's row: lyrics, More, the queue and the volume; the rest labelled in More.
 			await tap(page.locator('#dock-open'));
 			await page.waitForFunction(() => document.querySelector('.app').classList.contains('player-open'));
+			// Once the sheet has risen: a tap aimed at it while it moves lands beside it.
+			await page.waitForFunction(
+				() => Math.round(document.querySelector('aside.panel').getBoundingClientRect().top) === 12,
+				null,
+				{ timeout: 3000 }
+			);
 			const tools = await page.locator('aside.panel .tools button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
-			assert.deepEqual(tools, ['Lyrics', 'More', 'Queue', 'Volume']);
+			assert.deepEqual(tools, ['Lyrics', 'More', 'Queue, 2 tracks', 'Volume']);
 			// The way down is the handle, a button of that name.
 			assert.equal(await page.locator('#player-hide').getAttribute('aria-label'), 'Hide the player');
 			assert.equal(await page.locator('#player-hide').evaluate((node) => node.classList.contains('grabber')), true);
@@ -247,19 +253,21 @@ describe('finding things on a phone', () => {
 			await tap(volume);
 			assert.equal(await folded(), true);
 
-			// The artwork opens the lyrics in its place, and the key in their corner closes them.
-			// Once the sheet has risen (480ms): a tap aimed at it while it moves lands beside it.
-			await page.waitForTimeout(700);
+			// The artwork opens the lyrics in its place, and the Lyrics tool closes
+			// them. There is no close key over the words.
 			await tap(page.locator('aside.panel a.art'));
-			const close = page.locator('aside.panel').getByRole('button', { name: 'Close the lyrics' });
-			await close.waitFor();
+			const lyricsTool = page.locator('aside.panel .tools').getByRole('button', { name: 'Lyrics' });
+			await page.locator('aside.panel .lyrics-layer').waitFor();
 			assert.equal(new URL(page.url()).pathname, '/albums/al1', 'the artwork opened the album');
-			// Once the lyrics have arrived (`--dur-state`).
-			await page.waitForTimeout(400);
-			await tap(close);
+			assert.equal(await page.locator('aside.panel').getByRole('button', { name: 'Close the lyrics' }).count(), 0);
+			// Once the lyrics have arrived, so a tap lands on the tool.
+			await page
+				.locator('aside.panel .lyrics-layer')
+				.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+			await tap(lyricsTool);
 			await page.locator('aside.panel a.art').waitFor();
 			// Gone once the lyrics have faded out.
-			await close.waitFor({ state: 'detached' });
+			await page.locator('aside.panel .lyrics-layer').waitFor({ state: 'detached' });
 			await tap(page.locator('aside.panel').getByRole('button', { name: 'More', exact: true }));
 			const more = page.locator('aside.panel').getByRole('group', { name: 'More' });
 			await tap(more.getByRole('button', { name: 'Sleep timer' }));
@@ -562,6 +570,36 @@ describe('a stream that fails', () => {
 		}
 	});
 
+	test('a busy music server is named, its Retry-After is honored, and it is tried again', async () => {
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		let gets = 0;
+		subsonic.state.onStream = (_, req, res) => {
+			if (req.method !== 'GET') {
+				res.writeHead(429, { 'retry-after': '0' });
+				res.end();
+				return true;
+			}
+			gets += 1;
+			if (gets <= 2) {
+				res.writeHead(429, { 'retry-after': '0' });
+				res.end();
+				return true;
+			}
+			return false;
+		};
+		const page = await context.newPage();
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 1a', exact: true }).click();
+			await page.locator('.hh-toast [role="status"]', { hasText: 'Music server is busy, retrying' }).waitFor();
+			await page.waitForFunction(sounding, null, { timeout: 15_000 });
+			await page.locator('.hh-toast [role="status"]').waitFor({ state: 'hidden' });
+			assert.equal(await page.locator('aside.panel .error').count(), 0);
+		} finally {
+			await reset(page);
+		}
+	});
+
 	test('a track gone from the server is passed over, with a word about it', async () => {
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
 		let first = null;
@@ -814,9 +852,11 @@ describe('internet radio', () => {
 				if (request.method() !== 'GET' && (path === '/api/playback' || path === '/api/play-state')) sent.push(`${request.method()} ${path}`);
 			});
 
-			// The rail has the link where the music server keeps stations.
+			// The Library hub has the link where the music server keeps stations.
 			await page.goto(on.url + '/', { waitUntil: 'networkidle' });
-			await page.locator('nav.rail a[href="/radio"]').click();
+			await page.locator('nav.rail a[href="/library"]').click();
+			await page.waitForURL(/\/library$/);
+			await page.locator('main a[href="/radio"]').click();
 			await page.waitForURL(/\/radio$/);
 			assert.equal(await page.getByRole('link', { name: 'radio.example' }).getAttribute('rel'), 'noopener noreferrer');
 
@@ -910,7 +950,7 @@ describe('the bars a phone paints around the page', () => {
 	/*
 	 * iOS zooms in on a field under 16px as it is focused and stays zoomed:
 	 * signing in on a phone left the home page a little too large. Every field
-	 * shown on a touch screen is at least 16px, in Terminal's mono as well.
+	 * shown on a touch screen is at least 16px, in Terminal as well.
 	 */
 	test('on a touch screen no field is small enough for iOS to zoom in on', async () => {
 		const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });

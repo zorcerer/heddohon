@@ -5,7 +5,7 @@
  * the plaintext password is needed on every call (see StoredCredential). It is
  * held sealed and opened per request.
  */
-import { levelled } from '../analysis/results.ts';
+import { levelled, levelledMany } from '../analysis/results.ts';
 import { log } from '../log';
 import { upstreamFor } from '../config';
 import { subsonicToken, randomSalt } from '../crypto';
@@ -272,10 +272,10 @@ function ratingOf(value: unknown): number {
 	return Math.min(5, Math.max(0, Math.round(rating)));
 }
 
-function toSong(raw: Record<string, any>): Song {
+function toBaseSong(raw: Record<string, any>): Song {
 	const created = typeof raw.created === 'string' ? Date.parse(raw.created) : NaN;
 	const played = typeof raw.played === 'string' ? Date.parse(raw.played) : NaN;
-	return levelled('subsonic', {
+	return {
 		id: String(raw.id),
 		title: raw.title ?? raw.name ?? 'Unknown title',
 		albumId: raw.albumId ? String(raw.albumId) : null,
@@ -298,7 +298,40 @@ function toSong(raw: Record<string, any>): Song {
 		lastPlayedAt: Number.isFinite(played) ? played : null,
 		quality: quality(raw),
 		replayGain: replayGainOf(raw.replayGain)
-	});
+	};
+}
+
+/** One song, levelled on its own. */
+function toSong(raw: Record<string, any>): Song {
+	return levelled('subsonic', toBaseSong(raw));
+}
+
+/** A list of songs, with one batched loudness lookup. */
+function toSongs(raws: Record<string, any>[]): Song[] {
+	return levelledMany('subsonic', raws.map(toBaseSong));
+}
+
+/**
+ * Navidrome's synthetic path for a track when real paths are withheld
+ * (`fakePath` in `server/subsonic/helpers.go`, 0.66.0): artist/album, then
+ * the disc and track numbers when they are not zero, then the title and
+ * suffix, with slashes in the names replaced. The Subsonic API's path is
+ * compared with this before replacing it with the native answer's relative
+ * path.
+ */
+function syntheticPath(raw: Record<string, unknown>): string {
+	const segment = (value: unknown) => String(value ?? '').replaceAll('/', '_');
+	let path = `${segment(raw.albumArtist ?? raw.artist)}/${segment(raw.album)}/`;
+	const disc = numberOrNull(raw.discNumber) ?? 0;
+	const track = numberOrNull(raw.trackNumber ?? raw.track) ?? 0;
+	if (disc !== 0) path += `${String(disc).padStart(2, '0')}-`;
+	if (track !== 0) path += `${String(track).padStart(2, '0')} - `;
+	return `${path}${segment(raw.title ?? raw.name)}.${String(raw.suffix ?? '')}`;
+}
+
+function sameSyntheticPath(path: string, raw: Record<string, unknown>): boolean {
+	const synthetic = syntheticPath(raw);
+	return path === synthetic || path === `/${synthetic}`;
 }
 
 /**
@@ -336,7 +369,7 @@ function coverArtOf(raw: Record<string, unknown>, id: string, disc: number | nul
 	return disc !== null && disc > 0 ? `dc-${albumId}:${disc}${hash}` : `al-${albumId}`;
 }
 
-function fromNative(raw: Record<string, unknown>): Song {
+function fromNativeBase(raw: Record<string, unknown>): Song {
 	const id = String(raw.id);
 	const disc = numberOrNull(raw.discNumber);
 	const year =
@@ -344,7 +377,7 @@ function fromNative(raw: Record<string, unknown>): Song {
 			.map((candidate) => numberOrNull(candidate))
 			.find((candidate) => candidate !== null && candidate > 0) ?? null;
 	const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
-	return levelled('subsonic', {
+	return {
 		id,
 		title: text(raw.title) ?? 'Unknown title',
 		albumId: raw.albumId ? String(raw.albumId) : null,
@@ -379,7 +412,7 @@ function fromNative(raw: Record<string, unknown>): Song {
 			trackPeak: raw.rgTrackPeak,
 			albumPeak: raw.rgAlbumPeak
 		})
-	});
+	};
 }
 
 /**
@@ -531,7 +564,7 @@ function toFolderRef(raw: Record<string, any>): FolderRef {
 function folderContents(children: Record<string, any>[]): Pick<Folder, 'folders' | 'songs'> {
 	return {
 		folders: children.filter((child) => child.isDir === true).map(toFolderRef),
-		songs: children.filter((child) => child.isDir !== true && child.isVideo !== true).map(toSong)
+		songs: toSongs(children.filter((child) => child.isDir !== true && child.isVideo !== true))
 	};
 }
 
@@ -570,6 +603,45 @@ const SUBSONIC_EXTRA_ROLES: readonly (readonly [string, string])[] = [
 	['podcastRole', 'manage podcasts'],
 	['jukeboxRole', 'use the jukebox']
 ];
+
+/**
+ * Whether the account can play audio, asked of `stream.view` when `getUser`
+ * says it may not.
+ *
+ * Gonic 0.23.0 answers `getUser` with `streamRole: false` for every account:
+ * its user struct carries the field without `omitempty` and never sets it,
+ * although every account streams (its source, checked 2026-12-14). A real
+ * refusal answers `stream.view` with error 50, or HTTP 403. Anything else,
+ * a library with no song to ask about among it, is "not known" (null), so an
+ * account is refused only when the server refuses it.
+ */
+async function streamAllowed(cred: StoredCredential): Promise<boolean | null> {
+	let songId: string | undefined;
+	try {
+		const body = await call<{ randomSongs?: { song?: unknown } }>(cred, 'getRandomSongs.view', { size: 1 });
+		const first = asArray(body.randomSongs?.song as Record<string, unknown>[] | undefined)[0];
+		songId = typeof first?.id === 'string' ? first.id : undefined;
+	} catch {
+		return null;
+	}
+	if (!songId) return null;
+	const response = await upstreamFetch(
+		endpoint(cred, 'stream.view', { id: songId, format: 'raw', maxBitRate: 0 }),
+		{ headers: { range: 'bytes=0-1' } }
+	);
+	const type = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+	if (response.ok && type === 'application/json') {
+		const payload = (await readJson(response).catch(() => null)) as SubsonicEnvelope<Record<string, unknown>> | null;
+		const body = payload?.['subsonic-response'];
+		return body?.status === 'failed' && body.error?.code === 50 ? false : null;
+	}
+	await response.body?.cancel().catch(() => undefined);
+	if (response.status === 200 || response.status === 206) {
+		const audio = type === '' || type.startsWith('audio/') || type.startsWith('video/') || type === 'application/octet-stream';
+		return audio ? true : null;
+	}
+	return response.status === 403 ? false : null;
+}
 
 const SORT_TO_LIST_TYPE: Record<AlbumQuery['sort'], string> = {
 	recentlyAdded: 'newest',
@@ -634,9 +706,10 @@ export const subsonicBackend: MediaBackend = {
 		const body = await call<{ user?: Record<string, unknown> }>(cred, 'getUser.view', { username: cred.username });
 		const user = body.user ?? {};
 		const flag = (name: string) => (typeof user[name] === 'boolean' ? (user[name] as boolean) : null);
+		const reported = flag('streamRole');
 		return {
 			admin: flag('adminRole'),
-			stream: flag('streamRole'),
+			stream: reported === false ? await streamAllowed(cred) : reported,
 			extra: SUBSONIC_EXTRA_ROLES.filter(([role]) => user[role] === true).map(([, words]) => words)
 		};
 	},
@@ -688,7 +761,7 @@ export const subsonicBackend: MediaBackend = {
 		});
 		// Subsonic returns these in library order. Shuffled, so playing a genre
 		// does not start with the same album every time.
-		return shuffledCopy(asArray(body.songsByGenre?.song as Record<string, any>[]).map(toSong));
+		return shuffledCopy(toSongs(asArray(body.songsByGenre?.song as Record<string, any>[])));
 	},
 
 	async getInstantMix(cred, kind, id, limit) {
@@ -704,7 +777,7 @@ export const subsonicBackend: MediaBackend = {
 				? call<{ song?: Record<string, any> }>(cred, 'getSong.view', { id }).then((body) => body.song ?? null)
 				: Promise.resolve(null)
 		]);
-		const songs = asArray(similar.similarSongs?.song as Record<string, any>[]).map(toSong);
+		const songs = toSongs(asArray(similar.similarSongs?.song as Record<string, any>[]));
 		// Nothing similar is an empty mix, not the seed alone.
 		if (songs.length === 0) return [];
 		return seed ? [toSong(seed), ...songs.filter((song) => song.id !== seed.id)] : songs;
@@ -735,7 +808,7 @@ export const subsonicBackend: MediaBackend = {
 		const body = await call<{ album?: Record<string, any> }>(cred, 'getAlbum.view', { id });
 		const raw = body.album;
 		if (!raw) throw new UpstreamError('Album not found', 404, 'not_found');
-		return { ...toAlbum(raw), songs: asArray(raw.song as Record<string, any>[]).map(toSong) };
+		return { ...toAlbum(raw), songs: toSongs(asArray(raw.song as Record<string, any>[])) };
 	},
 
 	async getArtists(cred) {
@@ -768,7 +841,7 @@ export const subsonicBackend: MediaBackend = {
 					: null,
 			topSongs:
 				top.status === 'fulfilled'
-					? asArray(top.value.topSongs?.song as Record<string, any>[]).map(toSong)
+					? toSongs(asArray(top.value.topSongs?.song as Record<string, any>[]))
 					: []
 		};
 	},
@@ -982,7 +1055,7 @@ export const subsonicBackend: MediaBackend = {
 		const body = await call<{ playlist?: Record<string, any> }>(cred, 'getPlaylist.view', { id });
 		const raw = body.playlist;
 		if (!raw) throw new UpstreamError('Playlist not found', 404, 'not_found');
-		return { ...toPlaylist(raw, cred.username), songs: asArray(raw.entry as Record<string, any>[]).map(toSong) };
+		return { ...toPlaylist(raw, cred.username), songs: toSongs(asArray(raw.entry as Record<string, any>[])) };
 	},
 
 	async getSongs(cred, ids) {
@@ -1008,10 +1081,8 @@ export const subsonicBackend: MediaBackend = {
 		const found = new Map<string, Song>();
 		if (ids.length >= NATIVE_BATCH) {
 			try {
-				for (const raw of (await songsByIds(cred, ids)) ?? []) {
-					const song = fromNative(raw);
-					found.set(song.id, song);
-				}
+				const raws = (await songsByIds(cred, ids)) ?? [];
+				for (const song of levelledMany('subsonic', raws.map(fromNativeBase))) found.set(song.id, song);
 			} catch (err) {
 				if (!(err instanceof UpstreamError)) throw err;
 			}
@@ -1019,16 +1090,16 @@ export const subsonicBackend: MediaBackend = {
 
 		const missing = [...new Set(ids.filter((id) => !found.has(id)))];
 		if (missing.length > 0) {
-			const songs = await mapLimited(missing, async (id) => {
+			const raws = await mapLimited(missing, async (id) => {
 				try {
 					const body = await call<{ song?: Record<string, any> }>(cred, 'getSong.view', { id });
-					return body.song ? toSong(body.song) : null;
+					return body.song ?? null;
 				} catch (err) {
 					if (err instanceof UpstreamError && err.kind === 'not_found') return null;
 					throw err;
 				}
 			});
-			for (const song of songs) if (song) found.set(song.id, song);
+			for (const song of toSongs(raws.filter((raw): raw is Record<string, any> => raw !== null))) found.set(song.id, song);
 		}
 		return ids.map((id) => found.get(id)).filter((song): song is Song => song !== undefined);
 	},
@@ -1037,7 +1108,7 @@ export const subsonicBackend: MediaBackend = {
 		const body = await call<{ randomSongs?: { song?: unknown } }>(cred, 'getRandomSongs.view', {
 			size: Math.min(limit, 500)
 		});
-		return asArray(body.randomSongs?.song as Record<string, any>[]).map(toSong);
+		return toSongs(asArray(body.randomSongs?.song as Record<string, any>[]));
 	},
 
 	async getStarred(cred): Promise<SearchResults> {
@@ -1046,7 +1117,7 @@ export const subsonicBackend: MediaBackend = {
 		return {
 			albums: asArray(starred.album as Record<string, any>[]).map(toAlbum),
 			artists: asArray(starred.artist as Record<string, any>[]).map(toArtist),
-			songs: asArray(starred.song as Record<string, any>[]).map(toSong)
+			songs: toSongs(asArray(starred.song as Record<string, any>[]))
 		};
 	},
 
@@ -1061,7 +1132,7 @@ export const subsonicBackend: MediaBackend = {
 		return {
 			albums: asArray(result.album as Record<string, any>[]).map(toAlbum),
 			artists: asArray(result.artist as Record<string, any>[]).map(toArtist),
-			songs: asArray(result.song as Record<string, any>[]).map(toSong)
+			songs: toSongs(asArray(result.song as Record<string, any>[]))
 		};
 	},
 
@@ -1072,15 +1143,42 @@ export const subsonicBackend: MediaBackend = {
 			albumCount: 0,
 			artistCount: 0
 		});
-		return asArray(body.searchResult3?.song as Record<string, any>[]).map(toSong);
+		return toSongs(asArray(body.searchResult3?.song as Record<string, any>[]));
 	},
 
 	async getPlaylistPaths(cred, id) {
 		const body = await call<{ playlist?: Record<string, any> }>(cred, 'getPlaylist.view', { id });
 		if (!body.playlist) throw new UpstreamError('Playlist not found', 404, 'not_found');
-		return asArray(body.playlist.entry as Record<string, any>[]).map((entry) =>
-			typeof entry.path === 'string' && entry.path ? entry.path : null
-		);
+		const entries = asArray(body.playlist.entry as Record<string, any>[]);
+		const paths = entries.map((entry) => (typeof entry.path === 'string' && entry.path ? entry.path : null));
+		const ids = entries.map((entry) => (entry.id === undefined || entry.id === null ? '' : String(entry.id))).filter(Boolean);
+		if (ids.length === 0) return paths;
+
+		// Navidrome 0.66.0 with EnableReportRealPaths=false sends a synthetic
+		// path to non-admin accounts through the Subsonic API. Its native API
+		// still returns the path relative to the library root, so use that in
+		// place of the synthetic value; a track the native answer leaves out,
+		// or one without a path, falls back to artist and title in
+		// `playlistFile`. Another Subsonic server has no native API and is left
+		// alone. Real paths do not look synthetic, so the native call is only
+		// made when at least one entry does.
+		if (!entries.some((entry, index) => paths[index] !== null && sameSyntheticPath(paths[index]!, entry))) return paths;
+		let native: Record<string, unknown>[] | null = null;
+		try {
+			native = await songsByIds(cred, ids);
+		} catch (err) {
+			if (!(err instanceof UpstreamError)) throw err;
+		}
+		if (!native) return paths;
+		const byId = new Map(native.map((raw) => [String(raw.id), raw]));
+		return entries.map((entry, index) => {
+			const path = paths[index];
+			if (path === null) return null;
+			const raw = byId.get(entry.id === undefined || entry.id === null ? '' : String(entry.id));
+			const synthetic = (raw !== undefined && sameSyntheticPath(path, raw)) || sameSyntheticPath(path, entry);
+			if (!synthetic) return path;
+			return raw && typeof raw.path === 'string' && raw.path.trim() ? raw.path : null;
+		});
 	},
 
 	async setStarred(cred, id, kind: StarKind, starred) {
@@ -1273,7 +1371,7 @@ export const subsonicBackend: MediaBackend = {
 				artistCount: 0
 			});
 			const songs = asArray(body.searchResult3?.song as Record<string, any>[]);
-			onPage(songs.map(toSong));
+			onPage(toSongs(songs));
 			if (songs.length < PLAYED_PAGE) return;
 		}
 	},
@@ -1291,10 +1389,12 @@ export const subsonicBackend: MediaBackend = {
 				artistCount: 0
 			});
 			const songs = asArray(body.searchResult3?.song as Record<string, any>[]);
+			const found: { raw: Record<string, any>; at: number }[] = [];
 			for (const raw of songs) {
 				const at = typeof raw.played === 'string' ? Date.parse(raw.played) : NaN;
-				if (Number.isFinite(at)) played.push({ song: toSong(raw), playedAt: at });
+				if (Number.isFinite(at)) found.push({ raw, at });
 			}
+			toSongs(found.map((entry) => entry.raw)).forEach((song, i) => played.push({ song, playedAt: found[i].at }));
 			if (songs.length < PLAYED_PAGE) return played;
 		}
 	},

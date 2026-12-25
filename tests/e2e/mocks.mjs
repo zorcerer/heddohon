@@ -188,9 +188,16 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 		/**
 		 * What `getUser` says of the other accounts, by name, over an ordinary
 		 * account's roles (`streamRole` and nothing more). `null` for a name
-		 * makes `getUser` fail, as a server that will not say.
+		 * makes `getUser` fail, as a server that will not say. An account said
+		 * not to stream is refused by `stream` with error 50.
 		 */
 		roles: new Map(),
+		/**
+		 * Gonic 0.23.0: `getUser` says `streamRole: false` for every account
+		 * (the field is never set and has no `omitempty`), and `stream` plays
+		 * for all of them anyway.
+		 */
+		streamRoleUnreliable: false,
 		/** Every name a request signed in as, in order, accepted or not. */
 		seen: [],
 		/** Songs on each album from `getAlbum`, up to 26: `s1a`, `s1b`, `s1c` and on. */
@@ -271,6 +278,10 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 		/** Navidrome's `imageHash` per song id, sent in its own API's answer, as 0.64.2 does. */
 		imageHashes: new Map(),
 		reissues: new Set(),
+		/** Real library-relative paths by song id, for a library whose folders differ from its tags. */
+		realPaths: new Map(),
+		/** Answer playlist entries with Navidrome's synthetic path, as EnableReportRealPaths=false does. */
+		fakePaths: false,
 		/** Answer `POST /auth/login` with 429, as Navidrome's limit on sign-ins does. */
 		loginLimited: false,
 		/** Answer `POST /auth/login` with 503, as a Navidrome that is starting does behind a proxy. */
@@ -289,7 +300,7 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 		duration: 180,
 		track: side.charCodeAt(0) - 96,
 		suffix: 'flac',
-		path: `${name(i)}/Album ${i}/0${side.charCodeAt(0) - 96} - Song ${i}${side}.flac`,
+		path: state.realPaths.get(`s${i}${side}`) ?? `${name(i)}/Album ${i}/0${side.charCodeAt(0) - 96} - Song ${i}${side}.flac`,
 		bitRate: 900,
 		bitDepth: 16,
 		samplingRate: 44100,
@@ -333,6 +344,7 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 		return {
 			id: s.id,
 			title: s.title,
+			path: s.path,
 			album: s.album,
 			albumId: s.albumId,
 			artist: s.artist,
@@ -754,7 +766,16 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 					return send(ok({ playlist: { id: 'pl2', name: 'Their Public Playlist', songCount: 1, duration: 180, owner: 'seconduser', public: true, entry: [song(3, 'a')] } }));
 				}
 				if (p.get('id') !== 'pl1') return send(failed(70, 'Playlist not found'));
-				const entry = state.playlistEntries.map((id) => song(index(id), id.slice(-1)));
+				const entry = state.playlistEntries.map((id) => {
+					const s = song(index(id), id.slice(-1));
+					if (!state.fakePaths) return s;
+					const disc = s.discNumber ?? 0;
+					const fake =
+						`${s.artist}/${s.album}/` +
+						(disc ? `${String(disc).padStart(2, '0')}-` : '') +
+						`${String(s.track).padStart(2, '0')} - ${s.title}.${s.suffix}`;
+					return { ...s, path: fake };
+				});
 				return send(
 					ok({
 						playlist: {
@@ -805,11 +826,13 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 				{
 					const asked = p.get('username') ?? p.get('u');
 					if (asked === state.username) {
-						return send(ok({ user: { username: state.username, adminRole: state.admin, streamRole: true, downloadRole: state.downloads } }));
+						return send(
+							ok({ user: { username: state.username, adminRole: state.admin, streamRole: !state.streamRoleUnreliable, downloadRole: state.downloads } })
+						);
 					}
 					const roles = state.roles.get(asked);
 					if (roles === null) return send(failed(50, 'Not authorized'));
-					return send(ok({ user: { username: asked, adminRole: false, streamRole: true, ...roles } }));
+					return send(ok({ user: { username: asked, adminRole: false, streamRole: !state.streamRoleUnreliable, ...roles } }));
 				}
 			case 'download': {
 				// An album's ZIP as Navidrome sends it, without a length; a refusal is
@@ -844,6 +867,11 @@ export async function startSubsonic({ artistCount = 250 } = {}) {
 				return res.end(state.coverPadding ? Buffer.concat([cover, Buffer.alloc(state.coverPadding)]) : cover);
 			}
 			case 'stream': {
+				// An account `getUser` says may not stream is refused, as Navidrome
+				// does; Gonic says so of everyone and plays for everyone.
+				if (!state.streamRoleUnreliable && state.roles.get(p.get('u') ?? '')?.streamRole === false) {
+					return send(failed(50, 'User is not authorized for the given operation'));
+				}
 				// A check's own answer, for a stream that fails: true when it has answered.
 				if (state.onStream?.(p.get('id'), req, res)) return;
 				// A function is called for each request, with the song's id: a body that
@@ -972,6 +1000,19 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 		ArtistItems: [{ Id: 'a1', Name: 'Artist A' }],
 		RunTimeTicks: 1_800_000_000
 	});
+	/** A two-disc album, for a smart playlist sorted by album descending. */
+	const discTracks = [1, 2, 3, 4].map((n) => ({
+		Id: `md${n}`,
+		Name: `Disc ${n <= 2 ? 1 : 2} Track ${n <= 2 ? n : n - 2}`,
+		Type: 'Audio',
+		Album: 'Discs',
+		AlbumId: 'b5',
+		AlbumArtist: 'Artist B',
+		ArtistItems: [{ Id: 'a2', Name: 'Artist B' }],
+		RunTimeTicks: 1_800_000_000,
+		IndexNumber: n <= 2 ? n : n - 2,
+		ParentIndexNumber: n <= 2 ? 1 : 2
+	}));
 	/** Playlist `jpl`, in order: the entry id, and which track it is. */
 	const playlist = [1, 2, 3].map((n) => ({ id: `e${n}`, track: n }));
 	/**
@@ -990,7 +1031,23 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 	 * `{ name, entries: [{ id, songId }] }`, owned by this user, as a smart
 	 * playlist Heddohon fills (`smartplaylists.ts`) is.
 	 */
-	const state = { audio: null, played: [], favourites: new Set(), playlistPublic: true, quickConnect, quickConnectApproved: false, made: new Map() };
+	const state = {
+		audio: null,
+		/** Called for `/Audio/{id}/stream` and `/Audio/{id}/universal`: `(path, req, res)`, true when it answered. */
+		onStream: null,
+		/** Add a two-disc album `b5` to the library listing. */
+		multiDisc: false,
+		/** SortName overrides by track id, as Jellyfin's own sort names. */
+		sortNames: new Map(),
+		played: [],
+		favourites: new Set(),
+		playlistPublic: true,
+		quickConnect,
+		quickConnectApproved: false,
+		made: new Map(),
+		/** Changed by tests to simulate a new Jellyfin user under the same name. */
+		userId: 'u1'
+	};
 	let madeCount = 0;
 	let entryCount = 0;
 	/**
@@ -999,10 +1056,11 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 	 * its own, with the play count and last play `state.played` holds.
 	 */
 	const libraryTracks = () =>
-		[trackItem(1), trackItem(2), trackItem(3), ...tracks].map((track, i) => {
+		[trackItem(1), trackItem(2), trackItem(3), ...tracks, ...(state.multiDisc ? discTracks : [])].map((track, i) => {
 			const played = state.played.find((entry) => entry.Id === track.Id);
 			return {
 				...track,
+				...(state.sortNames.has(track.Id) ? { SortName: state.sortNames.get(track.Id) } : {}),
 				DateCreated: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(),
 				UserData: played ? { PlayCount: played.PlayCount, LastPlayedDate: played.LastPlayedDate, Played: true } : { PlayCount: 0, Played: false }
 			};
@@ -1032,14 +1090,17 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 			req.on('end', () => {
 				const body = JSON.parse(raw || '{}');
 				if (body.Username !== 'jfuser' || body.Pw !== 'jfpass') return send({}, 401);
-				send({ AccessToken: 'jf-token', User: { Id: 'u1', Name: 'jfuser' } });
+				send({ AccessToken: 'jf-token', User: { Id: state.userId, Name: 'jfuser' } });
 			});
 			return;
 		}
-		// `{ type, body }` for a check that has to stay on a track; 404 unless set.
-		if (state.audio && /^\/Audio\/[^/]+\/(stream|universal)$/.test(url.pathname)) {
-			res.setHeader('content-type', state.audio.type);
-			return res.end(state.audio.body);
+		// A track's stream or transcode: `{ type, body }` for a check that has to stay on a track.
+		if (/^\/Audio\/[^/]+\/(stream|universal)$/.test(url.pathname)) {
+			if (state.onStream?.(url.pathname, req, res)) return;
+			if (state.audio) {
+				res.setHeader('content-type', state.audio.type);
+				return res.end(state.audio.body);
+			}
 		}
 		if (url.pathname === '/QuickConnect/Enabled') return send(state.quickConnect);
 		if (state.quickConnect && req.method === 'POST' && url.pathname === '/QuickConnect/Initiate') {
@@ -1050,7 +1111,7 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 		}
 		if (state.quickConnect && req.method === 'POST' && url.pathname === '/Users/AuthenticateWithQuickConnect') {
 			return state.quickConnectApproved
-				? send({ AccessToken: 'jf-token', User: { Id: 'u1', Name: 'jfuser' } })
+				? send({ AccessToken: 'jf-token', User: { Id: state.userId, Name: 'jfuser' } })
 				: send({}, 400);
 		}
 		// Favourites, by the route Heddohon uses: POST adds, DELETE removes, and

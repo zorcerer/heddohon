@@ -31,6 +31,7 @@
 
 	let {
 		coverArt,
+		offlineSrc = null,
 		alt = '',
 		size = 256,
 		radius = 'var(--r-md)',
@@ -40,6 +41,8 @@
 		layered = false
 	}: {
 		coverArt: string | null | undefined;
+		/** A downloaded cover in the desktop app's local scheme, used instead of `/api/cover`. */
+		offlineSrc?: string | null;
 		alt?: string;
 		size?: number;
 		radius?: string;
@@ -64,14 +67,14 @@
 	} = $props();
 
 	let failed = $state(false);
-	const src = $derived(coverUrl(coverArt, size));
+	const src = $derived(offlineSrc || coverUrl(coverArt, size));
 	/*
 	 * Density descriptors, not widths, so the browser picks by the screen
 	 * alone. Widths would need a `sizes` hint in CSS pixels, and these covers
 	 * are cropped to fill a box whose height usually decides the detail needed,
 	 * which `sizes` cannot express.
 	 */
-	const srcset = $derived(hidpi && coverArt ? `${src} 1x, ${coverUrl(coverArt, size * 2)} 2x` : undefined);
+	const srcset = $derived(hidpi && coverArt && !offlineSrc ? `${src} 1x, ${coverUrl(coverArt, size * 2)} 2x` : undefined);
 
 	/*
 	 * Arriving, and changing.
@@ -93,6 +96,7 @@
 
 	/** A copy of this cover already loaded at another size, to show while this one arrives. */
 	function standIn(): { src: string; srcset: undefined } | null {
+		if (offlineSrc) return null;
 		const held = coverArt ? loadedCopies.get(coverArt) : undefined;
 		return held && held.src !== src ? { src: held.src, srcset: undefined } : null;
 	}
@@ -101,7 +105,7 @@
 		if (image.naturalWidth === 0) return;
 		pending = false;
 		shown = { src, srcset };
-		if (coverArt) rememberCopy(coverArt, size, src);
+		if (coverArt && !offlineSrc) rememberCopy(coverArt, size, src);
 		// The fade is 420ms. The old cover goes once it is covered, on a timer:
 		// a transitionend may never fire (reduced motion, a hidden tab).
 		clearTimeout(settle);
@@ -124,7 +128,7 @@
 		if (image.complete) {
 			if (image.naturalWidth > 0) {
 				shown = { src, srcset };
-				if (coverArt) rememberCopy(coverArt, size, src);
+				if (coverArt && !offlineSrc) rememberCopy(coverArt, size, src);
 			} else if (image.currentSrc) fail();
 		} else {
 			pending = true;
@@ -170,7 +174,17 @@
 		{#if previous}
 			<img class="under" src={previous.src} srcset={previous.srcset} alt="" aria-hidden="true" />
 		{/if}
-		<img class="current" class:pending {src} {srcset} {alt} loading="lazy" decoding="async" {@attach watch} />
+		<img
+			class="current"
+			class:pending
+			{src}
+			{srcset}
+			{alt}
+			crossorigin={offlineSrc ? 'anonymous' : undefined}
+			loading="lazy"
+			decoding="async"
+			{@attach watch}
+		/>
 	{:else}
 		<div class="placeholder" aria-hidden="true">
 			<Icon name="album" size={Math.max(16, Math.round(size / 5))} strokeWidth={1.2} />

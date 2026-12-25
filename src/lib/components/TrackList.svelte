@@ -4,10 +4,7 @@
 	import { formatDuration } from '#lib/client/format.ts';
 	import { contextMenu } from '#lib/client/context-menu.svelte.ts';
 	import { SelectableList } from '#lib/client/selection.svelte.ts';
-	import { addSongsToPlaylist } from '#lib/client/playlists.svelte.ts';
-	import { shareComposer } from '#lib/client/share.svelte.ts';
-	import { together } from '#lib/client/together.svelte.ts';
-	import { page } from '$app/state';
+	import { occurrenceKeys } from '#lib/client/keys.ts';
 	import Cover from './Cover.svelte';
 	import FavouriteButton from './FavouriteButton.svelte';
 	import Icon from './Icon.svelte';
@@ -51,6 +48,7 @@
 	} = $props();
 
 	const currentId = $derived(player.current?.id ?? null);
+	const songKeys = $derived(occurrenceKeys(songs));
 
 	const credited = (song: Song) => Boolean(song.artist) && song.artist !== albumArtist;
 
@@ -218,7 +216,7 @@
 		class:dragging={drag !== null}
 		style:--rows={columns ? Math.ceil(songs.length / 2) : null}
 	>
-		{#each songs as song, index (song.id + ':' + index)}
+		{#each songs as song, index (songKeys[index])}
 			{@const isCurrent = song.id === currentId}
 			{@const isSelected = selectable.has(index)}
 			{#if discs && (index === 0 || (songs[index - 1].disc ?? 1) !== (song.disc ?? 1))}
@@ -229,11 +227,17 @@
 				class:dragged={drag?.from === index}
 				style:translate={rowShift(index)}
 			>
+				<!--
+					The row is a focus stop for Shift+arrow picking and the menu key.
+					Its play, link and action controls keep their own keys.
+				-->
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 				<div
 					class="track"
 					class:current={isCurrent}
 					class:selected={isSelected}
-					role="button"
+					role="group"
+					aria-label={song.title}
 					tabindex="0"
 					onclickcapture={(event) => selectable.click(event, index)}
 					onmousedown={(event) => selectable.mousedown(event)}
@@ -314,7 +318,8 @@
 									{:else if isSelected}
 										<Icon name="check" size={14} />
 									{:else}
-										{song.track ?? index + 1}
+										<!-- Drawn by CSS so the number does not become text in the play button's name. -->
+										<span class="number" data-number={song.track ?? index + 1}></span>
 									{/if}
 								</span>
 							</button>
@@ -358,93 +363,31 @@
 
 					<div class="actions">
 						<FavouriteButton id={song.id} kind="song" starred={song.starred} />
+						<!-- The rest of the song's actions live in its menu, on every width;
+						     the row keeps play, the heart and this one key. -->
 						<button
-							class="row-action"
+							class="row-more"
+							data-select-skip
+							type="button"
+							aria-label="More for {song.title}"
+							aria-haspopup="menu"
 							onclick={(event) => {
 								event.stopPropagation();
-								player.addToQueue([song]);
+								contextMenu.openFrom(
+									event.currentTarget,
+									{
+										kind: 'song',
+										song,
+										play: () => activate(index),
+										remove: onremove ? { label: 'Remove from this playlist', run: () => onremove?.([index]) } : null
+									},
+									event.detail === 0
+								);
 							}}
-							aria-label="Add {song.title} to the queue"
-							title="Add to queue"
 						>
-							<Icon name="queue" size={16} />
+							<Icon name="more" size={18} />
 						</button>
-						<button
-							class="row-action"
-							onclick={(event) => {
-								event.stopPropagation();
-								addSongsToPlaylist([song], song.title);
-							}}
-							aria-label="Add {song.title} to a playlist"
-							title="Add to playlist"
-						>
-							<Icon name="plus" size={16} />
-						</button>
-						<!-- While the account is a member of someone's listen-together session. -->
-						{#if together.joined && !song.live}
-							<button
-								class="row-action"
-								onclick={(event) => {
-									event.stopPropagation();
-									void together.add(song);
-								}}
-								aria-label="Add {song.title} to listen together"
-								title="Add to listen together"
-							>
-								<Icon name="radio" size={15} />
-							</button>
-						{/if}
-						{#if page.data.sharing}
-							<button
-								class="row-action"
-								onclick={(event) => {
-									event.stopPropagation();
-									shareComposer.open(song);
-								}}
-								aria-label="Share a link to {song.title}"
-								title="Share"
-							>
-								<Icon name="share" size={15} />
-							</button>
-						{/if}
-						{#if onremove}
-							<button
-								class="row-action row-action--danger"
-								onclick={(event) => {
-									event.stopPropagation();
-									onremove?.([index]);
-								}}
-								aria-label="Remove {song.title} from this playlist"
-								title="Remove from playlist"
-							>
-								<Icon name="close" size={15} />
-							</button>
-						{/if}
 					</div>
-
-					<!-- On a phone, in place of the actions: the song's menu, as a right click opens it. -->
-					<button
-						class="row-more"
-						data-select-skip
-						type="button"
-						aria-label="More for {song.title}"
-						aria-haspopup="menu"
-						onclick={(event) => {
-							event.stopPropagation();
-							contextMenu.openFrom(
-								event.currentTarget,
-								{
-									kind: 'song',
-									song,
-									play: () => activate(index),
-									remove: onremove ? { label: 'Remove from this playlist', run: () => onremove?.([index]) } : null
-								},
-								event.detail === 0
-							);
-						}}
-					>
-						<Icon name="more" size={18} />
-					</button>
 
 					<span class="duration hh-numeric hh-muted">{formatDuration(song.duration)}</span>
 				</div>
@@ -476,11 +419,14 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
+		/* The row adapts to the width it actually has, including when the player
+		   panel narrows the content column. */
+		container-type: inline-size;
 	}
 
 	.disc-header {
 		padding: var(--space-5) 0 var(--space-2);
-		color: var(--accent);
+		color: var(--accent-text, var(--accent));
 	}
 
 	.track {
@@ -545,7 +491,7 @@
 	}
 
 	.track.selected .index .resting {
-		color: var(--accent);
+		color: var(--accent-text-raised, var(--accent));
 	}
 
 	/* Over the cover of a picked row, which is the play control there. */
@@ -670,7 +616,7 @@
 	}
 
 	.track.current .title {
-		color: var(--accent);
+		color: var(--accent-text, var(--accent));
 		font-weight: 600;
 	}
 
@@ -712,6 +658,10 @@
 			color var(--dur-state) var(--ease-out),
 			text-shadow var(--dur-state) var(--ease-out),
 			filter var(--dur-state) var(--ease-out);
+	}
+
+	.index .number::before {
+		content: attr(data-number);
 	}
 
 	.track:hover .index .resting,
@@ -833,9 +783,9 @@
 		transition-delay: 105ms;
 	}
 
-	/* The song's menu, on a phone only; see below. */
+	/* The song's menu key, beside the heart, on every width. */
 	.row-more {
-		display: none;
+		display: grid;
 		place-items: center;
 		width: 2.25rem;
 		height: 2.25rem;
@@ -846,26 +796,6 @@
 
 	.row-more:active {
 		background: var(--bg-hover);
-	}
-
-	.row-action {
-		display: grid;
-		place-items: center;
-		padding: 0.3rem;
-		border-radius: var(--r-sm);
-		color: var(--text-faint);
-		transition:
-			color var(--transition),
-			background var(--transition);
-	}
-
-	.row-action:hover {
-		color: var(--glow-color);
-		filter: var(--glow-icon);
-	}
-
-	.row-action--danger:hover {
-		color: var(--danger);
 	}
 
 	/* The last column, whether or not a row lays out a quality cell or its
@@ -960,41 +890,45 @@
 		}
 
 		/*
-		 * A phone has no hover, so the row actions sat invisible and still took
-		 * their width: four of them left an iPhone 16 (393px) about 120px of
-		 * title. Then they showed only on the row a tap had focused, and the
-		 * tap also played it, so a song's actions were found by accident and
-		 * Play next and Go to artist not at all. One key opens the song's menu,
-		 * which holds all of them.
+		 * A phone has no hover, so the row keeps its two keys visible: the heart
+		 * and the menu that holds the rest.
 		 */
-		.actions {
+		.actions > :global(*) {
+			opacity: 1;
+			translate: none;
+			transition: none;
+		}
+	}
+
+	@container (max-width: 36rem) {
+		.quality {
 			display: none;
 		}
 
-		.row-more {
-			display: grid;
+		.track,
+		.tracks.artwork .track {
+			gap: var(--space-2);
 		}
 	}
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
 	/*
-	 * Rows as lines of a listing. Hover is a flat step of the ground, with
-	 * nothing in the row moving. The playing row is a step of the ground with its
-	 * title and its number in the accent, as the queue's is. It was the accent
-	 * as the whole row's ground, which on an album of a few tracks was the
-	 * largest area of colour on the screen.
+	 * Rows as lines of a modern list: a neutral rounded hover plate, the playing
+	 * row one step of the ground with its title and number in the accent. Hover
+	 * does not move or scale the row; the glow layers of the other themes are
+	 * off.
 	 */
 	:global([data-theme='terminal']) .track::before {
 		background: var(--bg-hover);
 		scale: none;
+		border-radius: var(--r-sm);
 		transition: opacity var(--dur-hover) var(--ease-out);
 	}
 
-	/* A picked row is the accent's ground, faint, with its edge. */
 	:global([data-theme='terminal']) .track.selected::before {
-		background: color-mix(in srgb, var(--accent) 20%, transparent);
-		box-shadow: inset 3px 0 0 var(--accent);
+		background: var(--accent-wash);
+		box-shadow: inset 2px 0 0 var(--accent);
 	}
 
 	:global([data-theme='terminal']) .track:hover .meta {
@@ -1010,10 +944,25 @@
 		display: none;
 	}
 
+	:global([data-theme='terminal']) .track:hover {
+		color: var(--text-strong-raised);
+		text-shadow: none;
+	}
+
+	:global([data-theme='terminal']) .track:hover .title,
 	:global([data-theme='terminal']) .track:hover .index .resting,
 	:global([data-theme='terminal']) .index:focus-visible .resting {
+		color: var(--text-strong-raised);
 		text-shadow: none;
 		scale: none;
+	}
+
+	:global([data-theme='terminal']) .track:hover .sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .track:hover .duration {
+		color: var(--text-faint-raised);
 	}
 
 	:global([data-theme='terminal']) .track:hover .index .bars,
@@ -1022,14 +971,36 @@
 	}
 
 	:global([data-theme='terminal']) .track.current {
-		background: var(--bg-raised);
+		background: var(--accent-selected);
 		border-top-color: transparent;
 		border-radius: var(--r-sm);
+		box-shadow:
+			inset 2px 0 0 var(--accent),
+			inset 0 0 0 1px var(--border-hairline);
+	}
+
+	:global([data-theme='terminal']) .track.current::before,
+	:global([data-theme='terminal']) .track.current:hover::before {
+		background: var(--accent-selected);
 	}
 
 	:global([data-theme='terminal']) .track.current .title,
 	:global([data-theme='terminal']) .track.current .index {
-		color: var(--accent);
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .track.current .sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .track:hover :global(.badge),
+	:global([data-theme='terminal']) .track.current :global(.badge) {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .track.current .duration,
+	:global([data-theme='terminal']) .track.current .row-more {
+		color: var(--text-faint-raised);
 	}
 
 	:global([data-theme='terminal']) .track.current .title {
@@ -1041,19 +1012,18 @@
 		border-top-color: transparent;
 	}
 
-	:global([data-theme='terminal']) .actions > :global(*) {
-		translate: none;
-		transition: opacity var(--dur-hover) var(--ease-out);
-		transition-delay: 0s !important;
+	:global([data-theme='terminal']) .track.current:hover .title,
+	:global([data-theme='terminal']) .track.current:hover .index .resting {
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .track.current :global(.fav),
+	:global([data-theme='terminal']) .track:hover :global(.fav) {
+		--fav-idle: var(--text-faint-raised);
+		--fav-liked: var(--favourite-raised);
 	}
 
 	:global([data-theme='terminal']) .tracks.reorderable > li.dragged .track {
-		box-shadow: inset 0 0 0 1px var(--accent);
-	}
-
-	/* The bars move in three hard steps. */
-	:global([data-theme='terminal']) .bars i {
-		border-radius: 0;
-		animation-timing-function: steps(3, jump-none);
+		box-shadow: 0 0 0 1px var(--accent), var(--shadow-mid);
 	}
 </style>

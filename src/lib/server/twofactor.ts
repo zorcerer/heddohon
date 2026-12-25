@@ -66,6 +66,12 @@ import {
 
 /** A held sign-in lasts this long, as Quick Connect's code does in the browser. */
 const STEP_TTL_MS = 5 * 60 * 1000;
+/**
+ * An unconfirmed TOTP setup lasts this long. Left open, the row outlived the
+ * page that showed its secret, and whoever had a session could confirm it
+ * later. Five wrong codes in the window are also counted by `secondFactorKeys`.
+ */
+const TOTP_SETUP_TTL_MS = 10 * 60 * 1000;
 /** Factors one held sign-in may be sent before it is dropped. */
 const STEP_MAX_ATTEMPTS = 5;
 /** Held sign-ins one account may have at once; see `beginStep`. */
@@ -83,6 +89,11 @@ export interface FactorSummary {
 	passkeys: number;
 	recoveryCodes: number;
 }
+
+/** What confirming a pending TOTP setup came to: its recovery codes, a wrong code, or the account throttle. */
+export type TotpConfirmResult =
+	| { ok: true; recoveryCodes: string[] }
+	| { ok: false; retryAfter: number | null };
 
 export interface PasskeySummary {
 	id: string;
@@ -180,29 +191,48 @@ export async function startTotp(account: Account): Promise<{ secret: string; uri
 
 /**
  * Turns the app on with its first code. Returns the recovery codes made with
- * it where the account had none, an empty list where it had, and null for a
- * wrong code or nothing being set up.
+ * it where the account had none, an empty list where it had, and a refusal
+ * for a wrong code, no pending setup, an expired setup, or the account
+ * throttle. A pending setup is counted here as a wrong factor before the code
+ * is looked at, as `takeCode` counts one at sign-in.
  */
-export async function confirmTotp(accountId: string, code: string): Promise<string[] | null> {
+export async function confirmTotp(accountId: string, code: string, address = ''): Promise<TotpConfirmResult> {
 	const database = await store();
-	const row = await database.get<{ secret: string }>('SELECT secret FROM totp WHERE account_id = ? AND confirmed = 0', accountId);
-	if (!row) return null;
+	const row = await database.get<{ secret: string; created_at: number }>(
+		'SELECT secret, created_at FROM totp WHERE account_id = ? AND confirmed = 0',
+		accountId
+	);
+	if (!row || Number(row.created_at) <= now() - TOTP_SETUP_TTL_MS) {
+		if (row) await database.run('DELETE FROM totp WHERE account_id = ? AND confirmed = 0', accountId);
+		return { ok: false, retryAfter: null };
+	}
+	const keys = secondFactorKeys(accountId);
+	const verdict = await reserveLoginAttempt(keys);
+	if (!verdict.allowed) {
+		log.warn('second-factor-throttled', { account: accountId, address, retryAfter: verdict.retryAfter });
+		return { ok: false, retryAfter: verdict.retryAfter };
+	}
 	let secret: string;
 	try {
 		secret = openJson<string>(row.secret, 'totp');
 	} catch {
-		return null;
+		return { ok: false, retryAfter: null };
 	}
 	const step = matchingStep(secret, code.trim());
-	if (step === null) return null;
+	if (step === null) {
+		log.warn('second-factor-rejected', { account: accountId, address, method: 'totp-confirm' });
+		return { ok: false, retryAfter: null };
+	}
 	const result = await database.run(
 		'UPDATE totp SET confirmed = 1, last_step = ? WHERE account_id = ? AND confirmed = 0',
 		step,
 		accountId
 	);
-	if (result.changes === 0) return null;
+	if (result.changes === 0) return { ok: false, retryAfter: null };
+	await clearSecondFactorFailures(accountId);
 	changed(accountId);
-	return (await factorsOf(accountId)).recoveryCodes > 0 ? [] : makeRecoveryCodes(accountId);
+	const recoveryCodes = (await factorsOf(accountId)).recoveryCodes > 0 ? [] : await makeRecoveryCodes(accountId);
+	return { ok: true, recoveryCodes };
 }
 
 export async function removeTotp(accountId: string): Promise<void> {

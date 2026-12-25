@@ -32,6 +32,6 @@ export const load: PageServerLoad = async (event) => {
 			return song ? [{ song, playedAt: play.playedAt }] : [];
 		}),
 		page: { page, pageCount, total, hasPrevious: page > 1, hasNext: page < pageCount },
-		historyDays: (await getSettings(accountId)).historyDays
+		historyDays: (event.locals.settings ?? (await getSettings(accountId))).historyDays
 	};
 };

@@ -22,6 +22,7 @@ import { AudioChain } from './audiochain';
 import { coverUrl, karaokeUrl, streamUrl } from './format';
 import { radioStreamUrl } from './radio';
 import { fadeSeconds } from './transition';
+import { DEFAULT_VOLUME, keepVolume, storedVolume } from './volume';
 
 type RepeatMode = 'off' | 'all' | 'one';
 
@@ -70,8 +71,32 @@ const OPEN_STALL_MS = 40_000;
 const SKIP_LIMIT = 3;
 /** How long a passing message stays on the player. */
 const NOTICE_MS = 5000;
+
+/** A queue as it was before a removal, for the notice's Undo. */
+interface QueueSnapshot {
+	queue: Song[];
+	index: number;
+	shuffle: boolean;
+	unshuffled: string[] | null;
+	position: number;
+	playing: boolean;
+}
 const RECONNECTING = 'Reconnecting';
 const STREAM_LOST = 'The stream stopped. Press play to try again';
+const BUSY = 'Music server is busy, retrying';
+const BUSY_LOST = 'The music server is busy. Press play to try again';
+/** A busy server's Retry-After is honored up to this, so one header cannot hold a track for minutes. */
+const MAX_RETRY_AFTER_MS = 30_000;
+
+/** Retry-After as a wait in milliseconds: delay-seconds or an HTTP date, or null. */
+function retryAfterMs(value: string | null): number | null {
+	if (!value) return null;
+	const text = value.trim();
+	const seconds = /^\d+$/.test(text) ? Number(text) : NaN;
+	if (Number.isFinite(seconds)) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+	const at = Date.parse(text);
+	return Number.isFinite(at) ? Math.min(Math.max(at - Date.now(), 0), MAX_RETRY_AFTER_MS) : null;
+}
 /** How often, and how many times, a seek asks whether the server has the transcode whole yet. */
 const SEEK_HOLD_MS = 1000;
 const SEEK_HOLD_ATTEMPTS = 30;
@@ -210,7 +235,7 @@ class Player {
 	currentTime = $state(0);
 	duration = $state(0);
 	buffered = $state(0);
-	volume = $state(0.85);
+	volume = $state(DEFAULT_VOLUME);
 	muted = $state(false);
 	/** The server's `HEDDOHON_VOLUME_LIMIT`: what a full slider plays at. */
 	volumeLimit = 1;
@@ -219,6 +244,8 @@ class Player {
 	error = $state<string | null>(null);
 	/** A passing message: reconnecting, a track skipped, tracks queued. */
 	notice = $state<string | null>(null);
+	/** A button on the notice, for what can be put back. */
+	noticeAction = $state<{ label: string; run: () => void } | null>(null);
 	/**
 	 * Whether tracks play as karaoke, their vocals turned down by the server
 	 * (`/api/karaoke`), until it is switched off. For this tab only, and not
@@ -400,7 +427,7 @@ class Player {
 		probe.volume = 0.5;
 		this.rampsVolume = probe.volume === 0.5;
 		this.settings = settings;
-		this.volume = settings.volume;
+		this.volume = storedVolume();
 		this.#bind(primary);
 		this.#applyVolume();
 		this.#declarePlayback();
@@ -445,7 +472,7 @@ class Player {
 	 */
 	async cast(): Promise<void> {
 		const element = this.#primary;
-		if (!element || !this.current) return;
+		if (!element || !this.current || this.current.offline) return;
 		const airplay = element as AirPlayElement;
 		if (typeof airplay.webkitShowPlaybackTargetPicker === 'function') {
 			airplay.webkitShowPlaybackTargetPicker();
@@ -541,9 +568,14 @@ class Player {
 			this.#castUrlsAt = Date.now();
 		}
 		const held = this.#castUrls;
-		const ids = [...new Set(this.queue.slice(this.index, this.index + 1000).filter((song) => !song.live).map((song) => song.id))].filter(
-			(id) => !held.has(id)
-		);
+		const ids = [
+			...new Set(
+				this.queue
+					.slice(this.index, this.index + 1000)
+					.filter((song) => !song.live && !song.offline)
+					.map((song) => song.id)
+			)
+		].filter((id) => !held.has(id));
 		if (ids.length === 0) return true;
 		const response = await fetch('/api/cast', {
 			method: 'POST',
@@ -574,6 +606,7 @@ class Player {
 	 * from the first request.
 	 */
 	#srcOf(song: Song, whole = false): string {
+		if (song.offline) return song.offline.src;
 		if (song.live) return radioStreamUrl(song.id);
 		const src = this.#castUrls?.get(song.id) ?? this.#addressOf(song.id);
 		// A WAV made by the server, in ranges from the first byte.
@@ -582,9 +615,20 @@ class Player {
 		return `${src}${src.includes('?') ? '&' : '?'}whole=1`;
 	}
 
+	/**
+	 * An offline track comes from the app's `heddohon-media://` scheme, a
+	 * different origin from the page: the audio graph only stays audible when
+	 * the element asks for CORS. Same-origin server streams keep no such ask.
+	 */
+	#setSource(element: HTMLAudioElement, song: Song) {
+		if (song.offline) element.setAttribute('crossorigin', 'anonymous');
+		else element.removeAttribute('crossorigin');
+	}
+
 	/** Asks for `song` again in `element`, to be taken up at `position` once it has loaded. */
 	#openAt(element: HTMLAudioElement, song: Song, position: number) {
 		this.#pendingSeek = position;
+		this.#setSource(element, song);
 		element.src = this.#srcOf(song, position > 1);
 		element.load();
 	}
@@ -746,13 +790,46 @@ class Player {
 		this.#persist();
 	}
 
+	#snapshot(): QueueSnapshot {
+		return {
+			queue: [...this.queue],
+			index: this.index,
+			shuffle: this.shuffle,
+			unshuffled: this.#unshuffledIds ? [...this.#unshuffledIds] : null,
+			position: this.currentTime,
+			playing: this.engaged
+		};
+	}
+
+	#undoNotice(text: string, snapshot: QueueSnapshot, reload: boolean) {
+		this.#say(text, 8000, {
+			label: 'Undo',
+			run: () => {
+				this.queue = snapshot.queue;
+				this.index = snapshot.index;
+				this.shuffle = snapshot.shuffle;
+				this.#unshuffledIds = snapshot.unshuffled;
+				this.#invalidatePreload();
+				this.#persist();
+				if (reload) {
+					this.#pendingSeek = snapshot.position;
+					this.engaged = snapshot.playing;
+					void this.#loadCurrent(snapshot.playing, snapshot.position > 1);
+				}
+			}
+		});
+	}
+
 	removeAt(position: number) {
 		if (position < 0 || position >= this.queue.length) return;
+		const snapshot = this.#snapshot();
 		const wasCurrent = position === this.index;
+		const title = this.queue[position]?.title ?? 'Track';
 		this.queue = this.queue.filter((_, i) => i !== position);
 		if (this.queue.length === 0) {
 			this.stop();
 			this.#persist();
+			this.#undoNotice(`Removed ${title}`, snapshot, true);
 			return;
 		}
 		if (position < this.index) this.index -= 1;
@@ -762,6 +839,7 @@ class Player {
 		}
 		this.#invalidatePreload();
 		this.#persist();
+		this.#undoNotice(`Removed ${title}`, snapshot, wasCurrent);
 	}
 
 	/**
@@ -776,13 +854,16 @@ class Player {
 			this.removeAt([...gone][0]);
 			return;
 		}
+		const snapshot = this.#snapshot();
 		const wasCurrent = gone.has(this.index);
 		const before = [...gone].filter((position) => position < this.index).length;
 		const kept = this.queue.filter((_, i) => !gone.has(i));
+		const count = gone.size;
 		if (kept.length === 0) {
 			this.queue = kept;
 			this.stop();
 			this.#persist();
+			this.#undoNotice(`Removed ${count} tracks`, snapshot, true);
 			return;
 		}
 		this.queue = kept;
@@ -790,6 +871,7 @@ class Player {
 		if (wasCurrent) void this.#loadCurrent(this.engaged);
 		this.#invalidatePreload();
 		this.#persist();
+		this.#undoNotice(`Removed ${count} tracks`, snapshot, wasCurrent);
 	}
 
 	/**
@@ -823,12 +905,16 @@ class Player {
 	}
 
 	clearQueue() {
+		if (this.queue.length === 0) return;
+		const snapshot = this.#snapshot();
+		const count = this.queue.length;
 		this.stop();
 		this.queue = [];
 		this.index = 0;
 		this.shuffle = false;
 		this.#unshuffledIds = null;
 		this.#persist();
+		this.#undoNotice(count === 1 ? 'Cleared 1 track' : `Cleared ${count} tracks`, snapshot, true);
 	}
 
 	async jumpTo(position: number) {
@@ -930,6 +1016,7 @@ class Player {
 		this.#primed = true;
 
 		element.muted = true;
+		element.removeAttribute('crossorigin');
 		element.src = SILENCE;
 		const started = element.play();
 		if (!started) return;
@@ -1176,7 +1263,7 @@ class Player {
 		this.volume = Math.min(1, Math.max(0, value));
 		this.muted = false;
 		this.#applyVolume();
-		this.#persistSettings({ volume: this.volume });
+		keepVolume(this.volume);
 	}
 
 	toggleMute() {
@@ -1323,6 +1410,7 @@ class Player {
 				await this.#ensureCastUrls();
 				if (this.current !== song || !this.#primary) return;
 			}
+			this.#setSource(this.#primary, song);
 			this.#primary.src = this.#srcOf(song, (this.#pendingSeek ?? 0) > 1);
 			this.#primary.load();
 		}
@@ -1545,7 +1633,7 @@ class Player {
 	 * spinner on the button. The position is carried by `#pendingSeek`, since
 	 * the seek waits for the reloaded element to know the file's length.
 	 */
-	#recoverStream() {
+	#recoverStream(notice = RECONNECTING, delayMs: number | null = null) {
 		const element = this.#primary;
 		const song = this.current;
 		if (!element || !song) return;
@@ -1555,7 +1643,7 @@ class Player {
 		this.#recoveredFrom = position;
 		this.loading = true;
 		this.#cancelRecovery();
-		this.#say(RECONNECTING, 0);
+		this.#say(notice, 0);
 		// A proxy that just cut one response cuts the next too if asked at once.
 		this.#recoveryTimer = setTimeout(() => {
 			this.#recoveryTimer = null;
@@ -1563,14 +1651,17 @@ class Player {
 			if (!this.engaged || this.#primary !== element) return;
 			this.#openAt(element, song, position);
 			void element.play().catch(() => undefined);
-		}, RECOVERY_BACKOFF_MS * this.#recoveries);
+		}, delayMs ?? RECOVERY_BACKOFF_MS * this.#recoveries);
 	}
 
 	#cancelRecovery() {
 		if (this.#recoveryTimer !== null) clearTimeout(this.#recoveryTimer);
 		this.#recoveryTimer = null;
 		this.#disarmStall();
-		if (this.notice === RECONNECTING) this.notice = null;
+		if (this.notice === RECONNECTING || this.notice === BUSY) {
+			this.notice = null;
+			this.noticeAction = null;
+		}
 	}
 
 	/** Lets go of a seek waiting for a whole transcode, and of its spinner. */
@@ -1627,22 +1718,35 @@ class Player {
 	 * from a reverse proxy or the 503 of a transcode that was not ready
 	 * (`proxyTranscode`) was reported as a file the browser could not decode,
 	 * and never tried again. A HEAD shows which it was, as it does for
-	 * `#seekOnceWhole`.
+	 * `#seekOnceWhole`. A 429 says the music server is at a limit: that is said
+	 * and retried after its Retry-After, not reported as a lost stream.
 	 */
 	async #failed(element: HTMLAudioElement) {
 		const code = element.error?.code;
 		const song = this.current;
 		if (!song) return;
+		if (song.offline) {
+			if (code === MediaError.MEDIA_ERR_DECODE || code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+				this.#skipBroken(element, 'This file could not be played');
+			} else {
+				this.#giveUp(element, STREAM_LOST);
+			}
+			return;
+		}
 
 		let status = 200;
+		let retryAfter: string | null = null;
 		if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && !song.live) {
-			status = await fetch(this.#srcOf(song), { method: 'HEAD', cache: 'no-store' }).then(
-				(response) => response.status,
-				() => 0
+			const probe = await fetch(this.#srcOf(song), { method: 'HEAD', cache: 'no-store' }).then(
+				(response) => response,
+				() => null
 			);
+			status = probe?.status ?? 0;
+			retryAfter = probe?.headers.get('retry-after') ?? null;
 			if (element !== this.#primary || this.current !== song) return;
 		}
 
+		const busy = status === 429;
 		if (code === MediaError.MEDIA_ERR_DECODE || (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && status >= 200 && status < 300)) {
 			this.#skipBroken(element, 'This browser cannot play this file');
 		} else if (status === 404) {
@@ -1651,9 +1755,9 @@ class Player {
 			this.engaged = false;
 			this.#giveUp(element, 'Signed out. Reload to sign in again');
 		} else if (this.engaged && this.#recoveries < RECOVERY_ATTEMPTS) {
-			this.#recoverStream();
+			this.#recoverStream(busy ? BUSY : RECONNECTING, busy ? retryAfterMs(retryAfter) : null);
 		} else {
-			this.#giveUp(element, STREAM_LOST);
+			this.#giveUp(element, busy ? BUSY_LOST : STREAM_LOST);
 		}
 	}
 
@@ -1679,13 +1783,21 @@ class Player {
 		if (this.#noticeTimer) clearTimeout(this.#noticeTimer);
 		this.#noticeTimer = null;
 		this.notice = null;
+		this.noticeAction = null;
 	}
 
 	/** Shows a passing message, for `ms` or until it is taken away with 0. */
-	#say(text: string, ms = NOTICE_MS) {
+	#say(text: string, ms = NOTICE_MS, action: { label: string; run: () => void } | null = null) {
 		if (this.#noticeTimer) clearTimeout(this.#noticeTimer);
-		this.#noticeTimer = ms > 0 ? setTimeout(() => (this.notice = null), ms) : null;
+		this.#noticeTimer =
+			ms > 0
+				? setTimeout(() => {
+						this.notice = null;
+						this.noticeAction = null;
+					}, ms)
+				: null;
 		this.notice = text;
+		this.noticeAction = action;
 	}
 
 	#clearFadeTimer() {
@@ -1706,7 +1818,7 @@ class Player {
 	#warmNext() {
 		if (!browser || (!this.settings?.transcode && !this.karaoke)) return;
 		const next = this.#following;
-		if (!next || next.id === this.current?.id || next.live) return;
+		if (!next || next.id === this.current?.id || next.live || next.offline) return;
 		void fetch(this.#addressOf(next.id), { method: 'HEAD' }).catch(() => undefined);
 	}
 
@@ -1727,7 +1839,8 @@ class Player {
 		if (this.duration > 0 && this.duration - this.currentTime > 20) return;
 
 		this.#preloadedFor = next.id;
-		this.#secondary.src = this.#addressOf(next.id);
+		this.#setSource(this.#secondary, next);
+		this.#secondary.src = this.#srcOf(next);
 		this.#secondary.preload = 'auto';
 		this.#secondary.load();
 	}

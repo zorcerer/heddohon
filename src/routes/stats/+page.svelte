@@ -586,17 +586,49 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
-	/* The share of plays beside each name, in the segments the seek bar is
-	   drawn in: 6px with 2px between, at one height. */
-	:global([data-theme='terminal']) .meter {
-		height: 0.5rem;
-		border-radius: 0;
-		background: repeating-linear-gradient(to right, var(--bg-active) 0 6px, transparent 6px 8px);
+	:global([data-theme='terminal']) .figure {
+		border-color: var(--border-hairline);
+		background: var(--bg-raised);
 	}
 
-	:global([data-theme='terminal']) .meter span {
-		border-radius: 0;
-		background: repeating-linear-gradient(to right, var(--accent) 0 6px, transparent 6px 8px);
-		background-size: 100vw 100%;
+	:global([data-theme='terminal']) .figure .label,
+	:global([data-theme='terminal']) .figure .sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .count,
+	:global([data-theme='terminal']) .rank {
+		color: var(--text-muted);
+	}
+
+	:global([data-theme='terminal']) .figure :global(.number) {
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .name a {
+		color: var(--text-strong);
+	}
+
+	:global([data-theme='terminal']) .chip {
+		background: var(--bg-sunken);
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .chip:hover {
+		border-color: var(--border-strong);
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .tip {
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .meter {
+		background: var(--accent-wash);
+	}
+
+	:global([data-theme='terminal']) .name a:hover {
+		color: var(--accent-text);
 	}
 </style>

@@ -43,7 +43,8 @@ describe('the policy', () => {
 			'/stats/recap/story',
 			'/search?q=song',
 			'/people',
-			'/settings'
+			'/settings',
+			'/downloads'
 		];
 		for (const path of paths) {
 			const response = await page.goto(app.url + path, { waitUntil: 'networkidle' });
@@ -215,9 +216,10 @@ describe('the sleep timer', () => {
 			).jsonValue();
 			assert.ok(full > 0.5, `playing at ${full}`);
 
-			await page.getByRole('button', { name: 'Sleep timer' }).click();
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
+			await page.getByRole('button', { name: 'Sleep timer', exact: true }).click();
 			await page.getByRole('button', { name: '15 min', exact: true }).click();
-			await page.waitForFunction(() => document.querySelector('[aria-label^="Sleep timer, pausing in 15"]'));
+			await page.waitForFunction(() => [...document.querySelectorAll('[aria-label]')].some((el) => /sleep timer.*15/.test(el.getAttribute('aria-label') ?? '')));
 
 			// 6 of the 12 fade seconds left: sin(pi/4) of the level, about 0.71.
 			await page.clock.fastForward('14:54');
@@ -236,7 +238,7 @@ describe('the sleep timer', () => {
 			});
 			const levels = await page.evaluate(() => [...document.querySelectorAll('audio')].map((a) => a.volume));
 			assert.ok(levels.every((level) => level === full), `levels after the pause: ${levels}`);
-			assert.equal(await page.locator('button[aria-label="Sleep timer"]').count(), 1, 'the timer is cleared');
+			assert.equal(await page.locator('aside.panel .tools button[aria-label="More"]').count(), 1, 'the timer is cleared');
 		} finally {
 			subsonic.state.audio = null;
 			await page.close();
@@ -256,7 +258,8 @@ describe('the sleep timer', () => {
 			const title = page.locator('aside.panel h2.title');
 			assert.equal(await title.textContent(), 'Song 1a');
 
-			await page.getByRole('button', { name: 'Sleep timer' }).click();
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
+			await page.getByRole('button', { name: 'Sleep timer', exact: true }).click();
 			await page.getByRole('button', { name: 'End of track' }).click();
 
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 1b', null, {
@@ -266,7 +269,7 @@ describe('the sleep timer', () => {
 			const audio = await page.evaluate(() => [...document.querySelectorAll('audio')].map((a) => a.paused));
 			assert.ok(audio.every(Boolean), 'nothing plays after the track ends');
 			assert.equal(await page.locator('aside.panel button.play').getAttribute('aria-label'), 'Play');
-			assert.equal(await page.locator('button[aria-label="Sleep timer"]').count(), 1, 'the timer is cleared');
+			assert.equal(await page.locator('aside.panel .tools button[aria-label="More"]').count(), 1, 'the timer is cleared');
 		} finally {
 			subsonic.state.audio = null;
 			await page.close();
@@ -680,7 +683,7 @@ describe('what you are hearing, in detail', () => {
 	// Issue #370: the level, the volume, and in the desktop app the computer's output.
 	test('names levelling, a lowered volume, and the output the app reports, marking a resampled output', async () => {
 		const origin = { origin: app.url };
-		await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { transcode: false, showQualityBadge: true, normalizeVolume: true, volume: 0.5 } });
+		await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { transcode: false, showQualityBadge: true, normalizeVolume: true } });
 		// An album no other test reads: an album's songs are held per account once read.
 		// Both of its songs: the mock's track is short, and the second may be playing when the path is read.
 		subsonic.state.replayGains.set('s39a', { trackGain: -6.2, trackPeak: 0.9 });
@@ -694,6 +697,7 @@ describe('what you are hearing, in detail', () => {
 		const page = await visit.newPage();
 		const problems = [];
 		page.on('pageerror', (err) => problems.push(err.message));
+		await page.addInitScript(() => localStorage.setItem('heddohon:volume', '0.5'));
 		// What the desktop app's preload gives the page (`electron/preload.js`), as the app would answer.
 		await page.addInitScript(() => {
 			window.__asked = [];
@@ -725,7 +729,7 @@ describe('what you are hearing, in detail', () => {
 			assert.equal(await path.getByRole('link', { name: "Show the output's rate" }).count(), 0);
 		} finally {
 			subsonic.state.replayGains.clear();
-			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { normalizeVolume: false, volume: 0.85 } });
+			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { normalizeVolume: false } });
 			await visit.close();
 		}
 		assert.deepEqual(problems, []);

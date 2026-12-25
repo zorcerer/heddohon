@@ -28,7 +28,7 @@
 		subsonic: { url: '', label: '', probe: { state: 'idle' } },
 		jellyfin: { url: '', label: '', probe: { state: 'idle' } }
 	});
-	let theme = $state<'terminal' | 'liquid' | 'paper' | 'phosphor'>('terminal');
+	let theme = $state<'terminal' | 'liquid' | 'paper' | 'glitch'>('terminal');
 	let sharing = $state(true);
 	let downloads = $state(true);
 	/** The optional features ticked, by id; all off until ticked. */
@@ -417,7 +417,7 @@
 								{ value: 'terminal', label: 'Terminal' },
 								{ value: 'liquid', label: 'Liquid' },
 								{ value: 'paper', label: 'Paper' },
-								{ value: 'phosphor', label: 'Phosphor' }
+								{ value: 'glitch', label: 'Glitch' }
 							]}
 						/>
 					</label>

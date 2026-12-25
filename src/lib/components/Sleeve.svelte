@@ -6,7 +6,9 @@
 	 * morphs between a grid card and an album hero. The vinyl record it once
 	 * carried behind it read as an opaque smudge against translucent glass.
 	 */
+	import { page } from '$app/state';
 	import Cover from './Cover.svelte';
+	import HalftoneArt from './HalftoneArt.svelte';
 	import { sleeveTransition } from '#lib/client/sleeve-transition.svelte.ts';
 
 	let {
@@ -37,6 +39,7 @@
 
 
 	const carrying = $derived(sleeveTransition.claims(transitionId, transitionToken));
+	const glitch = $derived(page.data.settings?.theme === 'glitch' && Boolean(coverArt));
 
 </script>
 
@@ -46,7 +49,11 @@
 		style:border-radius={radius}
 		style:view-transition-name={carrying ? `sleeve-art-${transitionId}` : undefined}
 	>
-		<Cover {coverArt} {alt} {size} {radius} layered={size >= 512} />
+		{#if glitch}
+			<HalftoneArt {coverArt} {alt} {size} {radius} />
+		{:else}
+			<Cover {coverArt} {alt} {size} {radius} layered={size >= 512} />
+		{/if}
 	</div>
 </div>
 
@@ -60,6 +67,7 @@
 	.art {
 		position: relative;
 		width: 100%;
+		height: 100%;
 		/* The same edge treatment as the floating panels: a light catch along the
 		   top, a soft drop below. */
 		box-shadow:

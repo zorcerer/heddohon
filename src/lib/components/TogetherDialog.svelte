@@ -187,7 +187,7 @@
 		width: 0.5rem;
 		height: 0.5rem;
 		border-radius: 50%;
-		background: var(--danger);
+		background: var(--live, var(--danger));
 	}
 
 	.access {
@@ -276,7 +276,41 @@
 	}
 
 	.notice.failed {
-		color: var(--danger);
+		color: var(--danger-raised, var(--danger));
+	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	:global([data-theme='terminal']) .together::backdrop {
+		background: rgb(0 0 0 / 0.45);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+
+	:global([data-theme='terminal']) .close {
+		color: var(--text-faint);
+	}
+
+	:global([data-theme='terminal']) .close:hover {
+		color: var(--text-strong-raised);
+		background: var(--bg-hover);
+	}
+
+	:global([data-theme='terminal']) .access input {
+		accent-color: var(--accent);
+	}
+
+	:global([data-theme='terminal']) .members .hh-button,
+	:global([data-theme='terminal']) .end {
+		color: var(--text-default-raised);
+	}
+
+	:global([data-theme='terminal']) .notice {
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .notice.failed {
+		color: var(--danger-raised);
 	}
 
 	.end {

@@ -101,6 +101,19 @@
 	--bare-top: max(var(--space-6), calc(env(safe-area-inset-top, 0px) + var(--space-3)));
 	--bare-top-tight: max(var(--space-4), calc(env(safe-area-inset-top, 0px) + var(--space-2)));
 
+	/* Raised-surface and semantic state roles. Themes replace these on their
+	   own roots; the defaults preserve the existing controls in the others. */
+	--text-strong-raised: var(--text-strong);
+	--text-default-raised: var(--text-default);
+	--text-muted-raised: var(--text-muted);
+	--text-faint-raised: var(--text-faint);
+	--positive-raised: var(--positive);
+	--danger-raised: var(--danger);
+	--favourite: var(--danger);
+	--favourite-raised: var(--danger);
+	--live: var(--danger);
+	--live-raised: var(--danger);
+
 	/*
 	 * Motion. Every duration and curve in the interface is one of these, and a
 	 * component that needs another adds it here. Before, the tree had eight
@@ -145,12 +158,8 @@
 	--slide-duration: var(--dur-travel);
 	--slide: var(--slide-duration) var(--ease-out);
 	--sheet-in: var(--dur-travel) var(--ease-out);
-	--sheet-out-duration: 300ms;
-	--sheet-out: var(--sheet-out-duration) var(--ease-exit);
-	/* The sheet shrinking into the dock on a phone, which is shorter than the
-	   trip it came in on. The dock's fade waits for it, and the flying cover
-	   outlives it by that fade (`client/sheet-morph.svelte.ts`). */
-	--dur-morph: 440ms;
+	--sheet-out-duration: 360ms;
+	--sheet-out: var(--sheet-out-duration) var(--ease-out);
 }
 
 /* A damped spring (damping ratio 0.7), sampled: 4.6 percent past the target at
@@ -226,7 +235,7 @@
 		--art-l var(--dur-colour) var(--ease-colour);
 }
 
-/* ── Dark (default) ──────────────────────────────────────────────────────── */
+/* ── Dark: Liquid ────────────────────────────────────────────────────────── */
 :root,
 [data-theme='dark'] {
 	/*
@@ -1446,7 +1455,7 @@ html {
  * the primary one filled with the accent. The grey is iOS's fill for a
  * control, rgb(118 118 128) at 24%, over the control's own blur. Under
  * `:where`, so each rule weighs what the one it replaces above does and a
- * component's own rules for its buttons still win. Phosphor and Paper keep
+ * component's own rules for its buttons still win. Terminal and Paper keep
  * the rules above.
  */
 :where([data-theme='dark']) .hh-button {
@@ -1695,45 +1704,6 @@ dialog:not([open])::backdrop {
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
 	}
-}
-
-/*
- * The cover flying between the player sheet and the dock on a phone
- * (`client/sheet-morph.svelte.ts`). Over the sheet and the dock, under
- * dialogs, and holding no glass, so it can move and change size. Inside, the
- * picture and a copy of the sheet's layer over it, both under a copy of the
- * sheet's mask: on the box inside, as a mask on the ghost would cut off its
- * shadow. The layer's blend (Duotone's multiply) reaches the picture alone.
- */
-.hh-cover-ghost {
-	position: fixed;
-	z-index: 50;
-	overflow: hidden;
-	pointer-events: none;
-	box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
-}
-
-.hh-cover-ghost > div {
-	position: absolute;
-	inset: 0;
-	isolation: isolate;
-	border-radius: inherit;
-	-webkit-mask-repeat: no-repeat;
-	mask-repeat: no-repeat;
-	-webkit-mask-position: 0 0;
-	mask-position: 0 0;
-}
-
-.hh-cover-ghost img {
-	display: block;
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-}
-
-.hh-cover-ghost span {
-	position: absolute;
-	inset: 0;
 }
 
 /*

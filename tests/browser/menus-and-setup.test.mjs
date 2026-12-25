@@ -102,6 +102,71 @@ describe('the menu on a right click', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	test('a track row keeps the heart and one More key, and clearing the queue can be undone', async () => {
+		subsonic.state.albumSongs = 4;
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 1a', exact: true }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			const row = page.locator('.track', { hasText: 'Song 1a' }).first();
+			await row.hover();
+			assert.equal(await row.getByRole('button', { name: 'Add Song 1a to the queue' }).count(), 0, 'the row still has an inline queue key');
+			const keys = await row.locator('.actions button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') || el.textContent.trim()));
+			assert.equal(keys.length, 2, `the row has ${keys.length} keys`);
+			await row.getByRole('button', { name: 'More for Song 1a' }).click();
+			await page.getByRole('menu').getByRole('menuitem', { name: 'Add to queue', exact: true }).waitFor();
+			await page.keyboard.press('Escape');
+
+			// Clearing the queue leaves an Undo that brings its entries back.
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
+			await page.locator('aside.panel .queue-clear').click();
+			await page.locator('aside.panel .queue-empty').waitFor();
+			await page.getByRole('status').filter({ hasText: 'Cleared 4 tracks' }).waitFor();
+			await page.getByRole('button', { name: 'Undo', exact: true }).click();
+			await page.locator('aside.panel .queue-list .row').first().waitFor();
+			assert.equal(await page.locator('aside.panel .queue-list .row').count(), 4);
+		} finally {
+			subsonic.state.albumSongs = 2;
+			subsonic.state.audio = null;
+			await page.evaluate(() => [...document.querySelectorAll('audio')].forEach((a) => a.pause())).catch(() => undefined);
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('a card answers a long press with its menu, and the collapsed player still plays and pauses', async () => {
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums', { waitUntil: 'networkidle' });
+			const card = page.locator('main a.card[href="/albums/al1"]').first();
+			await card.dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 100, button: 0 });
+			await page.getByRole('menu').waitFor({ timeout: 3000 });
+			await card.dispatchEvent('pointerup', { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 100 });
+			await page.keyboard.press('Escape');
+
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 1a', exact: true }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			await page.getByRole('button', { name: 'Hide the player', exact: true }).click();
+			await page.waitForFunction(() => !document.querySelector('.app').classList.contains('player-open'));
+			const gripPlay = page.locator('#player-grip .grip-play');
+			await page.locator('#player-grip .grip-play[aria-label="Pause"]').waitFor();
+			await gripPlay.click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].every((a) => a.paused));
+			await page.locator('#player-grip .grip-play[aria-label="Play"]').waitFor();
+			await gripPlay.click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused));
+		} finally {
+			subsonic.state.audio = null;
+			await page.evaluate(() => [...document.querySelectorAll('audio')].forEach((a) => a.pause())).catch(() => undefined);
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('the menu key opens it on a focused row, the arrow keys move in it, and Escape returns the focus', async () => {
 		const { page, problems } = await watchedPage();
 		try {
@@ -215,6 +280,68 @@ describe('the menu on a right click', () => {
 		}
 		assert.deepEqual(problems, []);
 	});
+
+	test('the lyrics and queue show the current cover softly behind them', async () => {
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		subsonic.state.lyrics.set('s1a', [{ start: 0, value: 'A first line' }]);
+		const { page, problems } = await watchedPage();
+		const behind = () =>
+			page.evaluate(() => {
+				const stage = document.querySelector('aside.panel .stage');
+				const layer = stage?.querySelector('.stage-art');
+				const content = stage?.querySelector('.lyrics-layer, .queue');
+				if (!layer || !content) return null;
+				const image = layer.querySelector('img');
+				const style = getComputedStyle(image);
+				return {
+					src: image.getAttribute('src'),
+					filter: style.filter,
+					veil: getComputedStyle(layer, '::after').backgroundImage,
+					layerZ: Number(getComputedStyle(layer).zIndex),
+					contentZ: Number(getComputedStyle(content).zIndex),
+					pointerEvents: getComputedStyle(layer).pointerEvents
+				};
+			});
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 1a', exact: true }).click();
+			await playing(page);
+			await page.locator('aside.panel button[aria-label="Lyrics"]').click();
+			await page.locator('aside.panel .lyrics-layer').waitFor();
+			assert.equal(await page.locator('aside.panel .ambient').count(), 0, 'the flat colour wash is still drawn');
+			const lyrics = await behind();
+			assert.ok(lyrics, 'no artwork layer behind the lyrics');
+			assert.match(lyrics.src, /\/api\/cover\//);
+			assert.match(lyrics.filter, /blur\(/);
+			assert.match(lyrics.veil, /linear-gradient/);
+			assert.ok(lyrics.contentZ > lyrics.layerZ, 'the words are not above the artwork');
+			assert.equal(lyrics.pointerEvents, 'none', 'the artwork layer takes taps');
+
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
+			await page.locator('aside.panel .queue-list').waitFor();
+			const queue = await behind();
+			assert.ok(queue, 'no artwork layer behind the queue');
+			assert.equal(queue.src, lyrics.src);
+			assert.equal(queue.filter, lyrics.filter);
+			assert.ok(queue.contentZ > queue.layerZ, 'the queue is not above the artwork');
+
+			// Terminal starts accounts and keeps the same cover layer on its
+			// matte stage.
+			await page.evaluate(() => {
+				document.documentElement.dataset.theme = 'terminal';
+			});
+			assert.notEqual(
+				await page.locator('aside.panel .stage-art').evaluate((el) => getComputedStyle(el).display),
+				'none',
+				'the artwork layer is hidden in Terminal'
+			);
+		} finally {
+			subsonic.state.audio = null;
+			subsonic.state.lyrics.clear();
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
 });
 
 describe('picking several songs', () => {
@@ -257,7 +384,7 @@ describe('picking several songs', () => {
 			await row(page, 'Song 27d').locator('.title').click({ modifiers: ['ControlOrMeta'] });
 			await bar(page).getByRole('button', { name: 'Play', exact: true }).click();
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.getAttribute('data-text') === 'Song 27b');
-			assert.equal(await page.evaluate(() => document.querySelector('aside.panel button[aria-label="Queue"] .count')?.textContent), '2');
+			assert.equal(await page.evaluate(() => document.querySelector('aside.panel button[aria-label^="Queue"] .count')?.textContent), '2');
 
 			// A plain click lets go, and so does Escape.
 			await row(page, 'Song 27a').locator('.title').click({ modifiers: ['ControlOrMeta'] });
@@ -329,7 +456,7 @@ describe('picking several songs', () => {
 			await page.goto(app.url + '/albums/al29', { waitUntil: 'networkidle' });
 			await page.getByRole('button', { name: 'Play Song 29a', exact: true }).click();
 			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
-			await page.locator('aside.panel button[aria-label="Queue"]').click();
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
 			const entry = (title) => page.locator('aside.panel .queue-list .row', { hasText: title });
 			await entry('Song 29a').locator('.row-text').click({ modifiers: ['ControlOrMeta'] });
 			await entry('Song 29c').locator('.row-text').click({ modifiers: ['ControlOrMeta'] });
@@ -340,6 +467,38 @@ describe('picking several songs', () => {
 			);
 			// The playing track went, and the next that stayed took its place.
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.getAttribute('data-text') === 'Song 29b');
+		} finally {
+			subsonic.state.albumSongs = 2;
+			subsonic.state.audio = null;
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('a queue of 1,000 entries mounts only the rows near its scroll viewport', async () => {
+		subsonic.state.albumSongs = 1000;
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al20', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'Play Song 20a', exact: true }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
+			const list = page.locator('aside.panel .queue-list');
+			await list.waitFor();
+			const mounted = await list.locator('.row').count();
+			assert.ok(mounted > 0 && mounted < 120, `${mounted} rows were mounted for a queue of 1,000`);
+
+			await list.evaluate((el) => (el.scrollTop = 500 * 60));
+			await page.waitForFunction(() =>
+				[...document.querySelectorAll('aside.panel .queue-list li[data-queue-index]')].some((li) => li.dataset.queueIndex === '500')
+			);
+			assert.equal(await list.evaluate((el) => el.scrollTop), 500 * 60, 'the window moved the scroll');
+			await list.locator('li[data-queue-index="500"] .row-grip').focus();
+			await page.keyboard.press('ArrowDown');
+			await page.waitForFunction(
+				() => document.querySelector('aside.panel .queue-list li[data-queue-index="501"] .row-grip') === document.activeElement
+			);
 		} finally {
 			subsonic.state.albumSongs = 2;
 			subsonic.state.audio = null;
@@ -439,6 +598,7 @@ describe('the first-run setup page', () => {
 			await server.getByLabel('Name on the sign-in page').fill('Home');
 			// The address is the one in the bar, filled in, and the cache has a size.
 			assert.equal(await page.getByLabel('Where Heddohon is opened').inputValue(), fresh.url);
+			assert.equal(await page.locator('input[name="theme"]').inputValue(), 'terminal', 'the setup offers Terminal by default');
 			await page.getByLabel('Cover cache, in megabytes').fill('128');
 
 			await page.getByRole('button', { name: 'Save and finish' }).click();
@@ -788,6 +948,7 @@ describe("a song's sound in Track details", () => {
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 2a');
 			// Nothing is asked for until the details are open.
 			assert.deepEqual(asked, []);
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
 			await page.getByRole('button', { name: 'Track details' }).click();
 			const facts = page.locator('aside.panel .facts');
 			await facts.getByText('124 BPM').waitFor();
@@ -885,6 +1046,21 @@ describe('a "Sounds like this" mix', () => {
 			assert.ok(songs.every((song) => !song.albumId?.endsWith('al2') && song.albumId !== 'al2'), 'nothing unmeasured in it');
 			assert.ok(asked.some((body) => body.source === 'sound'));
 			await menu.waitFor({ state: 'detached' });
+
+			// The queue's two mix keys wear different glyphs, and each says what
+			// mix it is on hover.
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
+			await page.locator('aside.panel .queue-list').waitFor();
+			const mixes = page.locator('aside.panel .queue-actions button.mix');
+			assert.equal(await mixes.count(), 2);
+			const paths = await mixes.evaluateAll((buttons) =>
+				buttons.map((button) => button.querySelector('svg path')?.getAttribute('d'))
+			);
+			assert.notEqual(paths[0], paths[1], 'the two queue mix keys use the same icon');
+			await mixes.nth(0).hover();
+			await page.getByRole('tooltip').filter({ hasText: 'Instant mix from the playing track' }).waitFor();
+			await mixes.nth(1).hover();
+			await page.getByRole('tooltip').filter({ hasText: 'Songs that sound like the playing track' }).waitFor();
 		} finally {
 			store.close();
 			await view.close();

@@ -37,6 +37,9 @@ import { revokeMcpTokens } from './mcp';
 import { withdrawNowPlayingLink } from './nowplaying';
 import { clearPage, hidePage, withdrawProfileLink } from './profilepage';
 import { clearMixes } from './mixes';
+import { clearHistory } from './history';
+import { clearSmartPlaylists } from './smartplaylists';
+import { clearSecondFactorFailures } from './ratelimit';
 import { foldName } from './names';
 import { endPartiesOf } from './together';
 import { clearSecondFactors } from './twofactor';
@@ -242,6 +245,12 @@ export async function storeAccount(
 		const links = await revokeAllShares(existing.id);
 		await clearAccountState(existing.id);
 		await clearMixes(existing.id);
+		// The old user's listening history and the smart-playlist rules kept
+		// here would otherwise be read by the new user under the same account
+		// id. Its factor throttle goes too.
+		await clearHistory(existing.id);
+		await clearSmartPlaylists(existing.id);
+		await clearSecondFactorFailures(existing.id);
 		await clearProfile(existing.id);
 		await clearPage(existing.id);
 		await dropKeeper(kind, existing.id);
@@ -469,7 +478,7 @@ export async function resolveSession(event: CookieContext): Promise<Authenticate
 			digest
 		);
 		if (row) account = await database.get<AccountRow>('SELECT * FROM accounts WHERE id = ?', row.account_id);
-		if (row && account && database.kind === 'postgres' && epoch === sessionEpoch) {
+		if (row && account && epoch === sessionEpoch) {
 			sessionCache.set(digest, { row, account, until: now() + SESSION_CACHE_MS });
 			if (sessionCache.size > SESSION_CACHE_MAX) sessionCache.delete(sessionCache.keys().next().value!);
 		}
@@ -517,14 +526,15 @@ export async function resolveSession(event: CookieContext): Promise<Authenticate
 const LAST_SEEN_RESOLUTION_MS = 60_000;
 
 /*
- * On PostgreSQL a resolved session is remembered for five seconds.
+ * A resolved session is remembered for five seconds.
  *
- * Every request resolves the session, and against a database on the network
- * that was two round trips per cover. Expiry is still checked on every request
- * from the remembered row, and everything in this process that ends a session
- * or changes an account drops the entry. A second Heddohon process on the same
- * database sees a sign-out up to five seconds late. SQLite is in-process and
- * is not cached.
+ * Every request resolves the session: against PostgreSQL that was two round
+ * trips per cover, and on SQLite it still repeated two reads and the session
+ * handle per cover. Expiry is still checked on every request from the
+ * remembered row, the stored credential is still opened per request, and
+ * everything in this process that ends a session or changes an account drops
+ * the entry. A second Heddohon process on the same database sees a sign-out up
+ * to five seconds late.
  */
 const SESSION_CACHE_MS = 5000;
 const SESSION_CACHE_MAX = 5000;

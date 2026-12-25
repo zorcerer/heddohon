@@ -95,6 +95,21 @@ describe('naming the analysis account', () => {
 		assert.match(field(result, 'analysisError'), /does not let that account play/);
 	});
 
+	test('takes an account that streams although getUser says it may not, as Gonic answers', async () => {
+		subsonic.state.streamRoleUnreliable = true;
+		subsonic.state.roles.set('analyst', { streamRole: false });
+		let result;
+		try {
+			result = await action(admin, 'saveAnalysisAccount', ANALYST);
+		} finally {
+			subsonic.state.streamRoleUnreliable = false;
+			subsonic.state.roles.delete('analyst');
+		}
+		assert.equal(result.type, 'success', JSON.stringify(result));
+		const removed = await action(admin, 'removeAnalysisAccount');
+		assert.equal(removed.type, 'success');
+	});
+
 	test('refuses a name that has a Heddohon account of its own', async () => {
 		const result = await action(admin, 'saveAnalysisAccount', { username: 'seconduser', password: 'secondpass' });
 		assert.equal(result.status, 400);

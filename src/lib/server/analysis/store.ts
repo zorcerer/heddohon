@@ -80,9 +80,35 @@ export interface SongRef {
 	fileKey: string;
 }
 
+/** What a song's current row says about its sound. */
+export interface Measurement {
+	loudness: number | null;
+	tempo: number | null;
+	tempoConfidence: number | null;
+	key: SongKey | null;
+}
+
+/** The key `measuredMany` files a song's measurement under. */
+export function measuredKey(song: SongRef): string {
+	return `${song.songId}\u0000${song.fileKey}`;
+}
+
+type MeasuredRow = Pick<Row, 'loudness' | 'tempo' | 'tempo_confidence' | 'key_tonic' | 'key_minor'>;
+
+function measurementOf(row: MeasuredRow): Measurement {
+	return {
+		loudness: row.loudness,
+		tempo: row.tempo,
+		tempoConfidence: row.tempo_confidence,
+		key: row.key_tonic === null ? null : { tonic: row.key_tonic, minor: Boolean(row.key_minor) }
+	};
+}
+
 export class AnalysisStore {
 	readonly #file: string;
 	#db: Database.Database | null = null;
+	/** The statements prepared on the open connection, by their SQL. See `#statement`. */
+	#prepared = new Map<string, Database.Statement>();
 
 	constructor(file: string) {
 		this.#file = file;
@@ -99,14 +125,32 @@ export class AnalysisStore {
 		if (version && Number(version.value) !== SCHEMA_VERSION) db.exec('DELETE FROM song_features');
 		db.prepare("INSERT INTO info (key, value) VALUES ('schema', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(String(SCHEMA_VERSION));
 		this.#db = db;
+		this.#prepared.clear();
 		return db;
+	}
+
+	/**
+	 * A statement prepared once for the connection and used again: SQLite
+	 * keeps every statement prepared on a connection until the JavaScript
+	 * that prepared it returns to the event loop, so a pass that asked
+	 * `settled` for each song of a listed library held one statement a song.
+	 * On a library of a few thousand songs the process grew by hundreds of MB
+	 * at every start, which it never gave back (measured 2026-12-13: 50,000
+	 * calls that prepared each time took the process from 51MB to 595MB;
+	 * prepared once, it stayed at 54MB).
+	 */
+	#statement(sql: string): Database.Statement {
+		const prepared = this.#prepared.get(sql);
+		if (prepared) return prepared;
+		const statement = this.#open().prepare(sql);
+		this.#prepared.set(sql, statement);
+		return statement;
 	}
 
 	/** Keeps what was measured for a song, over anything kept for it before. */
 	put(song: SongRef, features: SongFeatures, at = Date.now()): void {
 		if (features.vector.length !== VECTOR_LENGTH) throw new Error(`a vector of ${features.vector.length} values, not ${VECTOR_LENGTH}`);
-		this.#open()
-			.prepare(
+		this.#statement(
 				`INSERT INTO song_features (backend, song_id, file_key, version, analysed_at, loudness, peak, tempo, tempo_confidence, key_tonic, key_minor, key_confidence, vector, error)
 				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
 				 ON CONFLICT (backend, song_id) DO UPDATE SET
@@ -138,8 +182,7 @@ export class AnalysisStore {
 	 * (`retryFailed`).
 	 */
 	fail(song: SongRef, error: string, at = Date.now()): void {
-		this.#open()
-			.prepare(
+		this.#statement(
 				`INSERT INTO song_features (backend, song_id, file_key, version, analysed_at, error) VALUES (?, ?, ?, ?, ?, ?)
 				 ON CONFLICT (backend, song_id) DO UPDATE SET
 					file_key = excluded.file_key, version = excluded.version, analysed_at = excluded.analysed_at, error = excluded.error,
@@ -149,7 +192,9 @@ export class AnalysisStore {
 	}
 
 	#row(song: SongRef): Row | null {
-		const row = this.#open().prepare('SELECT * FROM song_features WHERE backend = ? AND song_id = ?').get(song.backend, song.songId) as Row | undefined;
+		const row = this.#statement('SELECT * FROM song_features WHERE backend = ? AND song_id = ?').get(song.backend, song.songId) as
+			| Row
+			| undefined;
 		// From another file, or by an earlier analysis: stale, as if never measured.
 		if (!row || row.file_key !== song.fileKey || row.version !== FEATURES_VERSION) return null;
 		return row;
@@ -160,21 +205,54 @@ export class AnalysisStore {
 	 * or null: never measured, stale, or failed. Reads a few columns, for every
 	 * song the music server sends (`results.ts`).
 	 */
-	measuredOf(song: SongRef): { loudness: number | null; tempo: number | null; tempoConfidence: number | null; key: SongKey | null } | null {
-		const row = this.#open()
-			.prepare(
+	measuredOf(song: SongRef): Measurement | null {
+		const row = this.#statement(
 				'SELECT file_key, version, loudness, tempo, tempo_confidence, key_tonic, key_minor FROM song_features WHERE backend = ? AND song_id = ? AND error IS NULL'
 			)
 			.get(song.backend, song.songId) as
 			| Pick<Row, 'file_key' | 'version' | 'loudness' | 'tempo' | 'tempo_confidence' | 'key_tonic' | 'key_minor'>
 			| undefined;
 		if (!row || row.file_key !== song.fileKey || row.version !== FEATURES_VERSION) return null;
-		return {
-			loudness: row.loudness,
-			tempo: row.tempo,
-			tempoConfidence: row.tempo_confidence,
-			key: row.key_tonic === null ? null : { tonic: row.key_tonic, minor: Boolean(row.key_minor) }
-		};
+		return measurementOf(row);
+	}
+
+	/**
+	 * `measuredOf` for a list of songs in one pass, keyed by `measuredKey`.
+	 * Songs are looked up in bounded chunks, with the same file-key and
+	 * analysis-version checks; a disabled analysis never opens this store
+	 * (`results.ts`).
+	 */
+	measuredMany(backend: string, songs: SongRef[]): Map<string, Measurement> {
+		const out = new Map<string, Measurement>();
+		const refs = new Map<string, SongRef[]>();
+		for (const song of songs) {
+			if (song.backend !== backend) continue;
+			const held = refs.get(song.songId);
+			if (held) held.push(song);
+			else refs.set(song.songId, [song]);
+		}
+		const ids = [...refs.keys()];
+		if (ids.length === 0) return out;
+		const CHUNK = 200;
+		const statement = this.#statement(
+			`SELECT song_id, file_key, version, loudness, tempo, tempo_confidence, key_tonic, key_minor FROM song_features
+			 WHERE backend = ? AND error IS NULL AND song_id IN (${Array(CHUNK).fill('?').join(', ')})`
+		);
+		for (let i = 0; i < ids.length; i += CHUNK) {
+			const chunk = ids.slice(i, i + CHUNK);
+			// Pad to one SQL shape, so the statement is prepared once: repeats answer nothing new.
+			while (chunk.length < CHUNK) chunk.push(ids[0]);
+			const rows = statement.all(backend, ...chunk) as (Pick<Row, 'file_key' | 'version' | 'loudness' | 'tempo' | 'tempo_confidence' | 'key_tonic' | 'key_minor'> & {
+				song_id: string;
+			})[];
+			for (const row of rows) {
+				for (const song of refs.get(row.song_id) ?? []) {
+					if (row.file_key !== song.fileKey || row.version !== FEATURES_VERSION) continue;
+					out.set(measuredKey(song), measurementOf(row));
+				}
+			}
+		}
+		return out;
 	}
 
 	/**
@@ -183,8 +261,7 @@ export class AnalysisStore {
 	 * `VECTOR_LENGTH` values each. 50,000 songs are 6.4MB.
 	 */
 	vectors(backend: string): { songIds: string[]; vectors: Float32Array } {
-		const rows = this.#open()
-			.prepare('SELECT song_id, vector FROM song_features WHERE backend = ? AND version = ? AND error IS NULL AND vector IS NOT NULL')
+		const rows = this.#statement('SELECT song_id, vector FROM song_features WHERE backend = ? AND version = ? AND error IS NULL AND vector IS NOT NULL')
 			.all(backend, FEATURES_VERSION) as { song_id: string; vector: Buffer }[];
 		const vectors = new Float32Array(rows.length * VECTOR_LENGTH);
 		const bytes = new Uint8Array(vectors.buffer);
@@ -223,8 +300,7 @@ export class AnalysisStore {
 
 	/** How many songs of a music server are measured by the current analysis, and how many failed. */
 	counts(backend: string): { measured: number; failed: number } {
-		const row = this.#open()
-			.prepare(
+		const row = this.#statement(
 				`SELECT COUNT(*) FILTER (WHERE error IS NULL) AS measured, COUNT(*) FILTER (WHERE error IS NOT NULL) AS failed
 				 FROM song_features WHERE backend = ? AND version = ?`
 			)
@@ -234,7 +310,7 @@ export class AnalysisStore {
 
 	/** Forgets the failures of a music server, so the job tries those songs again. */
 	retryFailed(backend: string): number {
-		return this.#open().prepare('DELETE FROM song_features WHERE backend = ? AND error IS NOT NULL').run(backend).changes;
+		return this.#statement('DELETE FROM song_features WHERE backend = ? AND error IS NOT NULL').run(backend).changes;
 	}
 
 	/** Removes the file and everything in it. The next use starts an empty one. */
@@ -246,5 +322,6 @@ export class AnalysisStore {
 	close(): void {
 		this.#db?.close();
 		this.#db = null;
+		this.#prepared.clear();
 	}
 }

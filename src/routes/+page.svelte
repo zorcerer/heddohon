@@ -19,6 +19,7 @@
 	import type { RememberedAlbum } from '#lib/server/history.ts';
 	import type { PageData } from './$types';
 	import Rise from '#lib/components/Rise.svelte';
+	import { HOME_SHELF_NAMES } from '#lib/homeshelves.ts';
 
 	let { data }: { data: PageData } = $props();
 
@@ -29,13 +30,6 @@
 	// Beside the lead, as a column of places to go back to; see the loader.
 	const resume = $derived(data.recentlyPlayed.slice(0, 6));
 
-	const shelves = $derived(
-		[
-			{ title: 'Recently added', albums: restOfRecent, href: '/albums?sort=recentlyAdded' },
-			{ title: 'On repeat', albums: data.mostPlayed, href: '/albums?sort=mostPlayed' }
-		].filter((shelf) => shelf.albums.length > 0)
-	);
-
 	/*
 	 * Albums played on this date in earlier years. The date is this browser's,
 	 * in its time zone, which the server does not know, so the shelf is asked
@@ -44,6 +38,7 @@
 	let onThisDay = $state<{ today: Date; albums: RememberedAlbum[] } | null>(null);
 
 	onMount(() => {
+		if (!data.shelves.includes('onThisDay')) return;
 		const today = new Date();
 		const pad = (n: number) => String(n).padStart(2, '0');
 		const date = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
@@ -75,8 +70,6 @@
 
 	const rediscovering = $derived(data.rediscover.length > 0);
 	const remembering = $derived((onThisDay?.albums.length ?? 0) > 0);
-
-	// The numbered album shelves, ahead of the daily mixes.
 </script>
 
 <svelte:head>
@@ -131,73 +124,86 @@
 		</div>
 	{/if}
 
-	{#each shelves as shelf (shelf.title)}
-		<MediaShelf title={shelf.title} href={shelf.href}>
-			{#each shelf.albums as album (album.id)}
-				<MediaCard
-					href="/albums/{album.id}"
-					title={albumTitle(album)}
-					subtitle={album.artist}
-					coverArt={album.coverArt}
-					transitionId={album.id}
-					album={album}
-					onplay={() => playContainer('album', album.id)}
-				/>
-			{/each}
-		</MediaShelf>
+	<!-- In the account's order, without the ones it hid (`homeshelves.ts`). -->
+	{#each data.shelves as shelf (shelf)}
+		{#if shelf === 'recentlyAdded' || shelf === 'onRepeat'}
+			{@const albums = shelf === 'recentlyAdded' ? restOfRecent : data.mostPlayed}
+			{#if albums.length > 0}
+				<MediaShelf
+					title={HOME_SHELF_NAMES[shelf]}
+					href={shelf === 'recentlyAdded' ? '/albums?sort=recentlyAdded' : '/albums?sort=mostPlayed'}
+				>
+					{#each albums as album (album.id)}
+						<MediaCard
+							href="/albums/{album.id}"
+							title={albumTitle(album)}
+							subtitle={album.artist}
+							coverArt={album.coverArt}
+							transitionId={album.id}
+							album={album}
+							onplay={() => playContainer('album', album.id)}
+						/>
+					{/each}
+				</MediaShelf>
+			{/if}
+		{:else if shelf === 'rediscover'}
+			<!-- From the history on this server; see forgottenAlbums and onThisDay. -->
+			{#if rediscovering}
+				<RediscoverShelf albums={data.rediscover} />
+			{/if}
+		{:else if shelf === 'onThisDay'}
+			{#if onThisDay && remembering}
+				<OnThisDayShelf albums={onThisDay.albums} today={onThisDay.today} />
+			{/if}
+		{:else if shelf === 'mixes'}
+			<!-- Streamed; see mixes.ts. -->
+			{#await data.mixes then mixes}
+				{#if mixes.length > 0}
+					<MediaShelf title={HOME_SHELF_NAMES.mixes}>
+						{#each mixes as mix (mix.n)}
+							<MediaCard
+								href="/mixes/{mix.n}"
+								title={mix.title}
+								subtitle={mix.subtitle}
+								coverArt={mix.coverArt}
+								onplay={() => playContainer('daily', String(mix.n))}
+							/>
+						{/each}
+					</MediaShelf>
+				{/if}
+			{/await}
+		{:else if shelf === 'newReleases'}
+			<!-- Streamed; see newreleases.ts. -->
+			{#await data.newReleases then releases}
+				{#if releases.length > 0}
+					<NewReleasesShelf {releases} />
+				{/if}
+			{/await}
+		{:else if shelf === 'favourites'}
+			<!-- Streamed: the page does not wait for the favourites. See the loader. -->
+			{#await data.favouriteSongs then favouriteSongs}
+				{#if favouriteSongs.length > 0}
+					<section>
+						<SectionHeader title={HOME_SHELF_NAMES.favourites} href="/favourites" />
+						<TrackList songs={favouriteSongs} variant="artwork" showAlbum showQuality={false} columns />
+					</section>
+				{/if}
+			{/await}
+		{:else if shelf === 'discover'}
+			<!-- Drawn once the favourites are, as it always was, so the page does
+			     not draw it and then push it down. -->
+			{#await data.favouriteSongs then}
+				{#if data.discover.length > 0}
+					<section>
+						<SectionHeader title={HOME_SHELF_NAMES.discover} />
+						<TrackList songs={data.discover} variant="artwork" showAlbum showQuality={false} columns />
+					</section>
+				{/if}
+			{/await}
+		{/if}
 	{/each}
 
-	<!-- From the history on this server; see forgottenAlbums and onThisDay. -->
-	{#if rediscovering}
-		<RediscoverShelf albums={data.rediscover} />
-	{/if}
-
-	{#if onThisDay && remembering}
-		<OnThisDayShelf albums={onThisDay.albums} today={onThisDay.today} />
-	{/if}
-
-	<!--
-		Streamed; see mixes.ts.
-	-->
-	{#await data.mixes then mixes}
-		{#if mixes.length > 0}
-			<MediaShelf title="Made for you">
-				{#each mixes as mix (mix.n)}
-					<MediaCard
-						href="/mixes/{mix.n}"
-						title={mix.title}
-						subtitle={mix.subtitle}
-						coverArt={mix.coverArt}
-						onplay={() => playContainer('daily', String(mix.n))}
-					/>
-				{/each}
-			</MediaShelf>
-		{/if}
-	{/await}
-
-	<!-- Streamed, after the mixes; see newreleases.ts. -->
-	{#await data.newReleases then releases}
-		{#if releases.length > 0}
-			<NewReleasesShelf {releases} />
-		{/if}
-	{/await}
-
-	<!-- Streamed: the page does not wait for the favourites. See the loader. -->
 	{#await data.favouriteSongs then favouriteSongs}
-		{#if favouriteSongs.length > 0}
-			<section>
-				<SectionHeader title="Favourites" href="/favourites" />
-				<TrackList songs={favouriteSongs} variant="artwork" showAlbum showQuality={false} columns />
-			</section>
-		{/if}
-
-		{#if data.discover.length > 0}
-			<section>
-				<SectionHeader title="Something different" />
-				<TrackList songs={data.discover} variant="artwork" showAlbum showQuality={false} columns />
-			</section>
-		{/if}
-
 		{#if !featured && favouriteSongs.length === 0}
 			<div class="empty">
 				<h2>Nothing to show yet</h2>

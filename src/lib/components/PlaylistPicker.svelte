@@ -33,10 +33,10 @@
 	}
 </script>
 
-<dialog bind:this={dialog} onclose={() => playlistPicker.close()} class="picker hh-glass">
+<dialog bind:this={dialog} onclose={() => playlistPicker.close()} class="picker hh-glass" aria-labelledby="playlist-picker-title">
 	{#if playlistPicker.request}
 		<header>
-			<h2 class="hh-clamp-2">Add “{playlistPicker.request.label}” to a playlist</h2>
+			<h2 id="playlist-picker-title" class="hh-clamp-2">Add “{playlistPicker.request.label}” to a playlist</h2>
 			<button class="close" onclick={() => playlistPicker.close()} aria-label="Close">
 				<Icon name="close" size={18} />
 			</button>

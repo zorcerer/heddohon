@@ -165,8 +165,9 @@ behaviour decision, not a refactor: raise it in the issue first.
   type and sandbox headers (`proxy.ts`); the one other type relayed is an
   album's ZIP, as an attachment.
 - **The page loads from its own origin only.** The Content-Security-Policy in
-  `vite.config.ts` allows nothing else: no external scripts, fonts, images or
-  `data:` URLs. Serve an asset from the app, or proxy it.
+  `vite.config.ts` allows nothing else, except the desktop app's local
+  `heddohon-media:` scheme for its downloaded files: no external scripts,
+  fonts, images or `data:` URLs. Serve an asset from the app, or proxy it.
 - **The music server decides what an account may see.** Calls use the
   account's own credential, and anything cached from the library is keyed by
   account. Sound analysis's results are shared between accounts; anything
@@ -199,7 +200,7 @@ behaviour decision, not a refactor: raise it in the issue first.
 - **A new log event:** named in kebab case, and listed in the pull request
   for the wiki's Configuration page.
 - **The interface:** looked at in all four themes (Terminal, the default;
-  Liquid; Paper; Phosphor), at a phone's width and a desktop's.
+  Liquid; Paper; Glitch), at a phone's width and a desktop's.
 
 ### Conventions
 

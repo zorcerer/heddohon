@@ -1,4 +1,5 @@
 /** The parts of the shell that need nothing of Electron, so the tests can run them under Node. */
+const path = require('node:path');
 
 /** The origin of an address someone typed, or null. `music.example` is read as https. */
 function originOf(raw) {
@@ -76,4 +77,31 @@ function classify(status, body) {
 	}
 }
 
-module.exports = { originOf, compareVersions, parseHeaders, formatHeaders, classify };
+/**
+ * A download's file name: the server's name with no directory part, and a
+ * name even where the server sent none or only dots.
+ */
+function safeFilename(name) {
+	const base = String(name ?? '')
+		.split(/[\\/]/)
+		.pop()
+		.replace(/[\u0000-\u001f\u007f]/g, '')
+		.trim();
+	return base && base !== '.' && base !== '..' ? base : 'download';
+}
+
+/**
+ * The first path under `folder` for `name` that does not exist yet: `name`,
+ * then `name (1)`, and so on. `exists` says whether a path is taken, so the
+ * tests can run it without a disk.
+ */
+function freePath(folder, name, exists = () => false) {
+	const base = safeFilename(name);
+	const ext = path.extname(base);
+	const stem = ext ? base.slice(0, -ext.length) : base;
+	let candidate = path.join(folder, base);
+	for (let n = 1; exists(candidate); n++) candidate = path.join(folder, `${stem} (${n})${ext}`);
+	return candidate;
+}
+
+module.exports = { originOf, compareVersions, parseHeaders, formatHeaders, classify, safeFilename, freePath };

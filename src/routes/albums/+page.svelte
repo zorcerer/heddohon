@@ -5,6 +5,7 @@
 	import MediaGrid from '#lib/components/MediaGrid.svelte';
 	import Pager from '#lib/components/Pager.svelte';
 	import SortChips from '#lib/components/SortChips.svelte';
+	import ListHeader from '#lib/components/ListHeader.svelte';
 	import { playContainer } from '#lib/client/actions.ts';
 	import { page as pageState } from '$app/state';
 	import type { AlbumSort } from '#lib/types.ts';
@@ -45,23 +46,22 @@
 </svelte:head>
 
 <div class="page">
-	<header>
-		<div>
-			<h1>Albums</h1>
+	<ListHeader title="Albums">
+		{#snippet toolbar()}
 			<!-- The way to genres on a phone, where the rail has no room for it. -->
 			<a class="to-genres" href="/genres">
 				<Icon name="genre" size={14} />
 				Browse by genre
 			</a>
-		</div>
-		<SortChips
-			sorts={data.sorts}
-			active={data.sort}
-			labels={LABELS}
-			href={sortHref}
-			label="Sort albums"
-		/>
-	</header>
+			<SortChips
+				sorts={data.sorts}
+				active={data.sort}
+				labels={LABELS}
+				href={sortHref}
+				label="Sort albums"
+			/>
+		{/snippet}
+	</ListHeader>
 
 	{#if data.albums.length > 0}
 		<MediaGrid density={data.settings.gridSize}>
@@ -97,16 +97,6 @@
 		max-width: var(--grid-max);
 	}
 
-	header {
-		display: flex;
-		align-items: flex-end;
-		justify-content: space-between;
-		gap: var(--space-5);
-		flex-wrap: wrap;
-		padding-bottom: var(--space-4);
-		border-bottom: 1px solid var(--border-hairline);
-	}
-
 	.empty {
 		padding: var(--space-7);
 		text-align: center;
@@ -116,7 +106,6 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-1);
-		margin-top: var(--space-2);
 		font-size: 0.8125rem;
 		color: var(--text-muted);
 		text-decoration: none;

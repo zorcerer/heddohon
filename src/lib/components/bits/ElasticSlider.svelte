@@ -321,6 +321,13 @@
 	.slider-root:active { cursor: grabbing; }
 	.slider-root:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 	.slider-root[aria-disabled='true'] { cursor: default; opacity: 0.5; }
+	/* Heddohon: any attached finger gets the target, including on a hybrid whose
+	   primary pointer is a mouse. The rail keeps its visual height. */
+	@media (any-pointer: coarse) {
+		.slider-root {
+			min-height: max(2.75rem, 44px);
+		}
+	}
 	.slider-track-wrapper {
 		display: flex;
 		flex-grow: 1;

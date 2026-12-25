@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { albumTitle } from '#lib/releases.ts';
 	import type { Album } from '#lib/types.ts';
 	import Cover from './Cover.svelte';
+	import HalftoneArt from './HalftoneArt.svelte';
 	import { ambience } from '#lib/client/ambience.svelte.ts';
 	import { warmAlbumCover } from '#lib/client/format.ts';
 	import { contextMenu } from '#lib/client/context-menu.svelte.ts';
@@ -12,6 +14,7 @@
 	 * It opens the album. Playing is on the album page, as on the cards.
 	 */
 	let { album }: { album: Album } = $props();
+	const glitch = $derived(page.data.settings?.theme === 'glitch' && Boolean(album.coverArt));
 
 	/** Same as a card: the room starts on this cover's colour at the click. */
 	function open(event: MouseEvent) {
@@ -28,7 +31,13 @@
 	onfocusin={() => warmAlbumCover(album.coverArt)}
 	oncontextmenu={(event) => contextMenu.open(event, { kind: 'album', album })}
 >
-	<span class="thumb"><Cover coverArt={album.coverArt} size={96} alt="" radius="var(--r-sm)" /></span>
+	<div class="thumb">
+		{#if glitch}
+			<HalftoneArt coverArt={album.coverArt} size={96} radius="var(--r-sm)" />
+		{:else}
+			<Cover coverArt={album.coverArt} size={96} alt="" radius="var(--r-sm)" />
+		{/if}
+	</div>
 	<span class="text">
 		<span class="title hh-truncate">{albumTitle(album)}</span>
 		{#if album.artist}
@@ -82,6 +91,7 @@
 	.thumb {
 		position: relative;
 		display: block;
+		aspect-ratio: 1;
 		transition: translate var(--dur-state) var(--ease-spring);
 	}
 

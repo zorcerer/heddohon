@@ -36,8 +36,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		query: range.query,
 		stats,
 		session: story.session,
+		sessionCount: story.sessionCount,
+		sessionAverageSeconds: story.sessionAverageSeconds,
 		repeat: story.repeat,
 		comebacks: story.comebacks,
+		loop: story.loop,
+		album: story.album,
+		repeats: story.repeats,
+		opening: story.opening,
+		closing: story.closing,
 		songs,
 		now
 	};

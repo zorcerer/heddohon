@@ -40,9 +40,10 @@ Screenshots and a tour are on [heddohon.app](https://heddohon.app).
   an account on the music server and the host's permission.
 - The queue and settings follow the account across browsers, and one browser
   can control another.
-- A command line in the Terminal theme: Cmd+K or Ctrl+K opens `play`, `queue`,
-  `mix`, `seek`, `vol`, `cd`, `eq`, `theme` and other commands.
-- Four themes (Terminal, Liquid, Paper and Phosphor) coloured from the current
+- Search and commands from any theme: Cmd+K or Ctrl+K opens the library search
+  and the commands `play`, `queue`, `mix`, `seek`, `vol`, `cd`, `eq`, `theme`
+  and others.
+- Four themes (Terminal, Liquid, Paper and Glitch) coloured from the current
   cover, with colour scheme files an administrator can add.
 - Two-step sign-in with an authenticator app or passkeys, and single sign-on
   through an OpenID Connect provider.

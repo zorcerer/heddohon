@@ -47,6 +47,8 @@ export interface ReplayGain {
 export interface Song {
 	id: string;
 	title: string;
+	/** The server's sort title (Jellyfin's `SortName`), where it sends one. */
+	sortName?: string | null;
 	albumId: string | null;
 	album: string | null;
 	artistId: string | null;
@@ -96,6 +98,12 @@ export interface Song {
 	 * after a reload (`client/together.svelte.ts`).
 	 */
 	addedBy?: { entry: string; name: string };
+	/**
+	 * Set on a track played from the desktop app's downloaded music: its file
+	 * and cover in the app's `heddohon-media://` scheme. The server never sends
+	 * it and the saved queue keeps ids alone.
+	 */
+	offline?: { src: string; cover?: string | null };
 }
 
 export interface Album {

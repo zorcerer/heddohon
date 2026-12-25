@@ -107,15 +107,17 @@
 	<div class="hh-ambience" aria-hidden="true"></div>
 	<Visualiser place="screen" />
 
-	<a class="leave" href="/" title="Leave the screen (Esc)">
-		<Icon name="chevron-left" size={18} />
-		<span>Library</span>
-	</a>
+	<header class="top">
+		<a class="leave" href="/" title="Leave the screen (Esc)">
+			<Icon name="chevron-left" size={18} />
+			<span>Library</span>
+		</a>
+	</header>
 
 	{#if song}
 		<main class="stage">
 			<div class="art">
-				<Cover coverArt={song.coverArt} size={1024} alt="Cover of {song.album ?? song.title}" radius="var(--r-xl)" layered fill />
+				<Cover coverArt={song.coverArt} offlineSrc={song.offline?.cover ?? null} size={1024} alt="Cover of {song.album ?? song.title}" radius="var(--r-xl)" layered fill />
 			</div>
 
 			<div class="info">
@@ -179,8 +181,11 @@
 		z-index: -1;
 	}
 
-	.leave {
+	.top {
 		justify-self: start;
+	}
+
+	.leave {
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-1);
