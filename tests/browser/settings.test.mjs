@@ -606,7 +606,10 @@ describe('the settings tabs', () => {
 			// same name and href, but is a `.sub`.
 			const lookTab = tabs.locator('a.tab[href="?tab=appearance"]');
 			const serverTab = tabs.locator('a.tab[href="?tab=storage"]');
-			await page.waitForFunction(() => document.querySelector('nav[aria-label="Settings"]')?.classList.contains('measured'));
+			await page.waitForFunction(() => {
+				const marker = document.querySelector('nav[aria-label="Settings"] .marker');
+				return marker?.classList.contains('settled');
+			});
 			const marker = page.locator('nav[aria-label="Settings"] .marker');
 			const centreOf = (locator) =>
 				locator.evaluate((el) => {
@@ -616,30 +619,37 @@ describe('the settings tabs', () => {
 			const look = await centreOf(lookTab);
 			assert.ok(Math.abs((await centreOf(marker)) - look) < 1.5, 'the marker starts on the open tab');
 
-			// Sampled every frame for 1.5s from the click, three times the 480ms
-			// move, as the rail's marker is (`library.test.mjs`).
-			await page.evaluate(() => {
-				const el = document.querySelector('nav[aria-label="Settings"] .marker');
-				const seen = (window.__tabMarker = []);
-				window.__tabMarkerDone = false;
-				let first = 0;
-				const sample = (now) => {
-					first ||= now;
-					const r = el.getBoundingClientRect();
-					seen.push(r.top + r.height / 2);
-					if (now - first < 1500) requestAnimationFrame(sample);
-					else window.__tabMarkerDone = true;
-				};
-				requestAnimationFrame(sample);
-			});
+			// Hold the move at half its travel and at its end, instead of racing
+			// frames: a loaded runner can deliver the click late against a clock.
 			await serverTab.click();
-			await page.waitForFunction(() => window.__tabMarkerDone, null, { timeout: 2900 });
-			const path = await page.evaluate(() => window.__tabMarker);
 			const server = await centreOf(serverTab);
-
-			assert.ok(Math.abs(path.at(-1) - server) < 1.5, `the marker ended at ${path.at(-1)}, not on Server at ${server}`);
-			const between = path.filter((y) => y > look + 4 && y < server - 4);
-			assert.ok(between.length >= 1, `the marker jumped rather than travelled: ${path.map(Math.round).join(' ')}`);
+			const motion = await page.evaluate(async () => {
+				const el = document.querySelector('nav[aria-label="Settings"] .marker');
+				let animations = [];
+				for (let frame = 0; frame < 120; frame++) {
+					animations = el.getAnimations();
+					if (animations.some((animation) => animation.transitionProperty === 'translate')) break;
+					await new Promise((done) => requestAnimationFrame(done));
+				}
+				if (!animations.some((animation) => animation.transitionProperty === 'translate')) return null;
+				const shown = el.getAnimations();
+				for (const animation of shown) animation.pause();
+				const durations = shown.map((animation) => Number(animation.effect.getComputedTiming().duration) || 0);
+				const travel = Math.max(...durations);
+				const centre = () => {
+					const rect = el.getBoundingClientRect();
+					return rect.top + rect.height / 2;
+				};
+				for (const animation of shown) animation.currentTime = travel / 2;
+				const middle = centre();
+				for (const animation of shown) animation.currentTime = travel;
+				const end = centre();
+				for (const animation of shown) animation.finish();
+				return { middle, end, travel };
+			});
+			assert.ok(motion, 'the marker did not start travelling');
+			assert.ok(Math.abs(motion.end - server) < 1.5, `the marker ended at ${motion.end}, not on Server at ${server}`);
+			assert.ok(motion.middle > look + 4 && motion.middle < server - 4, `the marker jumped rather than travelled: ${look}, ${motion.middle}, ${server}`);
 		} finally {
 			await page.close();
 		}
