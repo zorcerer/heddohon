@@ -6115,8 +6115,12 @@ describe('log files', () => {
 		const blocked = await start(dataDir, {});
 		try {
 			assert.equal((await fetch(`${blocked.url}/healthz`)).status, 200);
+			assert.ok(
+				await until(() => blocked.output().includes('log-file-failed')),
+				'the failure was not logged'
+			);
 			assert.equal(blocked.output().split('\n').filter((line) => line.includes('log-file-failed')).length, 1);
-			assert.match(blocked.output(), / info  started /);
+			assert.ok(await until(() => / info  started /.test(blocked.output())), 'the started line was not written');
 		} finally {
 			await blocked.stop();
 		}
