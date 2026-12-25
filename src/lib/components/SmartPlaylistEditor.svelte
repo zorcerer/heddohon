@@ -240,7 +240,11 @@
 	<div class="order">
 		<label>
 			<span>Sorted by</span>
-			<Select label="Sorted by" bind:value={draft.sort} options={sorts.map((field) => ({ value: field, label: SORT_LABELS[field] }))} />
+			<Select
+				label="Sorted by"
+				bind:value={draft.sort}
+				options={sorts.map((field) => ({ value: field, label: SORT_LABELS[field] }))}
+			/>
 		</label>
 		{#if draft.sort !== 'random'}
 			<Select
@@ -416,9 +420,4 @@
 		border-radius: var(--r-md);
 	}
 
-	/* A glyph alone, so Terminal draws no brackets round it. */
-	:global([data-theme='terminal']) .remove::before,
-	:global([data-theme='terminal']) .remove::after {
-		content: none;
-	}
 </style>

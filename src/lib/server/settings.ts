@@ -1,45 +1,35 @@
 /**
  * Per-account preferences and playback state. Stored on the server, not in
- * localStorage, so they follow the account to every browser.
+ * localStorage, so they follow the account to every browser. The player's
+ * volume is kept per device (`client/volume.ts`).
  */
 import { config } from './config';
 import { now, store } from './db';
 import { FEATURE_IDS, type FeatureId } from './features';
 import { OWN_GROUND, customSchemes } from './schemes';
+import { SCHEMES, TERMINAL_SCHEMES, schemeGround } from '../commands.ts';
+import { HOME_SHELVES, hiddenShelves, shelfOrder, type HomeShelf } from '#lib/homeshelves.ts';
 import type { AlbumSort } from '#lib/types.ts';
 
 /**
  * A value of `data-theme`. Settings shows `dark` as Liquid and `light` as
  * Paper, the names they took after they were stored under these.
  */
-export type ThemeName = 'terminal' | 'dark' | 'light' | 'phosphor';
+export type ThemeName = 'terminal' | 'dark' | 'light' | 'glitch';
 
 /**
- * The accents Terminal and Phosphor offer beside the artwork's own colour. A
+ * The accents Terminal and Glitch offer beside the artwork's own colour. A
  * fixed list and not a colour picked freely: each is written into the HTML by
  * name, and each holds 4.5:1 on the theme's ground and under its dark label.
- * Phosphor draws each as a phosphor of that colour (`phosphor.css`).
+ * Glitch draws each as a light in that colour (`glitch.css`).
  */
 const ACCENTS = ['artwork', 'green', 'amber', 'cyan', 'violet', 'rose', 'white'] as const;
 
 /**
- * Terminal's colour schemes: its own, and nine editor themes whose grounds,
- * text tones and six accents are in `terminal-schemes.css`. A fixed list for
- * the reason the accents are one: the name is written into the HTML. Those
- * an administrator adds as files (`schemes.ts`) are offered beside them.
+ * Terminal's schemes come from the shared registry in `lib/commands.ts`. A
+ * fixed list for the reason the accents are one: the name is written into the
+ * HTML. Those an administrator adds as files (`schemes.ts`) sit beside them.
  */
-const SCHEMES = [
-	'heddohon',
-	'nord',
-	'dracula',
-	'gruvbox',
-	'catppuccin',
-	'tokyo-night',
-	'solarized',
-	'one-dark',
-	'monokai',
-	'everforest'
-] as const;
 
 /** How strongly Terminal draws the dot grid behind the page. */
 const DOTS = ['off', 'faint', 'medium', 'strong'] as const;
@@ -52,7 +42,7 @@ const PLAYER_ART = ['dither', 'plain', 'scanlines', 'duotone'] as const;
  * rename hold the old value, which would otherwise be sanitised to the
  * default: a light-theme user put on the dark one.
  */
-const LEGACY_THEMES: Record<string, ThemeName> = { polar: 'dark', snow: 'light' };
+const LEGACY_THEMES: Record<string, ThemeName> = { polar: 'dark', snow: 'light', phosphor: 'glitch' };
 type CrossfadeMode = 'off' | 'gapless' | 'crossfade';
 
 /**
@@ -68,9 +58,9 @@ const TRANSCODE_BITRATES = [96, 128, 192, 256, 320] as const;
 export interface UserSettings {
 	theme: ThemeName;
 	/**
-	 * Where Terminal and Phosphor take their accent from: the cover of what is
+	 * Where Terminal and Glitch take their accent from: the cover of what is
 	 * playing, as Liquid and Paper always do, or one fixed colour. See
-	 * `[data-accent]` in terminal.css and phosphor.css.
+	 * `[data-accent]` in terminal.css and glitch.css.
 	 */
 	accent: (typeof ACCENTS)[number];
 	/**
@@ -82,14 +72,12 @@ export interface UserSettings {
 	/** The dot grid behind the page in Terminal. See `[data-dots]` in terminal.css. */
 	dots: (typeof DOTS)[number];
 	/**
-	 * The player's artwork in Terminal: dissolved into the dot grid at its foot
-	 * (`dither`), faded as Liquid fades it (`plain`), crossed by scanlines, or
-	 * in two tones, the accent and black. See `[data-art]` in
+	 * The player's artwork in Terminal: faded plainly into the panel (`plain`,
+	 * the default), dissolved into the dot grid at its foot (`dither`), crossed
+	 * by scanlines, or in two tones, the accent and black. See `[data-art]` in
 	 * `NowPlayingPanel.svelte`.
 	 */
 	playerArt: (typeof PLAYER_ART)[number];
-	/** 0…1, applied to the audio element. */
-	volume: number;
 	/**
 	 * How consecutive tracks are joined: `off` cuts with no pre-buffering,
 	 * `gapless` buffers ahead so the cut does not wait on the network,
@@ -120,6 +108,16 @@ export interface UserSettings {
 	 * `newreleases.ts`. Read only where `HEDDOHON_NEW_RELEASES` is on.
 	 */
 	newReleases: boolean;
+	/**
+	 * The home page's shelves in the account's order, every one of them,
+	 * shown or not (`homeshelves.ts`).
+	 */
+	homeShelves: HomeShelf[];
+	/**
+	 * The shelves the account has hidden from its home page. The server does
+	 * not ask for what a hidden shelf would show.
+	 */
+	homeHidden: HomeShelf[];
 	/**
 	 * The optional features (`features.ts`) this account, as an administrator,
 	 * has been told of on its home page or has saved under Settings, Server, Features.
@@ -190,39 +188,22 @@ export interface UserSettings {
 /**
  * Each theme's ground, `--bg-base`, for what is painted before the stylesheet
  * loads: `theme-color` in the served page and the manifest's colours. Liquid's
- * and Paper's are read from their files (`schemes.ts`); the other two repeat
- * `terminal.css` and `phosphor.css`.
+ * and Paper's are read from their files (`schemes.ts`); Terminal's own ground
+ * comes from the shared scheme registry, and Glitch repeats `glitch.css`.
  */
 export const THEME_GROUND: Record<ThemeName, string> = {
-	terminal: '#08090a',
+	terminal: TERMINAL_SCHEMES[0].ground,
 	dark: OWN_GROUND.dark,
 	light: OWN_GROUND.light,
-	phosphor: '#0a0b0c'
+	glitch: '#05060a'
 };
 
-/** The same for Terminal under a colour scheme: `--bg-base` of each in `terminal-schemes.css`. */
-const SCHEME_GROUND: Record<(typeof SCHEMES)[number], string> = {
-	heddohon: THEME_GROUND.terminal,
-	nord: '#2e3440',
-	dracula: '#282a36',
-	gruvbox: '#282828',
-	catppuccin: '#1e1e2e',
-	'tokyo-night': '#1a1b26',
-	solarized: '#002b36',
-	'one-dark': '#282c34',
-	monokai: '#272822',
-	everforest: '#2d353b'
-};
-
-/** The ground the page is drawn on, for `theme-color`: the colour scheme's, from a file or Terminal's own, else the theme's. */
+/** The ground the page is drawn on, for `theme-color`: the colour scheme's, from the registry or a file, else the theme's. */
 export function groundOf(settings: Pick<UserSettings, 'theme' | 'scheme'>): string {
 	const custom = customSchemes().find((scheme) => scheme.id === settings.scheme && scheme.base === settings.theme);
 	if (custom) return custom.ground;
 	if (settings.theme !== 'terminal') return THEME_GROUND[settings.theme];
-	if (Object.prototype.hasOwnProperty.call(SCHEME_GROUND, settings.scheme)) {
-		return SCHEME_GROUND[settings.scheme as keyof typeof SCHEME_GROUND];
-	}
-	return THEME_GROUND.terminal;
+	return schemeGround(settings.scheme) ?? THEME_GROUND.terminal;
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -230,8 +211,7 @@ const DEFAULT_SETTINGS: UserSettings = {
 	scheme: 'heddohon',
 	accent: 'artwork',
 	dots: 'faint',
-	playerArt: 'scanlines',
-	volume: 0.85,
+	playerArt: 'plain',
 	transition: 'gapless',
 	crossfadeSeconds: 4,
 	crossfadeWithinAlbum: false,
@@ -241,6 +221,8 @@ const DEFAULT_SETTINGS: UserSettings = {
 	historyOtherApps: true,
 	// Off until the account turns it on: it sends what it plays to a third party.
 	newReleases: false,
+	homeShelves: [...HOME_SHELVES],
+	homeHidden: [],
 	featuresSeen: [],
 	libraries: [],
 	// Off until the account turns it on: it shows the other accounts more of it.
@@ -248,7 +230,7 @@ const DEFAULT_SETTINGS: UserSettings = {
 	aurora: 'moving',
 	backdrop: 'drift',
 	showQualityBadge: true,
-	gridSize: 'comfortable',
+	gridSize: 'compact',
 	uiScale: '100',
 	font: 'manrope',
 	preloadNext: true,
@@ -325,7 +307,7 @@ function sanitizeSettings(input: unknown, base: UserSettings = defaultSettings()
 	return {
 		theme: pick(
 			'theme',
-			['terminal', 'dark', 'light', 'phosphor'] as const,
+			['terminal', 'dark', 'light', 'glitch'] as const,
 			// `hasOwnProperty`, not a bare index: `{ theme: 'constructor' }` would
 			// return a function from the prototype chain.
 			Object.prototype.hasOwnProperty.call(LEGACY_THEMES, String(raw.theme))
@@ -339,7 +321,6 @@ function sanitizeSettings(input: unknown, base: UserSettings = defaultSettings()
 		accent: pick('accent', ACCENTS, base.accent),
 		dots: pick('dots', DOTS, base.dots),
 		playerArt: pick('playerArt', PLAYER_ART, base.playerArt),
-		volume: clamp(Number(raw.volume ?? base.volume), 0, 1, base.volume),
 		transition: pick('transition', ['off', 'gapless', 'crossfade'] as const, base.transition),
 		crossfadeSeconds: clamp(Number(raw.crossfadeSeconds ?? base.crossfadeSeconds), 1, 12, base.crossfadeSeconds),
 		crossfadeWithinAlbum: flag('crossfadeWithinAlbum'),
@@ -351,6 +332,9 @@ function sanitizeSettings(input: unknown, base: UserSettings = defaultSettings()
 			raw.historyDays === 0 || raw.historyDays === 90 || raw.historyDays === 365 ? raw.historyDays : base.historyDays,
 		historyOtherApps: flag('historyOtherApps'),
 		newReleases: flag('newReleases'),
+		// Known shelves alone, each once; an order that leaves one out has it at its usual place.
+		homeShelves: shelfOrder(Array.isArray(raw.homeShelves) ? raw.homeShelves : base.homeShelves),
+		homeHidden: Array.isArray(raw.homeHidden) ? hiddenShelves(raw.homeHidden) : base.homeHidden,
 		// Known ids alone, each once.
 		featuresSeen: Array.isArray(raw.featuresSeen)
 			? FEATURE_IDS.filter((id) => (raw.featuresSeen as unknown[]).includes(id))
@@ -382,8 +366,8 @@ function sanitizeSettings(input: unknown, base: UserSettings = defaultSettings()
 }
 
 /*
- * Read on every request, so on PostgreSQL settings are remembered for five
- * seconds per account and dropped when saved. See the session cache in auth.ts.
+ * Read on every request, so settings are remembered for five seconds per
+ * account and dropped when saved. See the session cache in auth.ts.
  */
 const SETTINGS_CACHE_MS = 5000;
 const settingsCache = new Map<string, { settings: UserSettings; until: number }>();
@@ -403,7 +387,7 @@ export async function getSettings(accountId: string): Promise<UserSettings> {
 	} catch {
 		settings = defaultSettings();
 	}
-	if (database.kind === 'postgres' && epoch === settingsEpoch) {
+	if (epoch === settingsEpoch) {
 		settingsCache.set(accountId, { settings, until: now() + SETTINGS_CACHE_MS });
 		if (settingsCache.size > 5000) settingsCache.delete(settingsCache.keys().next().value!);
 	}

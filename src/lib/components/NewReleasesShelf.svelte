@@ -105,4 +105,36 @@
 	.date {
 		font-size: 0.8125rem;
 	}
+
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	:global([data-theme='terminal']) .sleeve {
+		border: 1px solid var(--border-hairline);
+		background: var(--bg-raised);
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .kind,
+	:global([data-theme='terminal']) .soon {
+		font-family: var(--font-ui);
+		font-size: 0.75rem;
+		letter-spacing: 0;
+		text-transform: none;
+	}
+
+	:global([data-theme='terminal']) .soon {
+		border: 1px solid var(--border-hairline);
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .release:hover .sleeve,
+	:global([data-theme='terminal']) .release:focus-visible .sleeve {
+		border-color: var(--accent);
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .release:hover .title {
+		color: var(--accent-text);
+	}
 </style>

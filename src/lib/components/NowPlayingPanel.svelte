@@ -23,7 +23,8 @@
 	import { contextMenu } from '#lib/client/context-menu.svelte.ts';
 	import { playContainer } from '#lib/client/actions.ts';
 	import { SelectableList } from '#lib/client/selection.svelte.ts';
-	import { formatBytes, formatDuration } from '#lib/client/format.ts';
+	import { occurrenceKeys } from '#lib/client/keys.ts';
+	import { coverUrl, formatBytes, formatDuration } from '#lib/client/format.ts';
 	import { lyricsWindow } from '#lib/client/lyrics.svelte.ts';
 	import { playlistPicker } from '#lib/client/playlists.svelte.ts';
 	import { prefersReducedMotion } from '#lib/client/sleeve-transition.svelte.ts';
@@ -57,6 +58,8 @@
 	import { together } from '#lib/client/together.svelte.ts';
 	import Seekbar from './Seekbar.svelte';
 	import Visualiser from './Visualiser.svelte';
+	import DitherVeil from './bits/DitherVeil.svelte';
+	import WakeSlider from './bits/WakeSlider.svelte';
 
 	let { showQualityBadge = true }: { showQualityBadge?: boolean } = $props();
 
@@ -83,6 +86,8 @@
 	}
 
 	const song = $derived(player.current);
+	const glitch = $derived(page.data.settings?.theme === 'glitch');
+	const glitchArt = $derived(song?.offline?.cover ?? coverUrl(song?.coverArt ?? null, 768));
 
 	/*
 	 * Duotone's second tone (Terminal, `data-art="duotone"`): the colour of the
@@ -97,7 +102,7 @@
 	 */
 	let duotone = $state<string | null>(null);
 	$effect(() => {
-		const coverArt = song?.coverArt ?? null;
+		const coverArt = song?.offline?.cover ?? song?.coverArt ?? null;
 		const drawn = page.data.settings?.theme === 'terminal' && page.data.settings?.playerArt === 'duotone';
 		if (!drawn) return;
 		let current = true;
@@ -132,12 +137,14 @@
 			const direction = untrack(() => player.direction);
 			arrivedFor = key;
 			if (first || !changed || prefersReducedMotion()) return;
-			// Terminal has its own: the title resolves in place, and nothing slides.
-			// Only in the theme's mono face; see `scramble.ts`.
+			// Terminal's fixed-width title resolves in place. A proportional face
+			// uses the ordinary slide below: `scramble.ts` requires fixed width.
 			const root = document.documentElement.dataset;
 			if (root.theme === 'terminal') {
 				const title = node.querySelector<HTMLElement>('.title');
-				return title && root.font === 'manrope' ? scramble(title, DUR.state) : undefined;
+				if (title && getComputedStyle(title).fontFamily.includes('Heddohon Terminal')) {
+					return scramble(title, DUR.state);
+				}
 			}
 			const animation = node.animate(
 				[
@@ -211,10 +218,10 @@
 	}
 
 	/*
-	 * On a phone the artwork opens the lyrics in its place, and they close from
-	 * the key in their top corner, as a tap on a line seeks to it. The album is
-	 * a tap on its name. Beside the page the artwork opens the album, as it did.
-	 * A pull of the sheet by the artwork is not a tap (`pullHandlers` cancels it).
+	 * On a phone the artwork opens the lyrics in its place, and the Lyrics tool
+	 * closes them, as a tap on a line seeks to it. The album is a tap on its
+	 * name. Beside the page the artwork opens the album, as it did. A pull of the
+	 * sheet by the artwork is not a tap (`pullHandlers` cancels it).
 	 */
 	function artTapped(event: MouseEvent) {
 		if (event.defaultPrevented || !player.sheetLayout || !song || song.live) return;
@@ -240,14 +247,7 @@
 	 * anything moved, so nothing could animate to its new place and the
 	 * keyboard lost the row it was moving.
 	 */
-	const queueKeys = $derived.by(() => {
-		const seen = new Map<string, number>();
-		return player.queue.map((track) => {
-			const count = seen.get(track.id) ?? 0;
-			seen.set(track.id, count + 1);
-			return `${track.id}#${count}`;
-		});
-	});
+	const queueKeys = $derived.by(() => occurrenceKeys(player.queue));
 
 	/*
 	 * Several entries picked at once; see `selection.svelte.ts`. Positions, so
@@ -272,6 +272,30 @@
 	let queueList = $state<HTMLOListElement | null>(null);
 
 	/*
+	 * A long queue renders only the rows near its scroll viewport, with
+	 * spacer rows keeping its full height. Every row is 60px on both layouts
+	 * (`row` min-height, and the phone SwipeRow's height). While a drag is in
+	 * progress every row is mounted, so the row being carried past the edge
+	 * stays in the DOM and keeps its pointer capture.
+	 */
+	const QUEUE_ROW_HEIGHT = 60;
+	const QUEUE_OVERSCAN = 6;
+	const QUEUE_WINDOW = 60;
+	let queueScroll = $state(0);
+	let queueViewport = $state(0);
+
+	$effect(() => {
+		const list = queueList;
+		if (!player.queueOpen || !list) return;
+		queueScroll = list.scrollTop;
+		const measure = () => (queueViewport = list.clientHeight);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(list);
+		return () => observer.disconnect();
+	});
+
+	/*
 	 * A drag is followed with transforms and applied once, on release. The row
 	 * under the pointer moves with it and the rows it passes step aside by one
 	 * row height. The queue is not touched until the drop, so the player never
@@ -280,6 +304,25 @@
 	 */
 	let drag = $state<{ from: number; to: number; offset: number; startY: number; rowHeight: number } | null>(
 		null
+	);
+
+	const queueWindowed = $derived(player.queue.length > QUEUE_WINDOW && !drag);
+	const queueStart = $derived(
+		queueWindowed ? Math.min(Math.max(0, Math.floor(queueScroll / QUEUE_ROW_HEIGHT) - QUEUE_OVERSCAN), Math.max(0, player.queue.length - 1)) : 0
+	);
+	const queueEnd = $derived(
+		queueWindowed
+			? Math.min(
+					player.queue.length,
+					Math.max(queueStart, Math.ceil((queueScroll + Math.max(queueViewport, 600)) / QUEUE_ROW_HEIGHT) + QUEUE_OVERSCAN)
+				)
+			: player.queue.length
+	);
+	const queueRows = $derived(
+		Array.from({ length: Math.max(0, queueEnd - queueStart) }, (_, offset) => {
+			const index = queueStart + offset;
+			return { track: player.queue[index], index };
+		})
 	);
 
 	function rowShift(index: number): string | undefined {
@@ -333,9 +376,20 @@
 		event.preventDefault();
 		if (to < 0 || to >= player.queue.length) return;
 		player.move(index, to);
-		requestAnimationFrame(() => {
-			queueList?.querySelectorAll<HTMLButtonElement>('.row-grip')[to]?.focus();
-		});
+		const list = queueList;
+		if (list) {
+			const top = to * QUEUE_ROW_HEIGHT;
+			const bottom = top + QUEUE_ROW_HEIGHT;
+			if (top < list.scrollTop) list.scrollTop = top;
+			else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+			queueScroll = list.scrollTop;
+			// Let the moved row and any window change render, then focus it.
+			requestAnimationFrame(() => {
+				requestAnimationFrame(() => {
+					list.querySelector<HTMLButtonElement>(`li[data-queue-index="${to}"] .row-grip`)?.focus();
+				});
+			});
+		}
 	}
 
 	/*
@@ -408,35 +462,74 @@
 
 	<!-- The stage: artwork, or the queue in its place. -->
 	<div class="stage">
+		<!--
+			The cover behind the lyrics and queue: the same art, softened and
+			under a smooth veil of the pane's own surface, instead of the pane's
+			flat tint. It stays mounted only while one of them is open, and fades
+			with them.
+		-->
+		{#if song && (song.coverArt || song.offline?.cover) && (lyricsWindow.open || player.queueOpen)}
+			<div
+				class="stage-art layer"
+				aria-hidden="true"
+				in:lift={{ duration: DUR.state, distance: 0 }}
+				out:lift={{ duration: DUR.hover, distance: 0, leaving: true }}
+			>
+				<Cover
+					coverArt={song.coverArt ?? null}
+					offlineSrc={song.offline?.cover ?? null}
+					size={768}
+					alt=""
+					radius="0"
+					hidpi
+					fill
+				/>
+			</div>
+		{/if}
 		{#if lyricsWindow.open}
 			<div
 				class="layer lyrics-layer"
 				in:lift={{ duration: DUR.state, distance: 14 }}
 				out:lift={{ duration: DUR.hover, distance: 10, leaving: true }}
 			>
-				<LyricsView onclose={player.sheetLayout ? () => lyricsWindow.close() : null} />
+				<LyricsView />
 			</div>
 		{:else if player.queueOpen}
 			<div class="queue" aria-label="Play queue">
 				<div class="queue-head">
-					<span class="hh-eyebrow">Queue</span>
-					<span class="hh-numeric hh-muted">
-						{player.queue.length} · {formatDuration(queueTotal)}
-					</span>
+					<span class="queue-title">Queue</span>
+					<span class="queue-count hh-numeric">{player.queue.length} · {formatDuration(queueTotal)}</span>
 					<!-- A new queue from the playing track, where the queue is. -->
 					{#if player.current && !player.current.live}
-						<MixButton of="song" id={player.current.id} label="Instant mix" title="Instant mix from the playing track" variant="inline" />
-						{#if player.current.analysed}
-							<MixButton of="sound" id={player.current.id} label="Sounds like this" title="Songs that sound like the playing track" variant="inline" />
-						{/if}
+						<Tip group>
+							<div class="queue-actions">
+								<Tip label="Instant mix from the playing track">
+									<MixButton of="song" id={player.current.id} label="Instant mix" variant="inline" />
+								</Tip>
+								{#if player.current.analysed}
+									<Tip label="Songs that sound like the playing track">
+										<MixButton of="sound" id={player.current.id} label="Sounds like this" variant="inline" />
+									</Tip>
+								{/if}
+							</div>
+						</Tip>
 					{/if}
 				</div>
 				<!-- Focusable, as the library and the lyrics are: with no scrollbar,
 				     the keyboard scrolls a long queue. -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-				<ol class="queue-list" tabindex="0" bind:this={queueList}>
-					{#each player.queue as track, index (queueKeys[index])}
+				<ol
+					class="queue-list"
+					tabindex="0"
+					bind:this={queueList}
+					onscroll={(event) => (queueScroll = (event.currentTarget as HTMLOListElement).scrollTop)}
+				>
+					{#if queueWindowed && queueStart > 0}
+						<li class="queue-spacer" aria-hidden="true" style:height={`${queueStart * QUEUE_ROW_HEIGHT}px`}></li>
+					{/if}
+					{#each queueRows as { track, index } (queueKeys[index])}
 						<li
+							data-queue-index={index}
 							animate:flip={{ duration: motion(DUR.state), easing: easeOut }}
 							class:dragged={drag?.from === index}
 							style:translate={rowShift(index)}
@@ -466,6 +559,16 @@
 										});
 									}}
 								>
+									<button class="row-art" onclick={() => player.jumpTo(index)} aria-label="Play {track.title}">
+										<Cover coverArt={track.coverArt} offlineSrc={track.offline?.cover ?? null} size={96} alt="" radius="var(--r-sm)" />
+										<span class="row-play"><Icon name="play" size={14} /></span>
+									</button>
+									<span class="row-text">
+										<span class="row-title hh-truncate">{track.title}</span>
+										<span class="row-sub hh-truncate hh-muted">
+											{track.artist ?? 'Unknown artist'}{#if track.addedBy}<span class="row-by">{` · Added by ${track.addedBy.name}`}</span>{/if}
+										</span>
+									</span>
 									<!-- Dragged by pointer or finger, or moved one place at a time
 									     with the arrow keys while it has focus. -->
 									<button
@@ -480,25 +583,15 @@
 										onpointercancel={cancelDrag}
 										onkeydown={(event) => nudge(event, index)}
 									>
-										<Icon name="grip" size={14} />
+										<Icon name="grip" size={16} />
 									</button>
-									<button class="row-art" onclick={() => player.jumpTo(index)} aria-label="Play {track.title}">
-										<Cover coverArt={track.coverArt} size={96} alt="" radius="var(--r-sm)" />
-										<span class="row-play"><Icon name="play" size={12} /></span>
-									</button>
-									<span class="row-text">
-										<span class="row-title hh-truncate">{track.title}</span>
-										<span class="row-sub hh-truncate hh-muted">
-											{track.artist ?? 'Unknown artist'}{#if track.addedBy}<span class="row-by">{` · Added by ${track.addedBy.name}`}</span>{/if}
-										</span>
-									</span>
 									<button
 										class="row-remove"
 										onclick={() => player.removeAt(index)}
 										aria-label="Remove {track.title} from the queue"
 										title="Remove"
 									>
-										<Icon name="close" size={13} />
+										<Icon name="close" size={15} />
 									</button>
 								</div>
 							{/snippet}
@@ -506,10 +599,10 @@
 							     and a long one removes the track. -->
 							{#if player.sheetLayout}
 								<SwipeRow
-									actions={[{ id: 'remove', label: 'Remove', color: 'var(--danger)', dismiss: true }]}
+									actions={[{ id: 'remove', label: 'Remove', color: 'var(--danger-raised, var(--danger))', dismiss: true }]}
 									onAction={() => player.removeAt(index)}
 									onCommit={() => player.removeAt(index)}
-									height={52}
+									height={60}
 									radius={8}
 									rowColor="var(--bg-surface)"
 									textColor="var(--text-default)"
@@ -523,6 +616,9 @@
 							{/if}
 						</li>
 					{/each}
+					{#if queueWindowed && queueEnd < player.queue.length}
+						<li class="queue-spacer" aria-hidden="true" style:height={`${(player.queue.length - queueEnd) * QUEUE_ROW_HEIGHT}px`}></li>
+					{/if}
 				</ol>
 				{#if player.queue.length === 0}
 					<p class="queue-empty hh-muted">The queue is empty.</p>
@@ -551,14 +647,35 @@
 					The artwork runs into the panel's own top corners, so it carries
 					their radius itself. See the note on `img` in Cover.
 				-->
-				<Cover
-					coverArt={song?.coverArt ?? null}
-					size={768}
-					alt=""
-					radius="var(--r-xl) var(--r-xl) 0 0"
-					hidpi
-					fill
-				/>
+				{#if glitch && glitchArt}
+					<DitherVeil
+						src={glitchArt}
+						fit="cover"
+						pattern="floyd"
+						pixelSize={2}
+						levels={2}
+						palette="duotone"
+						inkColor="#05060a"
+						paperColor="#e8ecff"
+						contrast={1.15}
+						brightness={0}
+						revealRadius={170}
+						softness={0.6}
+						linger={0.9}
+						clickBurst={false}
+						wander
+					/>
+				{:else}
+					<Cover
+						coverArt={song?.coverArt ?? null}
+						offlineSrc={song?.offline?.cover ?? null}
+						size={768}
+						alt=""
+						radius="var(--r-xl) var(--r-xl) 0 0"
+						hidpi
+						fill
+					/>
+				{/if}
 			</a>
 			<!-- Over the artwork's fade, outside its mask, which would take the bars with it. -->
 			<Visualiser place="player" />
@@ -667,7 +784,7 @@
 			<div class="times">
 				<span class="hh-numeric">{formatDuration(player.currentTime)}</span>
 				<span class="middle">
-					{#if player.karaoke && song && !song.live}
+					{#if player.karaoke && song && !song.live && !song.offline}
 						<!--
 							Playing as karaoke, the vocals turned down by the server. It
 							stands in for the quality badge, which would name the file's
@@ -688,7 +805,7 @@
 						-->
 						<QualityBadge
 							quality={song.quality}
-							transcode={player.settings?.transcode
+							transcode={player.settings?.transcode && !song.offline
 								? {
 										codec: player.settings.transcodeCodec,
 										bitrateKbps: player.settings.transcodeBitrateKbps
@@ -798,13 +915,31 @@
 						<Icon name={volumeIcon} size={17} />
 					</button>
 					<span class="volume-slider">
-						<Seekbar
-							value={player.muted ? 0 : player.volume}
-							max={1}
-							onseek={(value) => player.setVolume(value)}
-							ariaLabel="Volume"
-							formatValue={(value) => `${Math.round(value * 100)} percent`}
-						/>
+						{#if glitch}
+							<WakeSlider
+								value={player.muted ? 0 : player.volume}
+								min={0}
+								max={1}
+								step={0.01}
+								bars={28}
+								height={28}
+								restHeight={5}
+								gap={2}
+								fillColor="var(--accent)"
+								trackColor="var(--bg-active)"
+								ariaLabel="Volume"
+								formatValue={(value) => `${Math.round(value * 100)} percent`}
+								onChange={(value) => player.setVolume(value)}
+							/>
+						{:else}
+							<Seekbar
+								value={player.muted ? 0 : player.volume}
+								max={1}
+								onseek={(value) => player.setVolume(value)}
+								ariaLabel="Volume"
+								formatValue={(value) => `${Math.round(value * 100)} percent`}
+							/>
+						{/if}
 					</span>
 					{#if audioOutputs.supported}
 						<!-- Firefox opens its own picker; elsewhere the choices fold out below. -->
@@ -822,7 +957,7 @@
 					<!-- A speaker or a TV on the network. Where the browser lists its
 					     outputs it is the last of them ("Cast…" below), so this button
 					     is for Safari and iOS, which list none. -->
-					{#if (player.castAvailable || player.casting) && (!audioOutputs.supported || audioOutputs.picker)}
+					{#if (player.castAvailable || player.casting) && !song?.offline && (!audioOutputs.supported || audioOutputs.picker)}
 						<button
 							class="tool"
 							class:on={player.casting}
@@ -864,7 +999,7 @@
 						{/each}
 						<!-- A speaker or a TV on the network: the same picker as the cast
 						     button beside the volume. -->
-						{#if player.castAvailable || player.casting}
+						{#if (player.castAvailable || player.casting) && !song?.offline}
 							<button
 								class="chip cast"
 								class:active={player.casting}
@@ -921,73 +1056,72 @@
 			</div>
 		</div>
 
-		{#if player.sheetLayout}
-			<div class="fold" class:open={moreOpen} inert={!moreOpen}>
-				<div>
-					<div class="more" role="group" aria-label="More">
+		<!-- The rest of the panel's controls, behind More on every width. -->
+		<div class="fold" class:open={moreOpen} inert={!moreOpen}>
+			<div>
+				<div class="more" role="group" aria-label="More">
+					<button
+						class="chip"
+						class:active={details}
+						disabled={!song || song.live}
+						onclick={() => {
+							details = !details;
+							moreOpen = false;
+						}}
+					>
+						<Icon name="info" size={14} />
+						Track details
+					</button>
+					{#if page.data.sharing}
 						<button
 							class="chip"
-							class:active={details}
 							disabled={!song || song.live}
 							onclick={() => {
-								details = !details;
 								moreOpen = false;
+								if (song) shareComposer.open(song);
 							}}
 						>
-							<Icon name="info" size={14} />
-							Track details
+							<Icon name="share" size={14} />
+							Share
 						</button>
-						{#if page.data.sharing}
-							<button
-								class="chip"
-								disabled={!song || song.live}
-								onclick={() => {
-									moreOpen = false;
-									if (song) shareComposer.open(song);
-								}}
-							>
-								<Icon name="share" size={14} />
-								Share
-							</button>
-						{/if}
+					{/if}
+					<button
+						class="chip"
+						class:active={volumeOpen}
+						onclick={() => {
+							volumeOpen = !volumeOpen;
+							moreOpen = false;
+						}}
+					>
+						<Icon name={volumeIcon} size={14} />
+						Volume
+					</button>
+					<button
+						class="chip"
+						class:active={sleepOpen || player.sleep !== null}
+						onclick={() => {
+							sleepOpen = !sleepOpen;
+							moreOpen = false;
+						}}
+					>
+						<Icon name="moon" size={14} />
+						{sleepMinutesLeft !== null ? `Sleep in ${sleepMinutesLeft} min` : 'Sleep timer'}
+					</button>
+					{#if remote.peers.length + remote.apps.length > 0}
 						<button
 							class="chip"
-							class:active={volumeOpen}
 							onclick={() => {
-								volumeOpen = !volumeOpen;
 								moreOpen = false;
+								remote.open = true;
 							}}
 						>
-							<Icon name={volumeIcon} size={14} />
-							Volume
+							<Icon name="devices" size={14} />
+							Devices ({remote.peers.length + remote.apps.length})
 						</button>
-						<button
-							class="chip"
-							class:active={sleepOpen || player.sleep !== null}
-							onclick={() => {
-								sleepOpen = !sleepOpen;
-								moreOpen = false;
-							}}
-						>
-							<Icon name="moon" size={14} />
-							{sleepMinutesLeft !== null ? `Sleep in ${sleepMinutesLeft} min` : 'Sleep timer'}
-						</button>
-						{#if remote.peers.length + remote.apps.length > 0}
-							<button
-								class="chip"
-								onclick={() => {
-									moreOpen = false;
-									remote.open = true;
-								}}
-							>
-								<Icon name="devices" size={14} />
-								Devices ({remote.peers.length + remote.apps.length})
-							</button>
-						{/if}
-					</div>
+					{/if}
 				</div>
 			</div>
-		{/if}
+		</div>
 
 		<!-- The footer row, which is what switches the stage. -->
 		<Tip group>
@@ -1005,99 +1139,20 @@
 					</button>
 				</Tip>
 
-				{#if player.sheetLayout}
-					<!-- A phone's row: lyrics, the queue and the way down, with the rest
-					     in a fold, labelled. Seven unlabelled glyphs in a row read as one. -->
-					<Tip label="More">
-						<button
-							class="tool"
-							class:on={moreOpen || player.sleep !== null}
-							onclick={() => (moreOpen = !moreOpen)}
-							aria-expanded={moreOpen}
-							aria-label="More"
-						>
-							<Icon name="more" size={18} />
-							{#if sleepMinutesLeft !== null}
-								<span class="count hh-numeric">{sleepMinutesLeft}</span>
-							{/if}
-						</button>
-					</Tip>
-				{:else}
-					<Tip label="Track details">
-						<button
-							class="tool"
-							class:on={details}
-							onclick={() => (details = !details)}
-							disabled={!song || song.live}
-							aria-pressed={details}
-							aria-label="Track details"
-						>
-							<Icon name="info" size={18} />
-						</button>
-					</Tip>
-					<!-- Here and not beside the favourite and playlist buttons: a third 44px
-					     round there leaves the title about 160px on a docked panel. -->
-					{#if page.data.sharing}
-						<Tip label="Share">
-							<button
-								class="tool"
-								onclick={() => song && shareComposer.open(song)}
-								disabled={!song || song.live}
-								aria-label="Share a link to this song"
-							>
-								<Icon name="share" size={18} />
-							</button>
-						</Tip>
-					{/if}
-
-					<Tip label="Volume">
-						<button
-							class="tool"
-							class:on={volumeOpen}
-							onclick={() => (volumeOpen = !volumeOpen)}
-							aria-pressed={volumeOpen}
-							aria-label="Volume"
-						>
-							<Icon name={volumeIcon} size={18} />
-						</button>
-					</Tip>
-
-					<Tip label="Sleep timer">
-						<button
-							class="tool"
-							class:on={sleepOpen || player.sleep !== null}
-							onclick={() => (sleepOpen = !sleepOpen)}
-							aria-expanded={sleepOpen}
-							aria-label={sleepMinutesLeft !== null
-								? `Sleep timer, pausing in ${sleepMinutesLeft} minutes`
-								: player.sleep
-									? 'Sleep timer, pausing at the end of this track'
-									: 'Sleep timer'}
-						>
-							<Icon name="moon" size={18} />
-							{#if sleepMinutesLeft !== null}
-								<span class="count hh-numeric">{sleepMinutesLeft}</span>
-							{/if}
-						</button>
-					</Tip>
-
-					<!-- Only while another browser of the account has the player open, or
-					     another app of it is playing, so the row is otherwise its usual
-					     seven. -->
-					{#if remote.peers.length + remote.apps.length > 0}
-						<Tip label="Devices">
-							<button
-								class="tool"
-								class:on={remote.open}
-								onclick={() => (remote.open = true)}
-								aria-label="Devices ({remote.peers.length + remote.apps.length} other)"
-							>
-								<Icon name="devices" size={18} />
-								<span class="count hh-numeric">{remote.peers.length + remote.apps.length}</span>
-							</button>
-						</Tip>
-					{/if}
-				{/if}
+				<Tip label="More">
+					<button
+						class="tool"
+						class:on={moreOpen || player.sleep !== null}
+						onclick={() => (moreOpen = !moreOpen)}
+						aria-expanded={moreOpen}
+						aria-label={sleepMinutesLeft !== null ? `More, sleep timer ${sleepMinutesLeft} minutes left` : 'More'}
+					>
+						<Icon name="more" size={18} />
+						{#if sleepMinutesLeft !== null}
+							<span class="count hh-numeric">{sleepMinutesLeft}</span>
+						{/if}
+					</button>
+				</Tip>
 
 				<Tip label="Queue ({player.queue.length})">
 					<button
@@ -1105,7 +1160,9 @@
 						class:on={player.queueOpen}
 						onclick={showQueue}
 						aria-pressed={player.queueOpen}
-						aria-label="Queue"
+						aria-label={player.queue.length > 0
+							? `Queue, ${player.queue.length} ${player.queue.length === 1 ? 'track' : 'tracks'}`
+							: 'Queue'}
 					>
 						<Icon name="queue" size={18} />
 						<!-- Keyed, so a track added from anywhere pops the count as it changes. -->
@@ -1163,18 +1220,20 @@
 		   which needs a container to measure. */
 		container-type: inline-size;
 		/*
-		 * No padding: the artwork runs to the panel's edges and carries the top
-		 * corners' radius itself, with this clip as the backstop. The controls
-		 * carry their own padding.
+		 * No top or side padding: the artwork runs to the panel's edges and
+		 * carries the top corners' radius itself, with this clip as the
+		 * backstop. The controls carry their own padding; on a phone the panel
+		 * adds the foot's safe area below them.
 		 */
 	}
 
 	/* Everything below the stage, as one block. */
 	.chrome {
+		--chrome-gap: var(--space-4);
 		flex: none;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-4);
+		gap: var(--chrome-gap);
 		padding: var(--space-4);
 	}
 
@@ -1182,9 +1241,10 @@
 	 * Anything in the chrome that opens and closes folds.
 	 *
 	 * The row goes from `0fr` to `1fr`, which interpolates to the content's
-	 * height without measuring it. The artwork takes up the difference on the
-	 * same frames: the chrome is fixed-size and the stage gives height away, so
-	 * opening this shrinks the cover and its crop closes in.
+	 * height without measuring it. On a tall panel the artwork takes up the
+	 * difference on the same frames: the chrome is fixed-size and the stage
+	 * gives height away, so opening this shrinks the cover and its crop closes
+	 * in. A short sheet scrolls the chrome instead, below.
 	 *
 	 * The negative margin is the gap. A flex gap is paid for a child that is
 	 * present whatever its height, so a closed fold would hold an empty gap
@@ -1199,7 +1259,7 @@
 		display: grid;
 		grid-template-rows: 0fr;
 		opacity: 0;
-		margin-block-start: calc(var(--space-4) * -1);
+		margin-block-start: calc(var(--chrome-gap) * -1);
 		transition:
 			grid-template-rows var(--fold),
 			opacity var(--fold),
@@ -1235,9 +1295,10 @@
 	/* ── Stage ────────────────────────────────────────────────────────── */
 
 	/*
-	 * The one part of the panel that gives up its height. Everything below is
-	 * fixed-size chrome that must stay reachable, so a short panel shrinks the
-	 * artwork and keeps the transport in view.
+	 * On a tall panel, the one part that gives up its height. Everything below
+	 * is fixed-size chrome that must stay reachable, so a short panel shrinks
+	 * the artwork. The short-sheet rules below give the chrome its own scroller
+	 * instead of letting it clip the transport.
 	 */
 	.stage {
 		/*
@@ -1266,10 +1327,86 @@
 		min-height: 0;
 	}
 
-	/* The words move and the artwork under them only fades. A ground painted
-	   under the lyrics would have to match the panel's translucent surface,
-	   which changes with the cover behind it. */
+	/*
+	 * The artwork behind the lyrics and queue. It is the cover itself, blurred
+	 * so it reads as light and shapes rather than a picture under the words,
+	 * with a veil of the pane's surface over it so the text keeps its contrast
+	 * on a bright cover. Like `.art`, it dissolves at the foot into the
+	 * controls instead of ending on a line.
+	 *
+	 * The blur is on the image and never animated: a filter moving per frame
+	 * repaints the stage and has caused artefacts around the panel's own
+	 * backdrop-filter on iOS. Only the layer's opacity fades.
+	 */
+	.stage-art {
+		position: relative;
+		z-index: 0;
+		overflow: hidden;
+		pointer-events: none;
+		-webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%);
+		mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%);
+	}
+
+	.stage-art :global(.cover) {
+		width: 100%;
+		height: 100%;
+		border: none;
+		border-radius: 0;
+		background: none;
+	}
+
+	.stage-art :global(img) {
+		filter: blur(9px) saturate(1.3) brightness(0.52);
+		transform: scale(1.18);
+		transform-origin: center;
+	}
+
+	/* No placeholder glyph behind the words when a cover has failed. */
+	.stage-art :global(.placeholder) {
+		display: none;
+	}
+
+	/* A smooth veil of the pane's ground over the blurred cover. */
+	.stage-art::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(
+			to bottom,
+			color-mix(in srgb, var(--bg-surface) 52%, transparent) 0%,
+			color-mix(in srgb, var(--bg-surface) 63%, transparent) 55%,
+			color-mix(in srgb, var(--bg-surface) 94%, transparent) 100%
+		);
+		pointer-events: none;
+	}
+
+	:global([data-theme='light']) .stage-art :global(.cover) {
+		opacity: 0.58;
+	}
+
+	:global([data-theme='light']) .stage-art :global(img) {
+		filter: blur(9px) saturate(1.15) brightness(1.12);
+	}
+
+	:global([data-theme='light']) .stage-art::after {
+		background: linear-gradient(
+			to bottom,
+			color-mix(in srgb, var(--bg-surface) 52%, transparent) 0%,
+			color-mix(in srgb, var(--bg-surface) 64%, transparent) 55%,
+			color-mix(in srgb, var(--bg-surface) 94%, transparent) 100%
+		);
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.stage-art {
+			display: none;
+		}
+	}
+
+	/* The words move and the artwork under them only fades. */
 	.lyrics-layer {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
@@ -1357,6 +1494,8 @@
 	}
 
 	.queue {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
@@ -1365,16 +1504,30 @@
 		padding: var(--space-4) var(--space-4) 0;
 	}
 
-	/* The heading and the count, and at the far end the instant mix. */
+	/* The heading and the count, and at the far end the queue's actions. */
 	.queue-head {
 		display: flex;
-		align-items: baseline;
-		gap: var(--space-3);
-		padding-bottom: var(--space-2);
-		border-bottom: 1px solid var(--border-hairline);
+		align-items: center;
+		gap: var(--space-2);
+		min-height: 2rem;
 	}
 
-	.queue-head > :global(.mix) {
+	.queue-title {
+		font-size: 1.0625rem;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+		color: var(--text-strong);
+	}
+
+	.queue-count {
+		font-size: 0.8125rem;
+		color: var(--text-muted);
+	}
+
+	.queue-actions {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
 		margin-left: auto;
 	}
 
@@ -1383,8 +1536,11 @@
 		margin: 0;
 		padding: 0;
 		overflow-y: auto;
+		/* The window replaces rows above the viewport; scroll anchoring would
+		   put that change back and carry the list to the end. */
+		overflow-anchor: none;
 		min-height: 0;
-		flex: 1;
+		flex: 0 1 auto;
 	}
 
 	/* Rows the dragged one passes step aside smoothly. The dragged row follows
@@ -1392,6 +1548,11 @@
 	.queue-list > li {
 		position: relative;
 		transition: translate var(--dur-hover) var(--ease-out);
+	}
+
+	.queue-list > li.queue-spacer {
+		pointer-events: none;
+		transition: none;
 	}
 
 	.queue-list > li.dragged {
@@ -1402,17 +1563,24 @@
 		box-shadow: var(--shadow-mid);
 	}
 
-	.row-grip {
+	.row-grip,
+	.row-remove {
 		display: grid;
 		place-items: center;
-		width: 1.25rem;
-		height: 2.25rem;
+		width: 1.75rem;
+		height: 2.75rem;
+		border-radius: var(--r-sm);
 		color: var(--text-faint);
+		opacity: 0;
+		transition:
+			opacity var(--transition),
+			color var(--transition);
+	}
+
+	.row-grip {
 		cursor: grab;
 		/* The handle takes the gesture; without this a finger scrolls the list. */
 		touch-action: none;
-		border-radius: var(--r-sm);
-		transition: color var(--transition);
 	}
 
 	.row-grip:hover,
@@ -1429,10 +1597,33 @@
 		display: grid;
 		flex: 1;
 		min-width: 0;
-		grid-template-columns: 1.25rem 2.25rem minmax(0, 1fr) auto;
+		grid-template-columns: 2.75rem minmax(0, 1fr) auto auto;
 		align-items: center;
 		gap: var(--space-3);
-		padding: 0.3rem 0;
+		min-height: 3.75rem;
+		padding: 0.4rem 0;
+		border-radius: var(--r-sm);
+		transition: background-color var(--transition);
+	}
+
+	.row:hover {
+		background: color-mix(in srgb, var(--bg-raised) 42%, transparent);
+	}
+
+	.row:hover .row-grip,
+	.row:hover .row-remove,
+	.row:focus-within .row-grip,
+	.row:focus-within .row-remove,
+	.row-grip:focus-visible,
+	.row-remove:focus-visible,
+	.dragged .row-grip {
+		opacity: 1;
+	}
+
+	@media (pointer: coarse) {
+		.row-grip {
+			opacity: 1;
+		}
 	}
 
 	.row.past {
@@ -1442,7 +1633,7 @@
 	/* A picked entry: the accent's ground, faint, with an edge where it starts. */
 	.row.selected {
 		border-radius: var(--r-sm);
-		background: color-mix(in srgb, var(--accent) 16%, transparent);
+		background: var(--accent-wash, color-mix(in srgb, var(--accent) 16%, transparent));
 		box-shadow: inset 2px 0 0 var(--accent);
 	}
 
@@ -1462,7 +1653,7 @@
 
 	.row-art {
 		position: relative;
-		width: 2.25rem;
+		width: 2.75rem;
 		border-radius: var(--r-sm);
 		overflow: hidden;
 	}
@@ -1485,34 +1676,25 @@
 
 	.row-text {
 		display: grid;
+		gap: 0.15rem;
 		min-width: 0;
 	}
 
 	.row-title {
-		font-size: 0.8125rem;
+		font-size: 0.9375rem;
+		font-weight: 500;
+		line-height: 1.3;
 		color: var(--text-strong);
 	}
 
 	.row-sub {
-		font-size: 0.75rem;
+		font-size: 0.8125rem;
+		line-height: 1.35;
 	}
 
 	/* Who added a track, while listening together. */
 	.row-by {
 		color: var(--text-default);
-	}
-
-	.row-remove {
-		color: var(--text-faint);
-		padding: 0.25rem;
-		border-radius: var(--r-sm);
-		opacity: 0;
-		transition: opacity var(--transition);
-	}
-
-	.row:hover .row-remove,
-	.row-remove:focus-visible {
-		opacity: 1;
 	}
 
 	.row-remove:hover {
@@ -1522,13 +1704,18 @@
 
 	.queue-empty,
 	.queue-clear {
-		font-size: 0.8125rem;
-		padding: var(--space-3) 0 0;
+		font-size: 0.875rem;
+		padding: 0.2rem 0;
+	}
+
+	.queue-empty {
+		padding-top: var(--space-3);
 	}
 
 	.queue-clear {
 		display: flex;
 		align-items: center;
+		align-self: flex-start;
 		gap: var(--space-2);
 		color: var(--text-muted);
 	}
@@ -1666,7 +1853,7 @@
 		width: 0.45rem;
 		height: 0.45rem;
 		border-radius: 50%;
-		background: var(--danger);
+		background: var(--live-raised, var(--live, var(--danger)));
 	}
 
 	/* ── Track details ───────────────────────────────────────────────── */
@@ -1937,9 +2124,9 @@
 	}
 
 	.chip.active {
-		background: var(--accent);
+		background: var(--accent-selected, var(--accent));
 		border-color: var(--accent);
-		color: var(--accent-contrast);
+		color: var(--accent-text-raised, var(--accent-contrast));
 		text-shadow: none;
 	}
 
@@ -2026,12 +2213,18 @@
 		 */
 		.panel {
 			--glass-base: 92%;
+			/* Full width to the foot of the screen, rounded at the top like a
+			   music app's now-playing sheet. */
+			border-radius: var(--r-xl) var(--r-xl) 0 0;
+			border-bottom: none;
+			padding-bottom: env(safe-area-inset-bottom, 0px);
 		}
 
 		/*
-		 * The handle, a short bar across the top of the artwork. The strip it
+		 * The handle, a short pill across the top of the artwork. The strip it
 		 * sits in is the whole width and 28px tall, so the thumb does not have
-		 * to find the bar itself.
+		 * to find the pill itself, but only the pill is drawn: no bar behind
+		 * it. A thin ring keeps the pill readable on a pale cover.
 		 */
 		.grabber {
 			display: block;
@@ -2060,8 +2253,10 @@
 			height: 5px;
 			margin-left: -1.25rem;
 			border-radius: var(--r-pill);
-			background: rgb(255 255 255 / 0.62);
-			box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+			background: rgb(255 255 255 / 0.72);
+			box-shadow:
+				0 0 0 1px rgb(0 0 0 / 0.18),
+				0 1px 3px rgb(0 0 0 / 0.35);
 		}
 
 		/* Pulled down by, as well as the handle: it is most of the top of the
@@ -2077,6 +2272,85 @@
 		.art :global(img) {
 			-webkit-user-drag: none;
 		}
+
+		/* Clear the sheet's 28px handle strip; the heading sits under it. */
+		.queue {
+			padding-top: 2.25rem;
+		}
+	}
+
+	/* A short sheet gives the controls a scroller of their own. The stage keeps
+	   a useful crop rather than collapsing to zero when details are open, and
+	   the transport and tools remain reachable by scrolling the chrome. Queue
+	   and lyrics keep 12rem: at 16px that leaves a complete 52px queue row after
+	   the heading, padding and Clear queue. The folds keep their existing grid
+	   animation; only their shared gap changes. */
+	@media (max-width: 60rem) and (max-height: 46rem) {
+		.stage {
+			flex: 1 1 12rem;
+			min-height: 6rem;
+		}
+
+		.stage:has(.queue),
+		.stage:has(.lyrics-layer) {
+			min-height: 12rem;
+		}
+
+		.chrome {
+			--chrome-gap: var(--space-2);
+			flex: 0 1 auto;
+			min-height: 0;
+			padding: var(--space-3);
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+
+		.head {
+			gap: var(--space-2);
+		}
+
+		/* The theme blocks below are more specific than a bare class. Include
+		   the panel and the links so these compact sizes still win there. */
+		.panel .head .title {
+			display: -webkit-box;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 2;
+			line-clamp: 2;
+			overflow: hidden;
+			font-size: 1.125rem;
+		}
+
+		.panel .head .artist,
+		.panel .head .artist a,
+		.panel .head .album,
+		.panel .head .album a {
+			font-size: 0.8125rem;
+		}
+
+		.panel .head .album {
+			-webkit-line-clamp: 1;
+			line-clamp: 1;
+		}
+
+		.rounds {
+			gap: var(--space-1);
+		}
+
+		.scrub {
+			gap: var(--space-1);
+		}
+
+		.transport {
+			padding-block: 0;
+		}
+
+		.more {
+			padding-block: 0;
+		}
+
+		.tools {
+			padding-top: var(--space-1);
+		}
 	}
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
@@ -2087,10 +2361,10 @@
 	 * carries the grain in the other themes, inside the mask on `.art` that ends
 	 * the picture.
 	 *
-	 * Dots, the default: the artwork dissolves into the dot grid. The layer is a
-	 * sheet of the pane's colour with a hole every 7px, faded in over the last
-	 * third of its height, so the picture is whole at the top, then seen through
-	 * the holes, then gone. The colours of the cover are untouched.
+	 * Dots: the artwork dissolves into the dot grid. The layer is a sheet of the
+	 * pane's colour with a hole every 7px, faded in over the last third of its
+	 * height, so the picture is whole at the top, then seen through the holes,
+	 * then gone. The colours of the cover are untouched. Plain is the default.
 	 */
 	:global([data-theme='terminal']) .art::after {
 		background: radial-gradient(circle, transparent 2px, var(--bg-surface) 2.7px) 0 0 / 7px 7px;
@@ -2135,273 +2409,228 @@
 		mask-image: none;
 	}
 
+	/* A modern player chrome: quiet type, a round accent play key and the
+	   circular rounds the other themes use, all on the matte panel. */
 	:global([data-theme='terminal']) .title {
-		font-size: 1.0625rem;
-		line-height: 1.35;
+		font-size: 1.25rem;
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		line-height: 1.25;
 	}
 
 	:global([data-theme='terminal']) .artist,
 	:global([data-theme='terminal']) .album {
-		font-size: 0.8125rem;
+		font-size: 0.875rem;
 	}
 
 	:global([data-theme='terminal']) .artist a {
-		color: var(--accent);
+		color: var(--text-default);
+		text-decoration-color: transparent;
+	}
+
+	:global([data-theme='terminal']) .artist a:hover {
+		color: var(--accent-text);
+		text-decoration-color: currentColor;
+	}
+
+	:global([data-theme='terminal']) .album a:hover {
+		color: var(--accent-text);
+		text-shadow: none;
+	}
+
+	:global([data-theme='terminal']) .round,
+	:global([data-theme='terminal']) .round :global(button) {
+		--fav-idle: var(--text-muted-raised);
+		--fav-liked: var(--favourite-raised);
+		border-color: var(--border-hairline);
+		background: var(--bg-raised);
+		color: var(--text-muted-raised);
+		transition:
+			background-color var(--transition),
+			border-color var(--transition),
+			color var(--transition);
+	}
+
+	:global([data-theme='terminal']) .round:hover,
+	:global([data-theme='terminal']) .round :global(button:hover),
+	:global([data-theme='terminal']) .round :global(button:focus-visible) {
+		border-color: var(--text-faint-raised);
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
 	}
 
 	:global([data-theme='terminal']) .album {
 		-webkit-line-clamp: 1;
 		line-clamp: 1;
-	}
-
-	/* The two actions beside the title, as square keys with a hairline. */
-	:global([data-theme='terminal']) .round,
-	:global([data-theme='terminal']) .round :global(button) {
-		width: 2.5rem;
-		height: 2.5rem;
-		border-radius: var(--r-sm);
-		background: none;
-		color: var(--text-strong);
-	}
-
-	/* On a touch screen the heart's button (PulseHeart) holds 44px at least,
-	   the size a finger needs, and the key beside it was left at 40px. Both 44. */
-	@media (pointer: coarse) {
-		:global([data-theme='terminal']) .round,
-		:global([data-theme='terminal']) .round :global(button) {
-			width: 2.75rem;
-			height: 2.75rem;
-		}
 	}
 
 	:global([data-theme='terminal']) .times > :first-child {
 		color: var(--text-strong);
 	}
 
-	/*
-	 * The transport as one row of five keys that share their edges, the middle
-	 * one filled. A press changes the key's ground; nothing scales.
-	 */
-	:global([data-theme='terminal']) .transport {
-		display: grid;
-		grid-template-columns: repeat(5, minmax(0, 1fr));
-		gap: 0;
-		padding: 0;
-		border: 1px solid var(--border-strong);
-		border-radius: var(--r-md);
-		overflow: hidden;
+	:global([data-theme='terminal']) .karaoke {
+		border-color: var(--accent);
+		color: var(--accent-text);
 	}
 
 	:global([data-theme='terminal']) .edge,
-	:global([data-theme='terminal']) .step,
+	:global([data-theme='terminal']) .step {
+		width: 2.5rem;
+		height: 2.5rem;
+		padding: 0;
+		border-radius: var(--r-md);
+		color: var(--text-muted);
+		transition:
+			background-color var(--transition),
+			color var(--transition),
+			scale var(--dur-press) var(--ease-out);
+	}
+
+	:global([data-theme='terminal']) .edge:hover:not(:disabled),
+	:global([data-theme='terminal']) .step:hover:not(:disabled) {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .edge.on,
+	:global([data-theme='terminal']) .edge.on:hover {
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
+	}
+
 	:global([data-theme='terminal']) .play {
+		width: 2.75rem;
 		height: 2.75rem;
 		padding: 0;
-		border-radius: 0;
-		scale: none;
-	}
-
-	:global([data-theme='terminal']) .transport > :global(button + button) {
-		border-left: 1px solid var(--border-strong);
-	}
-
-	:global([data-theme='terminal']) .step :global(svg),
-	:global([data-theme='terminal']) .play :global(svg) {
-		width: 1.25rem;
-		height: 1.25rem;
-	}
-
-	:global([data-theme='terminal']) .edge:active:not(:disabled),
-	:global([data-theme='terminal']) .step:active:not(:disabled),
-	:global([data-theme='terminal']) .tool:active:not(:disabled) {
-		scale: none;
-		background: var(--bg-hover);
-	}
-
-	:global([data-theme='terminal']) .play,
-	:global([data-theme='terminal']) .play:hover {
+		border-radius: 50%;
 		background: var(--accent);
 		color: var(--accent-contrast);
+		box-shadow: var(--shadow-mid);
 	}
 
-	:global([data-theme='terminal']) .play:hover,
+	:global([data-theme='terminal']) .play:hover {
+		background: var(--accent-strong);
+		color: var(--accent-contrast);
+		filter: none;
+	}
+
 	:global([data-theme='terminal']) .play:active:not(:disabled) {
-		scale: none;
 		background: var(--accent-strong);
 	}
 
-	/* The count on the queue button, squared like everything else here. */
-	:global([data-theme='terminal']) .count {
-		border-radius: var(--r-pill);
-		animation: none;
+	:global([data-theme='terminal']) .play :global(svg) {
+		width: 1.35rem;
+		height: 1.35rem;
 	}
 
 	:global([data-theme='terminal']) .queue-list > li.dragged {
-		box-shadow: inset 0 0 0 1px var(--accent);
+		box-shadow: 0 0 0 1px var(--accent), var(--shadow-mid);
 	}
 
 	/* The track that is playing, in the queue: the accent, where the other
 	   themes light it. */
+	:global([data-theme='terminal']) .row.current {
+		border-radius: var(--r-sm);
+		background: var(--accent-selected);
+		box-shadow: inset 2px 0 0 var(--accent);
+	}
+
 	:global([data-theme='terminal']) .row.current .row-title {
-		color: var(--accent);
+		color: var(--accent-text-raised);
 		font-weight: 600;
 	}
 
-	/* ── Phosphor ────────────────────────────────────────────────────────── */
-
-	/*
-	 * The title block is the display: smoked glass, the dot-matrix face lit in
-	 * the accent, the artist in the indicator colour, and the control grid drawn
-	 * over all of it (`::after`), as it sits in front of the phosphor.
-	 */
-	:global([data-theme='phosphor']) .text {
-		position: relative;
-		flex: 1;
-		padding: 0.625rem 0.75rem 0.7rem;
-		border-radius: var(--r-sm);
-		background: var(--vfd-glass);
-		box-shadow: var(--vfd-bezel);
-		overflow: hidden;
+	:global([data-theme='terminal']) .row.current .row-sub {
+		color: var(--text-muted-raised);
 	}
 
-	:global([data-theme='phosphor']) .text::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: var(--vfd-mesh);
-		pointer-events: none;
+	:global([data-theme='terminal']) .row.current .row-remove {
+		color: var(--text-faint-raised);
 	}
 
-	:global([data-theme='phosphor']) .title,
-	:global([data-theme='phosphor']) .artist,
-	:global([data-theme='phosphor']) .album {
-		font-family: var(--font-readout);
-		font-weight: 400;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+	/* SwipeRow writes its own row surface inline. Keep the current queue row
+	   selected while that surface is open or being dragged on a phone. */
+	:global([data-theme='terminal']) :global(.hh-swipe):has(.row.current) {
+		--sr-row: var(--accent-selected) !important;
+		--sr-text: var(--text-default-raised) !important;
 	}
 
-	:global([data-theme='phosphor']) .title {
-		font-size: 1.25rem;
-		line-height: 1.3;
-		color: var(--accent);
-		text-shadow: var(--glow-text);
+	/* Chips are quiet selected controls, not solid accent buttons. */
+	:global([data-theme='terminal']) .chip {
+		background: var(--bg-sunken);
+		color: var(--text-muted-raised);
 	}
 
-	:global([data-theme='phosphor']) .artist,
-	:global([data-theme='phosphor']) .artist a {
-		font-size: 0.875rem;
-		color: var(--led);
-		text-shadow: var(--glow-led);
+	:global([data-theme='terminal']) .chip:hover {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+		text-shadow: none;
 	}
 
-	:global([data-theme='phosphor']) .album {
-		font-size: 0.8125rem;
-		color: color-mix(in srgb, var(--accent) 70%, transparent);
-		-webkit-line-clamp: 1;
-		line-clamp: 1;
+	:global([data-theme='terminal']) .chip.active,
+	:global([data-theme='terminal']) .chip.active:hover {
+		background: var(--accent-selected);
+		border-color: var(--accent);
+		color: var(--accent-text-raised);
 	}
 
-	/* The two actions beside the display, as rubber keys stacked to its height. */
-	:global([data-theme='phosphor']) .rounds {
-		flex-direction: column;
-		padding: 0.1875rem;
+	/* An enabled tool keeps its selected surface after the pointer leaves.
+	   Hover is neutral and therefore cannot be mistaken for selection. */
+	:global([data-theme='terminal']) .tool {
+		color: var(--text-faint);
+		filter: none;
+		transition:
+			background-color var(--transition),
+			color var(--transition),
+			scale var(--dur-press) var(--ease-out);
 	}
 
-	:global([data-theme='phosphor']) .round,
-	:global([data-theme='phosphor']) .round :global(button) {
-		width: 2.5rem;
-		height: 2.5rem;
-		border: 0;
-		border-radius: var(--r-md);
-		background: var(--key-face);
-		box-shadow: var(--key-edge);
-		color: var(--text-strong);
+	:global([data-theme='terminal']) .tool:hover:not(.on) {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+		filter: none;
 	}
 
-	:global([data-theme='phosphor']) .round:has(:global(button)) {
-		background: none;
-		box-shadow: none;
+	:global([data-theme='terminal']) .tool.on,
+	:global([data-theme='terminal']) .tool.on:hover {
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
+		filter: none;
 	}
 
-	/* The elapsed time is the display's readout; the time left stays unlit. */
-	:global([data-theme='phosphor']) .times {
-		font-size: 0.875rem;
+	:global([data-theme='terminal']) .tool:active:not(:disabled) {
+		background: var(--bg-active);
+		color: var(--text-strong-raised);
 	}
 
-	:global([data-theme='phosphor']) .times > :first-child {
-		color: var(--accent);
-		text-shadow: var(--glow-text);
+	:global([data-theme='terminal']) .tool.on:active:not(:disabled) {
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
 	}
 
-	/*
-	 * The transport as five rubber keys, the middle one widest, with a lamp
-	 * under its glyph that is lit while the track plays. A press sinks a key
-	 * into its well; nothing scales.
-	 */
-	:global([data-theme='phosphor']) .transport {
-		display: grid;
-		grid-template-columns: 1fr 1.2fr 1.6fr 1.2fr 1fr;
-		gap: 0.625rem;
-		padding: 0.25rem 0.1875rem;
+	:global([data-theme='terminal']) .live {
+		border-color: var(--border-hairline);
+		background: var(--bg-raised);
+		color: var(--text-default-raised);
 	}
 
-	:global([data-theme='phosphor']) .edge,
-	:global([data-theme='phosphor']) .step,
-	:global([data-theme='phosphor']) .play {
-		height: 3rem;
-		padding: 0;
-		border-radius: var(--r-md);
-		background: var(--key-face);
-		box-shadow: var(--key-edge);
-		scale: none;
+	:global([data-theme='terminal']) .live:hover {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
 	}
 
-	:global([data-theme='phosphor']) .edge:active:not(:disabled),
-	:global([data-theme='phosphor']) .step:active:not(:disabled),
-	:global([data-theme='phosphor']) .play:active:not(:disabled) {
-		scale: none;
-		background: var(--key-face-down);
-		box-shadow: var(--key-edge-down);
+	:global([data-theme='terminal']) .live .dot {
+		background: var(--live-raised);
 	}
 
-	:global([data-theme='phosphor']) .step :global(svg),
-	:global([data-theme='phosphor']) .play :global(svg) {
-		width: 1.375rem;
-		height: 1.375rem;
+	:global([data-theme='terminal']) .row-remove:hover,
+	:global([data-theme='terminal']) .queue-clear:hover {
+		color: var(--danger-raised);
+		filter: none;
+		text-shadow: none;
 	}
 
-	:global([data-theme='phosphor']) .play {
-		padding-bottom: 0.5rem;
-	}
-
-	:global([data-theme='phosphor']) .play::after {
-		content: '';
-		position: absolute;
-		left: 50%;
-		bottom: 0.5rem;
-		width: 1.375rem;
-		height: 3px;
-		margin-left: -0.6875rem;
-		border-radius: 2px;
-		background: color-mix(in srgb, var(--led) 16%, #16120e);
-	}
-
-	/* The pause glyph is the one shown while the track plays. */
-	:global([data-theme='phosphor']) .play:has(.glyph.on:last-child)::after {
-		background: var(--led);
-		box-shadow:
-			0 0 2px var(--led),
-			0 0 8px color-mix(in srgb, var(--led) 70%, transparent);
-	}
-
-	:global([data-theme='phosphor']) .edge.on {
-		filter: var(--glow-icon);
-	}
-
-	:global([data-theme='phosphor']) .count {
-		border-radius: var(--r-pill);
-		font-family: var(--font-readout);
-		font-size: 0.6875rem;
-	}
 </style>

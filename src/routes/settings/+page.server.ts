@@ -28,6 +28,7 @@ import { reportStatus } from '#lib/server/libraryreport.ts';
 import { createMcpToken, listMcpTokens, MAX_MCP_TOKEN_NAME, MAX_MCP_TOKENS, revokeMcpToken } from '#lib/server/mcp.ts';
 import { FEATURE_IDS, FEATURES, featureStates } from '#lib/server/features.ts';
 import { makeNowPlayingLink, nowPlayingLinkMadeAt, withdrawNowPlayingLink } from '#lib/server/nowplaying.ts';
+import { MAX_SCHEME_BYTES, customSchemes } from '#lib/server/schemes.ts';
 
 /**
  * How long the import action waits for the Navidrome plugin to send the whole
@@ -122,6 +123,17 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		// Whether the fill is repeated daily, by this administrator or another.
 		coverFillDaily: coverFillKeeper !== null,
 		isAdmin,
+		// Raw colour data goes to the editor only for an administrator. Other
+		// accounts receive the layout's id, name, base, polarity and ground alone.
+		schemeEditor:
+			isAdmin === true
+				? {
+						maxBytes: MAX_SCHEME_BYTES,
+						schemes: customSchemes()
+							.filter((scheme) => scheme.base === 'terminal')
+							.map(({ id, name, base, polarity, ground, document }) => ({ id, name, base, polarity, ground, document }))
+					}
+				: null,
 		settings,
 		account: session.account,
 		serverLabel:

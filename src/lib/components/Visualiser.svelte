@@ -10,13 +10,12 @@
 	 *
 	 * Each theme draws it in its own manner:
 	 *
-	 *  - Terminal: columns of the seek bar's own cells, 6px squares with 2px
-	 *    between, the unlit ones in the track's colour and the lit ones in the
-	 *    accent. Until 2026-11-28 it was block characters in the mono face, whose
-	 *    rows met with a seam between them and left a column in two empty.
-	 *  - Phosphor: a dot-matrix display of a hi-fi unit. Segments are always
-	 *    there, unlit ones faint as a display's are; lit ones glow in the accent
-	 *    and the peak holds in `--led`.
+	 *  - Terminal: slim rounded bars on an even pitch, with a quiet unlit track
+	 *    and the lit portion in the accent. Until 2026-11-28 it was block
+	 *    characters in the mono face, whose rows met with a seam between them
+	 *    and left a column in two empty.
+	 *  - Glitch: square character cells on an even pitch, with an unlit track
+	 *    and a cyan marker above the lit accent columns.
 	 *  - Liquid: capsules on an even pitch, fading upwards.
 	 *  - Paper: a spectrum line in ink over a faint wash of the accent.
 	 *
@@ -39,7 +38,7 @@
 	 * that eased up would lag the beat it shows.
 	 */
 	const FALL_PER_S = 1.8;
-	/** How long a peak holds before it falls, and how fast it falls, in Phosphor. */
+	/** How long a peak holds before it falls, and how fast it falls, in Glitch. */
 	const PEAK_HOLD_S = 0.5;
 	const PEAK_FALL_PER_S = 0.9;
 	/**
@@ -47,7 +46,7 @@
 	 * the beat still shows at once, and a bin's flicker no longer does.
 	 */
 	const RISE = 0.6;
-	/** Terminal's cell and the gap after it, in CSS pixels, as the seek bar's (`Seekbar.svelte`). */
+	/** Terminal's bar width and the gap after it, in CSS pixels. */
 	const CELL = 6;
 	const GAP = 2;
 	/** How often the theme and its colours are read again, as they follow the cover. */
@@ -94,7 +93,7 @@
 		theme: string;
 		ink: string;
 		peak: string;
-		/** Terminal's unlit cell, the seek bar's track. */
+		/** Terminal's unlit track. */
 		unlit: string;
 	}
 
@@ -149,20 +148,20 @@
 	/** How many bars fit, for the theme. */
 	function barCount(style: Style, width: number, ratio: number, context: CanvasRenderingContext2D, height: number): number {
 		if (style.theme === 'terminal') return Math.max(1, Math.floor((width + terminalGap(ratio)) / terminalPitch(ratio)));
-		if (style.theme === 'phosphor') return Math.max(1, Math.floor(width / (phosphorPitch(height, ratio) * 3)));
+		if (style.theme === 'glitch') return Math.max(1, Math.floor((width + glitchGap(ratio)) / glitchPitch(ratio)));
 		if (style.theme === 'light') return Math.max(8, Math.floor(width / (12 * ratio)));
 		return Math.max(1, Math.floor(width / (place === 'screen' ? 14 : 7) / ratio));
 	}
 
-	/** Terminal's cell and its pitch in device pixels; twice the size on the living-room screen. */
+	/** Terminal's bar width and its pitch in device pixels; twice the size on the living-room screen. */
 	const terminalScale = () => (place === 'screen' ? 2 : 1);
 	const terminalGap = (ratio: number) => Math.round(GAP * terminalScale() * ratio);
 	const terminalPitch = (ratio: number) => Math.round(CELL * terminalScale() * ratio) + terminalGap(ratio);
 
-	/** Phosphor's dot pitch, in device pixels: a segment is two dots wide, and a gap one. */
-	function phosphorPitch(height: number, ratio: number): number {
-		return Math.max(3 * ratio, Math.floor(height / (place === 'screen' ? 28 : 16)));
-	}
+	/** Glitch's character cell and gap, in device pixels. */
+	const glitchScale = () => (place === 'screen' ? 2 : 1);
+	const glitchPitch = (ratio: number) => Math.round(6 * glitchScale() * ratio);
+	const glitchGap = (ratio: number) => Math.round(2 * glitchScale() * ratio);
 
 	$effect(() => {
 		const target = canvas;
@@ -205,7 +204,8 @@
 			if (engaged) analyser.getByteFrequencyData(bins);
 			else bins.fill(0);
 			let moving = false;
-			edges.forEach(([from, to], i) => {
+			for (let i = 0; i < edges.length; i++) {
+				const [from, to] = edges[i];
 				const target = bandValue(bins, from, to) / 255;
 				const rise = levels[i] + (target - levels[i]) * RISE;
 				const level = target > levels[i] ? rise : Math.max(target, levels[i] - FALL_PER_S * seconds);
@@ -218,11 +218,11 @@
 					if (peakAge[i] > PEAK_HOLD_S) peaks[i] = Math.max(level, peaks[i] - PEAK_FALL_PER_S * seconds);
 				}
 				if (level > 0 || peaks[i] > 0) moving = true;
-			});
+			}
 
 			context.clearRect(0, 0, width, height);
 			if (style.theme === 'terminal') drawTerminal(context, style, width, height, ratio);
-			else if (style.theme === 'phosphor') drawPhosphor(context, style, width, height, ratio);
+			else if (style.theme === 'glitch') drawGlitch(context, style, width, height, ratio);
 			else if (style.theme === 'light') drawPaper(context, style, width, height, ratio);
 			else drawLiquid(context, style, width, height, ratio);
 
@@ -232,74 +232,67 @@
 		function drawTerminal(context: CanvasRenderingContext2D, style: Style, width: number, height: number, ratio: number) {
 			const gap = terminalGap(ratio);
 			const pitch = terminalPitch(ratio);
-			const cell = pitch - gap;
-			const rows = Math.max(1, Math.floor((height + gap) / pitch));
+			const barWidth = pitch - gap;
+			const radius = Math.min(barWidth / 2, 3 * ratio);
 			const offset = Math.floor((width - (pitch * levels.length - gap)) / 2);
-			// From the bottom edge up, so the lowest row sits on it as the seek bar's does.
-			const square = (i: number, row: number) => context.rect(offset + i * pitch, height - cell - row * pitch, cell, cell);
-			const lit = (level: number) => Math.round(level * rows);
 
+			// The unlit track stays quiet behind the lit portion, as the scrubber's does.
 			context.fillStyle = style.unlit;
 			context.beginPath();
-			levels.forEach((level, i) => {
-				for (let row = lit(level); row < rows; row++) square(i, row);
-			});
+			for (let i = 0; i < levels.length; i++) context.roundRect(offset + i * pitch, 0, barWidth, height, radius);
 			context.fill();
 
 			context.fillStyle = style.ink;
 			context.beginPath();
-			levels.forEach((level, i) => {
-				for (let row = 0; row < lit(level); row++) square(i, row);
-			});
+			for (let i = 0; i < levels.length; i++) {
+				const barHeight = Math.max(barWidth, levels[i] * height);
+				context.roundRect(offset + i * pitch, height - barHeight, barWidth, barHeight, radius);
+			}
 			context.fill();
 
-			// The peak, a lit cell that holds above the bar a moment, at half strength.
-			context.globalAlpha = 0.5;
+			// A short rounded cap holds the peak above the bar for a moment.
+			context.globalAlpha = 0.45;
 			context.beginPath();
-			peaks.forEach((peak, i) => {
-				const row = lit(peak) - 1;
-				if (row >= lit(levels[i])) square(i, row);
-			});
+			for (let i = 0; i < peaks.length; i++) {
+				const peak = peaks[i];
+				if (peak <= levels[i]) continue;
+				const y = Math.max(0, height - peak * height - 2 * ratio);
+				context.roundRect(offset + i * pitch, y, barWidth, Math.min(2 * ratio, height - y), radius);
+			}
 			context.fill();
 			context.globalAlpha = 1;
 		}
 
-		function drawPhosphor(context: CanvasRenderingContext2D, style: Style, width: number, height: number, ratio: number) {
-			const pitch = phosphorPitch(height, ratio);
-			const dot = Math.max(1, pitch - Math.max(1, Math.round(ratio)));
-			const rows = Math.floor(height / pitch);
-			const barWidth = pitch * 3;
-			const offset = Math.floor((width - barWidth * levels.length) / 2);
-			const segment = (i: number, row: number) =>
-				context.rect(offset + i * barWidth, height - (row + 1) * pitch, pitch * 2 - (pitch - dot), dot);
+		function drawGlitch(context: CanvasRenderingContext2D, style: Style, width: number, height: number, ratio: number) {
+			const gap = glitchGap(ratio);
+			const pitch = glitchPitch(ratio);
+			const cell = pitch - gap;
+			const offset = Math.floor((width - (pitch * levels.length - gap)) / 2);
 
-			// The unlit segments, faint as on a display that is switched on.
-			context.globalAlpha = 0.1;
+			// An unlit row of character cells under each column.
+			context.fillStyle = style.unlit;
+			context.beginPath();
+			for (let i = 0; i < levels.length; i++) context.rect(offset + i * pitch, height - gap, cell, gap);
+			context.fill();
+
 			context.fillStyle = style.ink;
 			context.beginPath();
-			levels.forEach((level, i) => {
-				for (let row = Math.round(level * rows); row < rows; row++) segment(i, row);
-			});
-			context.fill();
-			context.globalAlpha = 1;
-
-			context.shadowColor = style.ink;
-			context.shadowBlur = 4 * ratio;
-			context.beginPath();
-			levels.forEach((level, i) => {
-				for (let row = 0; row < Math.round(level * rows); row++) segment(i, row);
-			});
+			for (let i = 0; i < levels.length; i++) {
+				const barHeight = Math.max(gap, levels[i] * height);
+				context.rect(offset + i * pitch, height - barHeight, cell, barHeight);
+			}
 			context.fill();
 
-			context.shadowColor = style.peak;
+			// A cyan cap, as the terminal readout's second beam.
 			context.fillStyle = style.peak;
 			context.beginPath();
-			peaks.forEach((peak, i) => {
-				const row = Math.round(peak * rows) - 1;
-				if (row >= 0 && row > Math.round(levels[i] * rows) - 1) segment(i, row);
-			});
+			for (let i = 0; i < peaks.length; i++) {
+				const peak = peaks[i];
+				if (peak <= levels[i]) continue;
+				const y = Math.max(0, height - peak * height - pitch);
+				context.rect(offset + i * pitch, y, cell, Math.min(gap, height - y));
+			}
 			context.fill();
-			context.shadowBlur = 0;
 		}
 
 		function drawLiquid(context: CanvasRenderingContext2D, style: Style, width: number, height: number, ratio: number) {
@@ -307,11 +300,11 @@
 			const barWidth = Math.max(ratio, Math.round(pitch * 0.5));
 			context.fillStyle = style.ink;
 			context.beginPath();
-			levels.forEach((level, i) => {
+			for (let i = 0; i < levels.length; i++) {
 				// At least a dot, so a quiet band still shows where it is.
-				const barHeight = Math.max(barWidth, level * height);
+				const barHeight = Math.max(barWidth, levels[i] * height);
 				context.roundRect(Math.round(i * pitch + (pitch - barWidth) / 2), height - barHeight, barWidth, barHeight, barWidth / 2);
-			});
+			}
 			context.fill();
 			// The fade upwards, as a mask: a gradient to `transparent` passes through black on its way.
 			const fade = context.createLinearGradient(0, height, 0, 0);
@@ -326,15 +319,18 @@
 		function drawPaper(context: CanvasRenderingContext2D, style: Style, width: number, height: number, ratio: number) {
 			const pitch = width / Math.max(1, levels.length - 1);
 			const inset = 1.5 * ratio;
-			const y = (i: number) => height - inset - levels[i] * (height - 2 * inset);
+			const span = height - 2 * inset;
 			// A curve through the midpoints, so the line has no corners at the bars.
+			let previous = height - inset - levels[0] * span;
 			context.beginPath();
-			context.moveTo(0, y(0));
+			context.moveTo(0, previous);
 			for (let i = 1; i < levels.length; i++) {
+				const next = height - inset - levels[i] * span;
 				const midX = (i - 0.5) * pitch;
-				context.quadraticCurveTo((i - 1) * pitch, y(i - 1), midX, (y(i - 1) + y(i)) / 2);
+				context.quadraticCurveTo((i - 1) * pitch, previous, midX, (previous + next) / 2);
+				previous = next;
 			}
-			context.lineTo(width, y(levels.length - 1));
+			context.lineTo(width, previous);
 			context.lineWidth = 1.5 * ratio;
 			context.lineJoin = 'round';
 			context.strokeStyle = style.ink;
@@ -362,7 +358,7 @@
 		display: block;
 		width: 100%;
 		pointer-events: none;
-		/* What the drawing reads (see `readStyle`): the lit colour, the second one, and Terminal's unlit cell. */
+		/* What the drawing reads (see `readStyle`): the lit colour, the second one, and Terminal's unlit track. */
 		color: var(--accent);
 		text-decoration-color: var(--accent);
 		caret-color: var(--bg-active);
@@ -384,8 +380,10 @@
 		opacity: 0.55;
 	}
 
-	:global([data-theme='phosphor']) .visualiser {
-		text-decoration-color: var(--led);
+	:global([data-theme='glitch']) .visualiser {
+		color: var(--accent);
+		text-decoration-color: var(--glitch-magenta);
+		caret-color: var(--bg-active);
 	}
 
 	:global([data-theme='light']) .visualiser {

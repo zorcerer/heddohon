@@ -21,6 +21,7 @@
 	import { selection, selectionActions } from '#lib/client/selection.svelte.ts';
 	import { shareComposer } from '#lib/client/share.svelte.ts';
 	import { together } from '#lib/client/together.svelte.ts';
+	import { offline } from '#lib/client/offline.svelte.ts';
 	import Icon from './Icon.svelte';
 
 	type IconName = ComponentProps<typeof Icon>['name'];
@@ -194,6 +195,9 @@
 				list.push(
 					{ kind: 'rule' },
 					{ kind: 'action', label: 'Add to playlist…', icon: 'plus', run: () => addSongsToPlaylist([song], song.title) },
+					...(offline.available
+						? [{ kind: 'action' as const, label: 'Download for offline', icon: 'download' as const, run: () => offline.promptSong(song) }]
+						: []),
 					{
 						kind: 'action',
 						label: starred ? 'Remove from favourites' : 'Add to favourites',
@@ -234,6 +238,26 @@
 				icon: 'plus',
 				run: () => withTracks(album.id, (songs) => addSongsToPlaylist(songs, album.name))
 			},
+			...(offline.available
+				? [
+						{
+							kind: 'action' as const,
+							label: 'Download for offline',
+							icon: 'download' as const,
+							run: () =>
+								withTracks(album.id, (songs) =>
+									offline.prompt({
+										kind: 'album',
+										sourceId: album.id,
+										title: album.name,
+										subtitle: album.artist,
+										coverArt: album.coverArt,
+										songs
+									})
+								)
+						}
+					]
+				: []),
 			...(starred === null
 				? []
 				: [
@@ -292,9 +316,9 @@
 	);
 
 	function choose(item: Extract<Item, { kind: 'action' }>) {
-		// Closed first: an action that opens a dialog moves the focus there, and
-		// the menu's own return of it would take it back.
-		if (!item.stays) contextMenu.close();
+		// Closed first, returning focus to the key it opened from: an action that
+		// opens a dialog then has that key to return to when the dialog closes.
+		if (!item.stays) contextMenu.close(true);
 		void item.run();
 	}
 
@@ -441,73 +465,77 @@
 </script>
 
 {#if subject && heading}
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<div
-		bind:this={menu}
-		class="menu hh-glass"
-		role="menu"
-		tabindex="-1"
-		aria-label="{heading.kind}: {heading.name}"
-		style:left="{left}px"
-		style:top="{top}px"
-		onkeydown={step}
-		oncontextmenu={(event) => event.preventDefault()}
-		onpointerover={(event) => glideTo(itemOf(event.target))}
-		onfocusin={(event) => glideTo(itemOf(event.target))}
-		onpointerleave={() => glideTo(itemOf(document.activeElement))}
-	>
-		<span class="glide" bind:this={glide} aria-hidden="true"></span>
-		<div class="head">
-			<span class="name hh-truncate" aria-hidden="true">{heading.name}</span>
-			{#if heading.by}<span class="by hh-truncate" aria-hidden="true">{heading.by}</span>{/if}
-			{#if rating}
-				{@const { kind, id, current } = rating}
-				<span class="stars" role="group" aria-label="Rating">
-					{#each [1, 2, 3, 4, 5] as stars (stars)}
-						<button
-							class="star"
-							class:lit={stars <= current}
-							role="menuitemradio"
-							tabindex="-1"
-							type="button"
-							aria-checked={stars === current}
-							aria-label={stars === current ? `${stars} of 5, press to clear` : `Rate ${stars} of 5`}
-							data-stop={stars === Math.max(1, current) ? '' : undefined}
-							onclick={() => rate(kind, id, stars, current)}
-							onkeydown={starKey}
-						>
-							<Icon name={stars <= current ? 'star-filled' : 'star'} size={16} />
-						</button>
-					{/each}
-				</span>
-			{/if}
+	<!-- A landmark for the content the fixed menu puts over the page; display
+	     contents keeps the wrapper out of the layout's grid. -->
+	<div role="region" aria-label="Context menu" style="display: contents">
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<div
+			bind:this={menu}
+			class="menu hh-glass"
+			role="menu"
+			tabindex="-1"
+			aria-label="{heading.kind}: {heading.name}"
+			style:left="{left}px"
+			style:top="{top}px"
+			onkeydown={step}
+			oncontextmenu={(event) => event.preventDefault()}
+			onpointerover={(event) => glideTo(itemOf(event.target))}
+			onfocusin={(event) => glideTo(itemOf(event.target))}
+			onpointerleave={() => glideTo(itemOf(document.activeElement))}
+		>
+			<span class="glide" bind:this={glide} aria-hidden="true"></span>
+			<div class="head">
+				<span class="name hh-truncate" aria-hidden="true">{heading.name}</span>
+				{#if heading.by}<span class="by hh-truncate" aria-hidden="true">{heading.by}</span>{/if}
+				{#if rating}
+					{@const { kind, id, current } = rating}
+					<span class="stars" role="group" aria-label="Rating">
+						{#each [1, 2, 3, 4, 5] as stars (stars)}
+							<button
+								class="star"
+								class:lit={stars <= current}
+								role="menuitemradio"
+								tabindex="-1"
+								type="button"
+								aria-checked={stars === current}
+								aria-label={stars === current ? `${stars} of 5, press to clear` : `Rate ${stars} of 5`}
+								data-stop={stars === Math.max(1, current) ? '' : undefined}
+								onclick={() => rate(kind, id, stars, current)}
+								onkeydown={starKey}
+							>
+								<Icon name={stars <= current ? 'star-filled' : 'star'} size={16} />
+							</button>
+						{/each}
+					</span>
+				{/if}
+			</div>
+			{#each items as item, index (index)}
+				{#if item.kind === 'rule'}
+					<div class="rule" role="separator"></div>
+				{:else if item.kind === 'link'}
+					<!-- `download` also keeps SvelteKit from taking the link as a page to open. -->
+					<a class="item" role="menuitem" tabindex="-1" href={item.href} download={item.download ? '' : undefined} style:--i={index} onclick={() => contextMenu.close()}>
+						<Icon name={item.icon} size={16} />
+						<span class="label">{item.label}</span>
+					</a>
+				{:else}
+					<button
+						class="item"
+						class:danger={item.danger}
+						class:quiet={item.stays && (mix === 'empty' || mix === 'failed')}
+						role="menuitem"
+						tabindex="-1"
+						type="button"
+						aria-busy={item.stays ? mix === 'busy' : undefined}
+						style:--i={index}
+						onclick={() => choose(item)}
+					>
+						<Icon name={item.icon} size={16} />
+						<span class="label" aria-live={item.stays ? 'polite' : undefined}>{item.label}</span>
+					</button>
+				{/if}
+			{/each}
 		</div>
-		{#each items as item, index (index)}
-			{#if item.kind === 'rule'}
-				<div class="rule" role="separator"></div>
-			{:else if item.kind === 'link'}
-				<!-- `download` also keeps SvelteKit from taking the link as a page to open. -->
-				<a class="item" role="menuitem" tabindex="-1" href={item.href} download={item.download ? '' : undefined} style:--i={index} onclick={() => contextMenu.close()}>
-					<Icon name={item.icon} size={16} />
-					<span class="label">{item.label}</span>
-				</a>
-			{:else}
-				<button
-					class="item"
-					class:danger={item.danger}
-					class:quiet={item.stays && (mix === 'empty' || mix === 'failed')}
-					role="menuitem"
-					tabindex="-1"
-					type="button"
-					aria-busy={item.stays ? mix === 'busy' : undefined}
-					style:--i={index}
-					onclick={() => choose(item)}
-				>
-					<Icon name={item.icon} size={16} />
-					<span class="label" aria-live={item.stays ? 'polite' : undefined}>{item.label}</span>
-				</button>
-			{/if}
-		{/each}
 	</div>
 {/if}
 
@@ -690,24 +718,38 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
-	/* In lower case, as its buttons are, and the chosen item is the accent on
-	   the pane: there is no lighter face to raise it to. */
+	/* A modern matte menu: rounded, hairline edge, soft shadow, and a subtle
+	   accent tint gliding behind the item under the pointer. */
+	:global([data-theme='terminal']) .menu {
+		border-color: var(--border-hairline);
+		border-radius: var(--r-lg);
+		box-shadow: var(--float-shadow);
+	}
+
+	:global([data-theme='terminal']) .head {
+		border-bottom: 1px solid var(--border-hairline);
+	}
+
 	:global([data-theme='terminal']) .item {
-		text-transform: lowercase;
+		text-transform: none;
 	}
 
 	:global([data-theme='terminal']) .glide {
-		border-radius: 0;
-		background: var(--accent);
+		border-radius: var(--r-sm);
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+	}
+
+	:global([data-theme='terminal']) .rule {
+		background: var(--border-hairline);
 	}
 
 	:global([data-theme='terminal']) .item:hover,
 	:global([data-theme='terminal']) .item:focus-visible {
-		color: var(--accent-contrast);
+		color: var(--text-strong);
 	}
 
 	:global([data-theme='terminal']) .item:hover :global(svg),
 	:global([data-theme='terminal']) .item:focus-visible :global(svg) {
-		color: var(--accent-contrast);
+		color: var(--accent);
 	}
 </style>

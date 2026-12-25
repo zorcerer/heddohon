@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; style-src 'self'; script-src 'self'; media-src heddohon-media:; img-src heddohon-media:"
+		/>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Downloads · Heddohon</title>
+		<link rel="stylesheet" href="setup.css" />
+		<link rel="stylesheet" href="downloads.css" />
+	</head>
+	<body>
+		<main class="downloads">
+			<header>
+				<h1 id="downloads-title">Downloads</h1>
+				<div class="header-actions">
+					<button type="button" class="quiet" id="reconnect" hidden>Reconnect</button>
+					<button type="button" class="quiet" id="folder">Change folder…</button>
+				</div>
+			</header>
+			<p id="problem" role="alert" hidden></p>
+
+			<section class="music" aria-labelledby="music-title">
+				<div class="section-head">
+					<h2 id="music-title">Downloaded music</h2>
+					<span id="music-size" class="small"></span>
+				</div>
+				<p class="small" id="music-empty">No downloaded music yet.</p>
+				<ul id="jobs" aria-label="Running downloads"></ul>
+				<div class="kind-tabs" id="kind-tabs" role="group" aria-label="Downloaded music view" hidden>
+					<button type="button" class="kind-tab" data-kind="album" aria-pressed="true">Albums</button>
+					<button type="button" class="kind-tab" data-kind="playlist" aria-pressed="false">Playlists</button>
+					<button type="button" class="kind-tab" data-kind="track" aria-pressed="false">Singles</button>
+				</div>
+				<p class="small" id="kind-empty" hidden></p>
+				<ul id="music-list"></ul>
+			</section>
+
+			<section class="player" id="player" aria-label="Offline player" hidden>
+				<div class="now">
+					<img id="cover" alt="" hidden />
+					<div class="text">
+						<span id="now-title" class="name"></span>
+						<span id="now-artist" class="artist"></span>
+					</div>
+				</div>
+				<div class="seek-row">
+					<span id="time" class="small">0:00</span>
+					<input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek" />
+					<span id="duration" class="small">0:00</span>
+				</div>
+				<div class="controls">
+					<button type="button" id="previous" class="transport" aria-label="Previous track" title="Previous">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5.5v13L9 12l9-6.5ZM6 5v14" /></svg>
+					</button>
+					<button type="button" id="play" class="transport play" aria-label="Play" title="Play">
+						<svg class="glyph play-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.7.7 0 0 0 1.07.6l11-6.8a.7.7 0 0 0 0-1.2l-11-6.8A.7.7 0 0 0 8 5.2Z" /></svg>
+						<svg class="glyph pause-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg>
+					</button>
+					<button type="button" id="next" class="transport" aria-label="Next track" title="Next">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13l9-6.5-9-6.5ZM18 5v14" /></svg>
+					</button>
+				</div>
+				<audio id="audio" preload="metadata"></audio>
+			</section>
+
+			<section class="files" id="files-section" aria-labelledby="files-title">
+				<div class="section-head">
+					<h2 id="files-title">Files</h2>
+				</div>
+				<p class="small" id="empty">No downloads yet.</p>
+				<ul id="list" aria-live="polite"></ul>
+			</section>
+		</main>
+		<script src="downloads-page.js"></script>
+	</body>
+</html>

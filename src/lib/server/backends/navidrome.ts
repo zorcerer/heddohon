@@ -165,7 +165,9 @@ const SONGS_PER_CALL = 100;
  * `getSong` calls through `getSongs` in `subsonic.ts`. Navidrome's own list
  * endpoint takes a filter, and a list of ids as its value is read as `IN`:
  * `{"id": ["a", "b"]}` answers with both, where the `{"in": [...]}` form
- * answers 500 from the SQL layer. Measured on Navidrome 0.64.2, 2026-11-04.
+ * answers 500 from the SQL layer. Measured on Navidrome 0.64.2, 2026-11-04;
+ * the shape is unchanged in 0.66.0 (checked against its source on 2026-12-23:
+ * the filter names and body limit did not change for this call).
  *
  * Null when this server is not Navidrome, when a chunk answers a status this
  * cannot read, or when the answer is not a list of songs, so the caller takes
@@ -283,7 +285,8 @@ export async function finishLastfm(linkToken: string, token: string): Promise<bo
  * `path` (the file it was imported from, if any). A create or an update
  * sends `name`, `public` and `rules` alone, the fields its REST adapter lets
  * a user set; an update names only what it sends, and Navidrome leaves the
- * rest. Checked against Navidrome 0.64.2 on the test rig on 2026-10-20: an
+ * rest. Checked against Navidrome 0.64.2 on the test rig on 2026-10-20 (and
+ * 0.66.0's source on 2026-12-23 for the native playlist calls): an
  * update of another user's answers 403, an unknown id 404, an unknown
  * operator 422, and an unknown field is stored (see `lib/smartrules.ts`).
  */

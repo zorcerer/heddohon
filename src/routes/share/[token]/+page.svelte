@@ -1138,15 +1138,83 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
-	/* The entry that is playing, in the accent. */
-	:global([data-theme='terminal']) .entry.current {
-		color: var(--accent);
+	:global([data-theme='terminal']) .hh-ambience {
+		background: var(--bg-base);
 	}
 
-	/* The play button as a square key, as the player's is, and without the glow
-	   under it: nothing is round or casts a shadow in this theme. */
+	:global([data-theme='terminal']) .crest-field {
+		display: none;
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .crest-field.leaving,
+	:global([data-theme='terminal']) .intro.leaving {
+		animation: none;
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .art::after {
+		content: none;
+	}
+
+	:global([data-theme='terminal']) .lockup {
+		color: var(--accent-text);
+	}
+
+	/* The entry that is playing has its own selected surface and raised ink. */
+	:global([data-theme='terminal']) .entry.current {
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+		text-shadow: none;
+	}
+
+	:global([data-theme='terminal']) .entry.current .num,
+	:global([data-theme='terminal']) .entry.current .dur {
+		color: var(--text-faint-raised);
+	}
+
+	:global([data-theme='terminal']) .entry.current .entry-sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .entry:hover {
+		color: var(--text-strong-raised);
+	}
+
+	:global([data-theme='terminal']) .entry:hover .num,
+	:global([data-theme='terminal']) .entry:hover .dur {
+		color: var(--text-faint-raised);
+	}
+
+	:global([data-theme='terminal']) .entry:hover .entry-sub {
+		color: var(--text-muted-raised);
+	}
+
+	:global([data-theme='terminal']) .entry.current:hover {
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .edge.on,
+	:global([data-theme='terminal']) .edge.on:hover {
+		background: var(--accent-selected);
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .edge:hover:not(.on) {
+		background: var(--bg-hover);
+		color: var(--text-strong-raised);
+		filter: none;
+	}
+
+	:global([data-theme='terminal']) .error {
+		color: var(--danger);
+	}
+
+	/* A normal round accent key, raised a little off the panel. */
 	:global([data-theme='terminal']) .play {
-		border-radius: var(--r-md);
-		box-shadow: none;
+		border-radius: 50%;
+		background: var(--accent);
+		color: var(--accent-contrast);
+		box-shadow: var(--shadow-mid);
 	}
 </style>

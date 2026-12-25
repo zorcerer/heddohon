@@ -98,6 +98,15 @@ interface App extends RemoteApp {
 
 /** Apps held for one account, the one longest unheard dropped first. A listener has a phone, a desktop client and a speaker. */
 const MAX_APPS_PER_ACCOUNT = 8;
+
+/**
+ * How far a playing browser's progress report may be from where the last
+ * announced state puts it before the peer list is sent again, in seconds. The
+ * report arrives every 5 seconds, and clients already move the position on
+ * from `at`; a seek is outside this.
+ */
+const PROGRESS_TOLERANCE_S = 3;
+
 /**
  * How long past the end of its track a playing app is held. Navidrome reports
  * a session expired 5 seconds past the end; this is for a report that never
@@ -240,14 +249,40 @@ export function leave(accountId: string, id: string): void {
 }
 
 /**
+ * Whether `next` only moves the position by the amount expected since
+ * `previous` was reported. Everything else in the two states must match.
+ */
+function expectedProgress(previous: RemoteState, next: Omit<RemoteState, 'at'>, now: number): boolean {
+	const same =
+		previous.songId === next.songId &&
+		previous.title === next.title &&
+		previous.artist === next.artist &&
+		previous.coverArt === next.coverArt &&
+		previous.album === next.album &&
+		previous.albumId === next.albumId &&
+		previous.duration === next.duration &&
+		previous.playing === next.playing &&
+		previous.volume === next.volume;
+	if (!same) return false;
+	const expected = previous.position + (previous.playing && next.playing ? (now - previous.at) / 1000 : 0);
+	return Math.abs(next.position - expected) <= (next.playing ? PROGRESS_TOLERANCE_S : 0.001);
+}
+
+/**
  * Records what a peer is playing, and tells the others. False when `id` is not
  * a stream this session opened.
+ *
+ * A progress report that continues the announced position is stored without
+ * broadcasting the peer list: every browser moves that position from `at` and
+ * the server clock, and the 5 second reports otherwise wake every stream.
  */
 export function report(accountId: string, session: string, id: string, state: Omit<RemoteState, 'at'> | null): boolean {
 	const peer = accounts.get(accountId)?.get(id);
 	if (!peer || peer.session !== session) return false;
-	peer.state = state ? { ...state, at: Date.now() } : null;
-	announce(accountId);
+	const previous = peer.state;
+	const now = Date.now();
+	peer.state = state ? { ...state, at: now } : null;
+	if (!previous || !state || !expectedProgress(previous, state, now)) announce(accountId);
 	watcher?.(accountId);
 	return true;
 }

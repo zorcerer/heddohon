@@ -11,7 +11,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	// Read from this server's database alone; no upstream call.
 	const [stats, settings] = await Promise.all([
 		listeningStats(accountId, from, periodBefore(period, now)),
-		getSettings(accountId)
+		locals.settings ?? getSettings(accountId)
 	]);
 	// `to` is the moment the figures were read at: the charts end on its day.
 	return { period, from, to: now, stats, historyDays: settings.historyDays };

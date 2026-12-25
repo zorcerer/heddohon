@@ -8,8 +8,9 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { Client } from '../e2e/harness.mjs';
 import { silentWav } from '../e2e/mocks.mjs';
-import { subsonic, app, browser, context, select, pick, autosaved, optionsOf, shown, watchedPage, playable, setUpSuite } from './suite.mjs';
+import { subsonic, app, browser, context, select, pick, autosaved, optionsOf, shown, watchedPage, playable, menuOf, setUpSuite } from './suite.mjs';
 
 setUpSuite();
 
@@ -492,7 +493,7 @@ describe('shuffle', () => {
 		try {
 			await page.goto(`${app.url}/albums/al36`, { waitUntil: 'networkidle' });
 			await page.getByRole('button', { name: 'Play Song 36c', exact: true }).click();
-			await page.locator('aside.panel button[aria-label="Queue"]').click();
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
 			const inOrder = [...'abcdefghij'].map((side) => `Song 36${side}`);
 			await page.waitForFunction((n) => document.querySelectorAll('aside.panel .queue-list .row-title').length === n, 10);
 			assert.deepEqual(await titles(), inOrder);
@@ -596,6 +597,88 @@ describe('the settings tabs', () => {
 		}
 	});
 
+	test('the open tab\'s block slides from one tab to the next', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const tabs = page.getByRole('navigation', { name: 'Settings' });
+			// The group's tab, by its first section: the section under it has the
+			// same name and href, but is a `.sub`.
+			const lookTab = tabs.locator('a.tab[href="?tab=appearance"]');
+			const serverTab = tabs.locator('a.tab[href="?tab=storage"]');
+			await page.waitForFunction(() => {
+				const marker = document.querySelector('nav[aria-label="Settings"] .marker');
+				return marker?.classList.contains('settled');
+			});
+			const marker = page.locator('nav[aria-label="Settings"] .marker');
+			const centreOf = (locator) =>
+				locator.evaluate((el) => {
+					const r = el.getBoundingClientRect();
+					return r.top + r.height / 2;
+				});
+			const look = await centreOf(lookTab);
+			assert.ok(Math.abs((await centreOf(marker)) - look) < 1.5, 'the marker starts on the open tab');
+
+			// Hold the move at half its travel and at its end, instead of racing
+			// frames: a loaded runner can deliver the click late against a clock.
+			await serverTab.click();
+			const server = await centreOf(serverTab);
+			const motion = await page.evaluate(async () => {
+				const el = document.querySelector('nav[aria-label="Settings"] .marker');
+				let animations = [];
+				for (let frame = 0; frame < 120; frame++) {
+					animations = el.getAnimations();
+					if (animations.some((animation) => animation.transitionProperty === 'translate')) break;
+					await new Promise((done) => requestAnimationFrame(done));
+				}
+				if (!animations.some((animation) => animation.transitionProperty === 'translate')) return null;
+				const shown = el.getAnimations();
+				for (const animation of shown) animation.pause();
+				const durations = shown.map((animation) => Number(animation.effect.getComputedTiming().duration) || 0);
+				const travel = Math.max(...durations);
+				const centre = () => {
+					const rect = el.getBoundingClientRect();
+					return rect.top + rect.height / 2;
+				};
+				for (const animation of shown) animation.currentTime = travel / 2;
+				const middle = centre();
+				for (const animation of shown) animation.currentTime = travel;
+				const end = centre();
+				for (const animation of shown) animation.finish();
+				return { middle, end, travel };
+			});
+			assert.ok(motion, 'the marker did not start travelling');
+			assert.ok(Math.abs(motion.end - server) < 1.5, `the marker ended at ${motion.end}, not on Server at ${server}`);
+			assert.ok(motion.middle > look + 4 && motion.middle < server - 4, `the marker jumped rather than travelled: ${look}, ${motion.middle}, ${server}`);
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('marks each card with its scope and shows the autosave state', async () => {
+		const original = await (await context.request.get(`${app.url}/api/settings`)).json();
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings?tab=playback', { waitUntil: 'networkidle' });
+			const visibleScopes = () =>
+				page.locator('.group-head .scope').evaluateAll((nodes) => nodes.filter((n) => n.getClientRects().length > 0).map((n) => n.textContent.trim()));
+			assert.deepEqual(await visibleScopes(), ['This account', 'This account', 'This device']);
+			await page.goto(app.url + '/settings?tab=storage', { waitUntil: 'domcontentloaded' });
+			await page.getByRole('heading', { name: 'This server', exact: true }).waitFor();
+			const serverScopes = await visibleScopes();
+			assert.ok(serverScopes.includes('Server'), `scopes: ${serverScopes.join(', ')}`);
+
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			await autosaved(page, () => pick(select(page, 'gridSize'), original.gridSize === 'roomy' ? 'compact' : 'roomy'));
+			await page.locator('.save-state').filter({ hasText: 'Saved.' }).waitFor();
+		} finally {
+			await context.request.patch(`${app.url}/api/settings`, { data: { gridSize: original.gridSize }, headers: { origin: app.url } });
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('show one group at a time, switch without reloading, and save the fields on other tabs', async () => {
 		await context.request.patch(`${app.url}/api/settings`, {
 			headers: { origin: app.url },
@@ -646,6 +729,615 @@ describe('the settings tabs', () => {
 				data: { theme: 'dark', transcode: false, transcodeBitrateKbps: 192 }
 			});
 			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe('Settings selects', () => {
+	test('their chip, option row and type follow the interface scale', async () => {
+		const original = await (await context.request.get(`${app.url}/api/settings`)).json();
+		await context.request.patch(`${app.url}/api/settings`, {
+			data: { theme: 'terminal', uiScale: '100' },
+			headers: { origin: app.url }
+		});
+		const { page, problems } = await watchedPage();
+		const metrics = async () => {
+			const combobox = select(page, 'theme');
+			const closed = await combobox.evaluate((el) => ({
+				root: parseFloat(getComputedStyle(document.documentElement).fontSize),
+				chip: el.getBoundingClientRect().height,
+				font: parseFloat(getComputedStyle(el).fontSize)
+			}));
+			await combobox.click();
+			const option = menuOf(combobox).getByRole('option').first();
+			await option.waitFor({ state: 'visible' });
+			await page.waitForTimeout(250);
+			const row = await option.evaluate((el) => el.getBoundingClientRect().height);
+			await combobox.press('Escape');
+			return { ...closed, row };
+		};
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const normal = await metrics();
+			await context.request.patch(`${app.url}/api/settings`, { data: { uiScale: '125' }, headers: { origin: app.url } });
+			await page.reload({ waitUntil: 'networkidle' });
+			await page.waitForFunction(() => document.documentElement.dataset.scale === '125');
+			const large = await metrics();
+			assert.ok(large.root > normal.root, 'the interface scale did not change the root size');
+			for (const key of ['chip', 'row', 'font']) {
+				const expected = (normal[key] * large.root) / normal.root;
+				assert.ok(Math.abs(large[key] - expected) < 0.25, `${key} stayed at ${large[key]}px instead of scaling to ${expected}px`);
+			}
+		} finally {
+			await context.request.patch(`${app.url}/api/settings`, {
+				data: { theme: original.theme, uiScale: original.uiScale },
+				headers: { origin: app.url }
+			});
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('a long menu stays in the viewport, scrolls and wraps long names', async () => {
+		const visit = await browser.newContext({ viewport: { width: 393, height: 320 }, isMobile: true, hasTouch: true });
+		const signIn = await visit.request.post(`${app.url}/login`, {
+			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+			headers: { origin: app.url, accept: 'text/html' },
+			maxRedirects: 0
+		});
+		assert.equal(signIn.status(), 303);
+		const original = await (await visit.request.get(`${app.url}/api/settings`)).json();
+		await visit.request.patch(`${app.url}/api/settings`, {
+			data: { theme: 'terminal', scheme: 'heddohon', uiScale: '100', installCardDismissed: true },
+			headers: { origin: app.url }
+		});
+		const page = await visit.newPage();
+		const problems = [];
+		page.on('console', (message) => {
+			if (message.type() === 'error') problems.push(`${page.url()}: ${message.text()}`);
+		});
+		page.on('pageerror', (err) => problems.push(`${page.url()}: ${err.message}`));
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const combobox = select(page, 'scheme');
+			await combobox.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+			await combobox.click();
+			const list = menuOf(combobox).getByRole('listbox');
+			await list.waitFor({ state: 'visible' });
+			await page.waitForFunction(
+				() => {
+					const combo = document.querySelector('[data-select="scheme"] [role="combobox"]');
+					const listbox = combo.parentElement.querySelector('[role="listbox"]');
+					const menu = listbox.parentElement.getBoundingClientRect();
+					return (
+						getComputedStyle(listbox).overflowY === 'auto' &&
+						listbox.scrollHeight > listbox.clientHeight &&
+						menu.top >= -1 &&
+						menu.bottom <= innerHeight + 1
+					);
+				},
+				null,
+				{ timeout: 5000 }
+			);
+			const scrolling = await list.evaluate((el) => ({
+				overflow: getComputedStyle(el).overflowY,
+				touch: getComputedStyle(el).touchAction,
+				client: el.clientHeight,
+				scroll: el.scrollHeight
+			}));
+			assert.equal(scrolling.overflow, 'auto');
+			assert.notEqual(scrolling.touch, 'none', 'touch panning is disabled on the menu');
+			assert.ok(scrolling.scroll > scrolling.client, 'the long menu has no scrollable overflow');
+
+			const first = list.getByRole('option').first();
+			const label = first.locator('span').first();
+			await label.evaluate(
+				(el) => (el.textContent = 'An exceptionally long custom scheme name that should wrap instead of being cut off')
+			);
+			const wrapped = await first.evaluate((el) => {
+				const label = el.querySelector('span');
+				return {
+					whiteSpace: getComputedStyle(label).whiteSpace,
+					labelClient: label.clientWidth,
+					labelScroll: label.scrollWidth,
+					optionClient: el.clientHeight,
+					optionScroll: el.scrollHeight
+				};
+			});
+			assert.equal(wrapped.whiteSpace, 'normal');
+			assert.ok(wrapped.labelScroll <= wrapped.labelClient + 1, 'the long name is still truncated');
+			assert.ok(wrapped.optionScroll <= wrapped.optionClient + 1, 'the wrapped name is clipped by its row');
+
+			// The active row grew after the highlight was positioned. Scrolling
+			// must measure that new geometry, not leave the old height behind.
+			await list.evaluate((el) => (el.scrollTop = 40));
+			await page.waitForTimeout(50);
+			const scrolled = await list.evaluate((el) => {
+				const option = el.querySelector('[data-index="0"]').getBoundingClientRect();
+				const pill = el.firstElementChild.getBoundingClientRect();
+				return { top: Math.abs(option.top - pill.top), height: Math.abs(option.height - pill.height) };
+			});
+			assert.ok(scrolled.top < 1 && scrolled.height < 1, `the highlight missed after scrolling: ${JSON.stringify(scrolled)}`);
+
+			await combobox.focus();
+			await combobox.press('End');
+			await page.waitForTimeout(50);
+			await combobox.press('Home');
+			await page.waitForTimeout(250);
+			const alignment = await list.evaluate((el) => {
+				const option = el.querySelector('[data-index="0"]').getBoundingClientRect();
+				const pill = el.firstElementChild.getBoundingClientRect();
+				return { top: Math.abs(option.top - pill.top), height: Math.abs(option.height - pill.height) };
+			});
+			assert.ok(alignment.top < 1 && alignment.height < 1, `the highlight missed the wrapped row: ${JSON.stringify(alignment)}`);
+		} finally {
+			await visit.request.patch(`${app.url}/api/settings`, {
+				data: { theme: original.theme, scheme: original.scheme, uiScale: original.uiScale, installCardDismissed: original.installCardDismissed },
+				headers: { origin: app.url }
+			});
+			await page.close();
+			await visit.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('menu geometry clamps at both edges and follows an open resize', async () => {
+		const visit = await browser.newContext({ viewport: { width: 393, height: 641 }, isMobile: true, hasTouch: true });
+		const signIn = await visit.request.post(`${app.url}/login`, {
+			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+			headers: { origin: app.url, accept: 'text/html' },
+			maxRedirects: 0
+		});
+		assert.equal(signIn.status(), 303);
+		const original = await (await visit.request.get(`${app.url}/api/settings`)).json();
+		await visit.request.patch(`${app.url}/api/settings`, {
+			data: { theme: 'terminal', scheme: 'heddohon', uiScale: '100', installCardDismissed: true },
+			headers: { origin: app.url }
+		});
+		const page = await visit.newPage();
+		const problems = [];
+		page.on('console', (message) => {
+			if (message.type() === 'error') problems.push(`${page.url()}: ${message.text()}`);
+		});
+		page.on('pageerror', (err) => problems.push(`${page.url()}: ${err.message}`));
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const combobox = select(page, 'scheme');
+			const wrapper = page.locator('[data-select="scheme"]');
+			const list = menuOf(combobox).getByRole('listbox');
+			const menu = list.locator('xpath=..');
+			await wrapper.evaluate((el) => {
+				el.style.position = 'fixed';
+				el.style.top = '300px';
+				el.style.left = '0px';
+				el.style.zIndex = '100';
+			});
+			const checkEdges = async (label) => {
+				const rect = await menu.evaluate((el) => {
+					const box = el.getBoundingClientRect();
+					return { left: box.left, right: box.right, viewport: innerWidth };
+				});
+				assert.ok(rect.left >= 7.5, `${label}: the menu crosses the left edge at ${rect.left}px`);
+				assert.ok(rect.right <= rect.viewport - 7.5, `${label}: the menu crosses the right edge at ${rect.right}px`);
+			};
+
+			await combobox.click();
+			await list.waitFor({ state: 'visible' });
+			await page.waitForTimeout(250);
+			await checkEdges('left-edge trigger');
+			await combobox.press('Escape');
+			await list.waitFor({ state: 'detached' });
+
+			await wrapper.evaluate((el) => (el.style.left = `${innerWidth - el.getBoundingClientRect().width}px`));
+			await combobox.click();
+			await list.waitFor({ state: 'visible' });
+			await page.waitForTimeout(250);
+			await checkEdges('right-edge trigger');
+			await combobox.press('Escape');
+			await list.waitFor({ state: 'detached' });
+
+			// Start with a valid menu at 393px. The fixed trigger then keeps its
+			// coordinates while both viewport dimensions shrink around it.
+			await wrapper.evaluate((el) => (el.style.left = `${innerWidth - 8 - el.getBoundingClientRect().width}px`));
+			await combobox.click();
+			await list.waitFor({ state: 'visible' });
+			await page.waitForTimeout(250);
+			await checkEdges('before resize');
+			await list
+				.getByRole('option')
+				.first()
+				.locator('span')
+				.first()
+				.evaluate((el) => (el.textContent = 'A wrapped active scheme name that changes height when the open menu is resized'));
+			await page.waitForTimeout(50);
+			const beforeMax = await list.evaluate((el) => parseFloat(getComputedStyle(el).maxHeight));
+			await menu.evaluate((el) => {
+				window.__glideStates = [];
+				window.__glideObserver = new MutationObserver(() => window.__glideStates.push(el.dataset.state));
+				window.__glideObserver.observe(el, { attributes: true, attributeFilter: ['data-state'] });
+			});
+
+			await page.setViewportSize({ width: 320, height: 320 });
+			await page.waitForFunction(
+				() => {
+					const combo = document.querySelector('[data-select="scheme"] [role="combobox"]');
+					const listbox = combo.parentElement.querySelector('[role="listbox"]');
+					const menu = listbox.parentElement;
+					const rect = menu.getBoundingClientRect();
+					return (
+						innerWidth === 320 &&
+						innerHeight === 320 &&
+						menu.dataset.side === 'top' &&
+						rect.left >= 7.5 &&
+						rect.right <= innerWidth - 7.5 &&
+						rect.top >= -1 &&
+						rect.bottom <= innerHeight + 1
+					);
+				},
+				null,
+				{ timeout: 5000 }
+			);
+			const afterMax = await list.evaluate((el) => parseFloat(getComputedStyle(el).maxHeight));
+			assert.ok(afterMax < beforeMax, `the vertical maximum stayed at ${afterMax}px after resize`);
+			const states = await page.evaluate(() => {
+				window.__glideObserver.disconnect();
+				return window.__glideStates;
+			});
+			assert.deepEqual(states, [], 'resize replayed the open transition');
+
+			const active = await combobox.getAttribute('aria-activedescendant');
+			const alignment = await list.evaluate((el, id) => {
+				const option = document.getElementById(id).getBoundingClientRect();
+				const pill = el.firstElementChild.getBoundingClientRect();
+				return { top: Math.abs(option.top - pill.top), height: Math.abs(option.height - pill.height) };
+			}, active);
+			assert.ok(alignment.top < 1 && alignment.height < 1, `the highlight missed after resize: ${JSON.stringify(alignment)}`);
+
+			const boxes = await list.evaluate((el) => ({ list: el.clientHeight, menu: el.parentElement.offsetHeight }));
+			await list
+				.getByRole('option')
+				.first()
+				.locator('span')
+				.first()
+				.evaluate((el) => (el.textContent += ' with enough additional words to grow the active row again'));
+			await page.waitForFunction(
+				() => {
+					const combo = document.querySelector('[data-select="scheme"] [role="combobox"]');
+					const listbox = combo.parentElement.querySelector('[role="listbox"]');
+					const option = document.getElementById(combo.getAttribute('aria-activedescendant')).getBoundingClientRect();
+					const pill = listbox.firstElementChild.getBoundingClientRect();
+					return Math.abs(option.top - pill.top) < 1 && Math.abs(option.height - pill.height) < 1;
+				},
+				null,
+				{ timeout: 5000 }
+			);
+			const grown = await list.evaluate((el) => ({ list: el.clientHeight, menu: el.parentElement.offsetHeight }));
+			assert.deepEqual(grown, boxes, 'the option-growth check changed the list or menu box');
+		} finally {
+			await visit.request.patch(`${app.url}/api/settings`, {
+				data: { theme: original.theme, scheme: original.scheme, uiScale: original.uiScale, installCardDismissed: original.installCardDismissed },
+				headers: { origin: app.url }
+			});
+			await page.close();
+			await visit.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe('Select menu geometry', () => {
+	async function signedIn(viewport) {
+		const visit = await browser.newContext({ viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
+		const signIn = await visit.request.post(`${app.url}/login`, {
+			form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+			headers: { origin: app.url, accept: 'text/html' },
+			maxRedirects: 0
+		});
+		assert.equal(signIn.status(), 303);
+		return visit;
+	}
+
+	function watch(page) {
+		const problems = [];
+		page.on('console', (message) => {
+			if (message.type() === 'error') problems.push(`${page.url()}: ${message.text()}`);
+		});
+		page.on('pageerror', (err) => problems.push(`${page.url()}: ${err.message}`));
+		return problems;
+	}
+
+	async function terminal(visit) {
+		const original = await (await visit.request.get(`${app.url}/api/settings`)).json();
+		await visit.request.patch(`${app.url}/api/settings`, {
+			data: { theme: 'terminal', scheme: 'heddohon', uiScale: '100', installCardDismissed: true },
+			headers: { origin: app.url }
+		});
+		return original;
+	}
+
+	async function restore(visit, original) {
+		await visit.request.patch(`${app.url}/api/settings`, {
+			data: { theme: original.theme, scheme: original.scheme, uiScale: original.uiScale, installCardDismissed: original.installCardDismissed },
+			headers: { origin: app.url }
+		});
+	}
+
+	async function openMenu(page, combobox) {
+		await combobox.evaluate((el) => el.focus({ preventScroll: true }));
+		await page.keyboard.press('Enter');
+		const list = menuOf(combobox).getByRole('listbox');
+		await list.waitFor({ state: 'visible' });
+		await page.waitForTimeout(250);
+		return list;
+	}
+
+	test('shared defaults keep non-Settings menus compact and left aligned', async () => {
+		const visit = await signedIn({ width: 393, height: 641 });
+		const page = await visit.newPage();
+		const problems = watch(page);
+		try {
+			await page.goto(app.url + '/playlists', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: 'New smart playlist' }).click();
+			const spotify = {
+				playlists: [
+					{ name: 'First', items: [{ track: { trackName: 'Song 1a', artistName: 'Artist 0001', albumName: 'Album 1' } }] },
+					{ name: 'Second', items: [{ track: { trackName: 'Song 2a', artistName: 'Artist 0002' } }] }
+				]
+			};
+			// None of these consumers passes geometry props. This is Select's default.
+			for (const [path, name, file] of [
+				[null, 'Match all or any of the rules', null],
+				['/albums', 'Sort albums', null],
+				['/playlists/import', 'Playlist in the file', spotify]
+			]) {
+				if (path) await page.goto(app.url + path, { waitUntil: 'networkidle' });
+				if (file) {
+					await page.locator('input[type=file]').setInputFiles({
+						name: 'Playlist1.json',
+						mimeType: 'application/json',
+						buffer: Buffer.from(JSON.stringify(file))
+					});
+				}
+				const combobox = page.getByRole('combobox', { name, exact: true });
+				const list = await openMenu(page, combobox);
+				const geometry = await combobox.evaluate((el) => {
+					const trigger = el.getBoundingClientRect();
+					const menu = el.parentElement.querySelector('[role="listbox"]').parentElement.getBoundingClientRect();
+					return { delta: menu.left - trigger.left, triggerLeft: trigger.left, width: menu.width, left: menu.left, right: menu.right, viewport: innerWidth };
+				});
+				assert.ok(Math.abs(geometry.width - 208) < 1, `${name}: the menu width was ${geometry.width}px`);
+				const expectedLeft = Math.max(8, Math.min(geometry.triggerLeft, geometry.viewport - 8 - geometry.width));
+				assert.ok(Math.abs(geometry.left - expectedLeft) < 1, `${name}: the left-aligned menu did not follow the collision rule`);
+				if (geometry.triggerLeft + geometry.width <= geometry.viewport - 8) {
+					assert.ok(Math.abs(geometry.delta) < 1, `${name}: the menu did not align to the trigger's left edge`);
+				}
+				assert.ok(geometry.left >= 7.5 && geometry.right <= geometry.viewport - 7.5, `${name}: the menu crossed the viewport`);
+				await page.keyboard.press('Escape');
+				await list.waitFor({ state: 'detached' });
+			}
+		} finally {
+			await page.close();
+			await visit.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('open geometry follows document and main.content scroll', async () => {
+		for (const item of [
+			{ name: 'document', viewport: { width: 393, height: 641 }, top: 500, scroll: 300 },
+			{ name: 'main.content', viewport: { width: 1440, height: 900 }, top: 700, scroll: 500 }
+		]) {
+			const visit = await signedIn(item.viewport);
+			const original = await terminal(visit);
+			const page = await visit.newPage();
+			const problems = watch(page);
+			try {
+				await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+				await page.locator('[data-select="scheme"]').evaluate((el, top) => {
+					el.style.position = 'absolute';
+					el.style.top = `${top}px`;
+					el.style.left = '8px';
+				}, item.top);
+				const combobox = select(page, 'scheme');
+				const list = await openMenu(page, combobox);
+				const menu = list.locator('xpath=..');
+				assert.equal(await menu.getAttribute('data-side'), 'top', `${item.name}: the menu did not start above`);
+
+				if (item.name === 'document') {
+					await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), item.scroll);
+					assert.equal(await page.evaluate(() => scrollY), item.scroll);
+				} else {
+					await page.locator('main.content').evaluate((el, top) => el.scrollTo({ top, behavior: 'instant' }), item.scroll);
+					assert.equal(await page.locator('main.content').evaluate((el) => el.scrollTop), item.scroll);
+				}
+				await page.waitForFunction(
+					() => {
+						const combo = document.querySelector('[data-select="scheme"] [role="combobox"]');
+						const menu = combo.parentElement.querySelector('[role="listbox"]').parentElement;
+						const rect = menu.getBoundingClientRect();
+						return menu.dataset.side === 'bottom' && rect.top >= -1 && rect.bottom <= innerHeight + 1;
+					},
+					null,
+					{ timeout: 5000 }
+				);
+			} finally {
+				await restore(visit, original);
+				await page.close();
+				await visit.close();
+			}
+			assert.deepEqual(problems, [], item.name);
+		}
+	});
+
+	test('partial rows stay put on pointer hover and a real touch pan', async () => {
+		const visit = await signedIn({ width: 393, height: 320 });
+		const original = await terminal(visit);
+		const page = await visit.newPage();
+		const problems = watch(page);
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const combobox = select(page, 'scheme');
+			await combobox.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+			let list = await openMenu(page, combobox);
+			const partial = async () => {
+				await list.evaluate((el) => {
+					const rows = [...el.querySelectorAll('[data-index]')];
+					const last = rows.at(-1);
+					el.scrollTop = last.offsetTop + last.offsetHeight / 2 - el.clientHeight;
+				});
+				return list.evaluate((el) => {
+					const box = el.getBoundingClientRect();
+					const row = [...el.querySelectorAll('[data-index]')].find((option) => {
+						const rect = option.getBoundingClientRect();
+						return rect.top < box.bottom - 2 && rect.bottom > box.bottom + 2;
+					});
+					if (!row) return null;
+					const rect = row.getBoundingClientRect();
+					return {
+						index: Number(row.dataset.index),
+						x: rect.left + Math.min(24, rect.width / 2),
+						y: box.bottom - 8,
+						top: box.top,
+						scrollTop: el.scrollTop
+					};
+				});
+			};
+
+			let at = await partial();
+			assert.ok(at, 'no partially visible row to point at');
+			const hit = await page.evaluate(({ x, y }) => {
+				const element = document.elementFromPoint(x, y);
+				return { index: element?.closest('[data-index]')?.getAttribute('data-index'), element: element?.outerHTML.slice(0, 160) };
+			}, at);
+			assert.equal(hit.index, String(at.index), `the pointer coordinate missed the partial row: ${JSON.stringify(hit)}`);
+			await page.mouse.move(at.x, at.y);
+			await page.waitForTimeout(50);
+			assert.equal(await list.evaluate((el) => el.scrollTop), at.scrollTop, 'pointer hover scrolled the partial row');
+			assert.match(await combobox.getAttribute('aria-activedescendant'), new RegExp(`-${at.index}$`));
+			await page.keyboard.press('Escape');
+			await list.waitFor({ state: 'detached' });
+			await page.mouse.move(0, 0);
+
+			list = await openMenu(page, combobox);
+			at = await partial();
+			assert.ok(at, 'no partially visible row to touch');
+			const cdp = await visit.newCDPSession(page);
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+			await page.waitForTimeout(50);
+			assert.equal(await list.evaluate((el) => el.scrollTop), at.scrollTop, 'touch down scrolled the partial row');
+			const end = Math.max(at.top + 12, at.y - 90);
+			for (let step = 1; step <= 6; step++) {
+				await cdp.send('Input.dispatchTouchEvent', {
+					type: 'touchMove',
+					touchPoints: [{ x: at.x, y: at.y + ((end - at.y) * step) / 6 }]
+				});
+				await page.waitForTimeout(16);
+			}
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+			await page.waitForTimeout(100);
+			assert.ok((await list.evaluate((el) => el.scrollTop)) > at.scrollTop, 'the touch pan did not scroll the list');
+			assert.equal(await list.isVisible(), true, 'the touch pan picked an option');
+			await cdp.detach();
+		} finally {
+			await restore(visit, original);
+			await page.close();
+			await visit.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe('finding a setting', () => {
+	test('searches every tab, shows the command-line path, and opens the section with the keyboard', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const find = page.getByRole('searchbox', { name: 'Find a setting' });
+			assert.ok(await find.isVisible());
+
+			// A label inside a card on another tab finds it, with the path `cd` uses.
+			await find.fill('volume normal');
+			const listed = page.locator('#settings-found .found a');
+			assert.equal(await listed.count(), 1);
+			assert.match(await listed.first().innerText(), /Playback/);
+			assert.match(await listed.first().innerText(), /~\/settings\/playback/);
+
+			// Escape clears the field and puts the tabs back.
+			await find.press('Escape');
+			assert.equal(await find.inputValue(), '');
+			assert.equal(await page.locator('#settings-found').count(), 0);
+
+			// Enter opens the first match, switching tabs and focusing the heading.
+			await find.fill('transcoding');
+			await find.press('Enter');
+			await page.waitForURL(/\/settings\?tab=playback#transcoding$/);
+			const transcoding = page.getByRole('heading', { name: 'Transcoding', exact: true });
+			assert.ok(await transcoding.isVisible());
+			assert.equal(await transcoding.evaluate((el) => el === document.activeElement), true);
+			const playback = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Playback', exact: true }).first();
+			assert.equal(await playback.getAttribute('aria-current'), 'page');
+			assert.equal(await find.inputValue(), '');
+
+			// The arrow keys move between the field and the results; Escape returns.
+			await find.fill('history');
+			await find.press('ArrowDown');
+			const first = page.locator('#settings-found .found a').first();
+			assert.equal(await first.evaluate((el) => el === document.activeElement), true);
+			await page.keyboard.press('ArrowUp');
+			assert.equal(await find.evaluate((el) => el === document.activeElement), true);
+
+			await find.fill('zzzz');
+			await page.getByText('No settings match.').waitFor();
+			await find.press('Escape');
+			assert.equal(await find.inputValue(), '');
+
+			// The existing tabs still switch after a search.
+			await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Look', exact: true }).click();
+			assert.ok(await page.getByRole('heading', { name: 'Appearance', exact: true }).isVisible());
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe('the signed-in browsers list', () => {
+	test('shows five browsers and the rest on a press, with this browser always listed', async () => {
+		const phones = [];
+		const UA = [
+			'Mozilla/5.0 (Android 15; Mobile; rv:143.0) Gecko/143.0 Firefox/143.0',
+			'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
+		];
+		for (let i = 0; i < 6; i++) {
+			const phone = new Client(app.url);
+			const response = await phone.request('/login', {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html', 'user-agent': UA[i % 2] },
+				body: new URLSearchParams({ username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' }).toString()
+			});
+			assert.equal(response.status, 303);
+			phones.push(phone);
+		}
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings?tab=account', { waitUntil: 'networkidle' });
+			const rows = page.locator('#sessions-list .session');
+			assert.equal(await rows.count(), 5, 'more than five browsers are listed');
+			assert.match(await page.locator('#sessions-list').innerText(), /This browser/);
+			const more = page.locator('.session-actions button[aria-expanded]');
+			const total = Number(/^Show all (\d+)$/.exec((await more.textContent()).trim())?.[1]);
+			assert.ok(total >= 7, `Show all says "${await more.textContent()}"`);
+			assert.equal(await more.getAttribute('aria-expanded'), 'false');
+			await more.click();
+			assert.equal(await rows.count(), total, 'Show all did not list the rest');
+			assert.equal(await more.getAttribute('aria-expanded'), 'true');
+			assert.equal((await more.textContent()).trim(), 'Show fewer');
+			await more.click();
+			assert.equal(await rows.count(), 5, 'Show fewer did not shorten the list again');
+		} finally {
+			await page.close();
+			for (const phone of phones) await phone.request('/logout', { method: 'POST' });
 		}
 		assert.deepEqual(problems, []);
 	});
@@ -758,7 +1450,7 @@ describe("the themes' own colours", () => {
 	/*
 	 * #182: Liquid's and Paper's colours come from two theme files through
 	 * the head of the page, and no longer from `app.css`. Read as drawn, they
-	 * are the values the stylesheet held. Terminal and Phosphor keep their own
+	 * are the values the stylesheet held. Terminal and Glitch keep their own
 	 * over them, and a change of theme under Settings needs no new page.
 	 */
 	test('Liquid and Paper are drawn in the colours of their files, signed out and in, and across a change of theme', async () => {
@@ -802,8 +1494,8 @@ describe("the themes' own colours", () => {
 
 			// The other two set every one of them, over the root's.
 			for (const [theme, base, faint] of [
-				['terminal', '#08090a', '#7c828a'],
-				['phosphor', '#0a0b0c', '#80868e']
+				['terminal', '#08090a', '#858c99'],
+				['glitch', '#05060a', '#8795af']
 			]) {
 				await settings({ theme });
 				await page.reload({ waitUntil: 'networkidle' });
@@ -816,5 +1508,55 @@ describe("the themes' own colours", () => {
 			await settings({ theme: 'dark', scheme: 'heddohon' });
 			await view.close();
 		}
+	});
+});
+
+/*
+ * #386: the home page's shelves are moved and hidden under Settings,
+ * Appearance, each change saved as it is made, and the home page follows.
+ */
+describe('the home page\'s shelves', () => {
+	// Waits for the save `change` sets off, then reads what was stored. The
+	// page does not read the answer, and Playwright waited on its body forever.
+	async function saved(page, change) {
+		const answered = page.waitForResponse((response) => response.url().endsWith('/api/settings') && response.request().method() === 'PATCH');
+		await change();
+		await answered;
+		return (await context.request.get(`${app.url}/api/settings`)).json();
+	}
+
+	test('a shelf moved up and one hidden in Settings are so on the home page, and the key keeps the focus', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const card = page.locator('#home-page');
+			await card.waitFor();
+			const names = () => card.locator('li .label').allTextContents();
+			assert.deepEqual((await names()).slice(0, 2), ['Recently added', 'On repeat']);
+			// At the top, it cannot go further up.
+			assert.equal(await card.getByRole('button', { name: 'Move Recently added up' }).isDisabled(), true);
+
+			const moved = await saved(page, () => card.getByRole('button', { name: 'Move On repeat up' }).click());
+			assert.deepEqual(moved.homeShelves.slice(0, 2), ['onRepeat', 'recentlyAdded']);
+			assert.deepEqual((await names()).slice(0, 2), ['On repeat', 'Recently added']);
+			// Moved to the top, its up key is off, so the focus is on its down key.
+			assert.equal(await page.evaluate(() => document.activeElement?.id), 'shelf-onRepeat-down');
+
+			const hidden = await saved(page, () => card.getByRole('switch', { name: 'Show Something different' }).click());
+			assert.deepEqual(hidden.homeHidden, ['discover']);
+
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			const headings = await page.locator('.page h2').allTextContents();
+			const at = (name) => headings.findIndex((heading) => heading.trim() === name);
+			assert.ok(at('On repeat') >= 0 && at('On repeat') < at('Recently added'), JSON.stringify(headings));
+			assert.equal(at('Something different'), -1, JSON.stringify(headings));
+		} finally {
+			await context.request.patch(`${app.url}/api/settings`, {
+				data: { homeShelves: [], homeHidden: [] },
+				headers: { origin: app.url }
+			});
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
 	});
 });

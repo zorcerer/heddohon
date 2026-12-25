@@ -1,5 +1,5 @@
 /**
- * Terminal and Phosphor, and signing in on a slow device.
+ * Terminal and Glitch, and signing in on a slow device.
  *
  *   npm run build
  *   node --test tests/browser/themes.test.mjs
@@ -13,7 +13,7 @@ import { subsonic, app, browser, context, select, pick, autosaved, optionsOf, sh
 
 setUpSuite();
 
-describe('Terminal, the default theme', () => {
+describe('Terminal, a theme', () => {
 	/*
 	 * The harness starts accounts in Liquid, which the rest of this file
 	 * measures, so each test here sets the theme and puts Liquid back.
@@ -37,7 +37,7 @@ describe('Terminal, the default theme', () => {
 		await settings({ theme: 'terminal' });
 		const { page, problems } = await watchedPage();
 		try {
-			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/folders/d-al1', '/history', '/screen', '/stats', '/stats/recap', '/stats/recap/story', '/search?q=song', '/people', '/settings']) {
+			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/folders/d-al1', '/history', '/screen', '/stats', '/stats/recap', '/stats/recap/story', '/search?q=song', '/people', '/settings', '/downloads']) {
 				const response = await page.goto(app.url + path, { waitUntil: 'networkidle' });
 				assert.equal(response?.status(), 200, path);
 				assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'terminal', path);
@@ -55,7 +55,7 @@ describe('Terminal, the default theme', () => {
 	 * the canvas stays the ground while a red cover plays, where Liquid's takes
 	 * the cover's colour (the test of `theme-color` above).
 	 */
-	test('is opaque panes in a mono face over the ground alone, whatever plays', async () => {
+	test('is opaque matte panels over the ground alone, whatever plays', async () => {
 		await settings({ theme: 'terminal' });
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
 		subsonic.state.coverColors.set('al-37', [220, 60, 30]);
@@ -84,15 +84,150 @@ describe('Terminal, the default theme', () => {
 			assert.deepEqual(seen.blur, ['none', 'none']);
 			assert.match(seen.ground, /^rgb\(/, `the rail's ground is see-through: ${seen.ground}`);
 			assert.deepEqual(seen.tint, ['none', 'none'], 'a tint layer is painted');
-			assert.equal(seen.radius, '6px');
-			assert.equal(seen.shadow, 'none');
+			assert.equal(seen.radius, '14px');
+			assert.notEqual(seen.shadow, 'none', 'a floating panel lost its soft shadow');
 			assert.equal(seen.canvas, 'rgb(8, 9, 10)', 'the canvas took the cover\'s colour');
 			assert.equal(seen.bar, '#08090a');
-			assert.equal(seen.face, 'Heddohon Terminal');
+			assert.equal(seen.face, 'Geist Variable');
 		} finally {
 			await liquid();
 			subsonic.state.audio = null;
 			subsonic.state.coverColors.delete('al-37');
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('keeps reading opaque and gives selected controls their semantic surfaces', async () => {
+		await settings({ theme: 'terminal', scheme: 'heddohon', accent: 'green' });
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums', { waitUntil: 'networkidle' });
+			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('measured'));
+			// An active tool to read: the queue is one of the row's keys.
+			await page.locator('aside.panel .tools button[aria-label^="Queue"]').click();
+			await page.waitForFunction(() => document.querySelector('aside.panel .tools .tool.on')?.getAnimations().length === 0);
+			const read = () =>
+				page.evaluate(() => {
+					const root = document.documentElement;
+					const probe = document.createElement('div');
+					document.body.append(probe);
+					const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+					const rgba = (value) => {
+						probe.style.color = value;
+						canvas.clearRect(0, 0, 1, 1);
+						canvas.fillStyle = getComputedStyle(probe).color;
+						canvas.fillRect(0, 0, 1, 1);
+						return [...canvas.getImageData(0, 0, 1, 1).data];
+					};
+					const style = (selector, pseudo) => {
+						const element = document.querySelector(selector);
+						if (!element) return null;
+						const seen = getComputedStyle(element, pseudo);
+						return {
+							background: rgba(seen.backgroundColor),
+							colour: rgba(seen.color),
+							image: seen.backgroundImage,
+							blur: seen.backdropFilter || seen.webkitBackdropFilter
+						};
+					};
+					const rail = document.querySelector('nav.rail');
+					const active = rail.querySelector('.link.active');
+					const measured = { link: rgba(getComputedStyle(active).color), marker: style('.rail .marker') };
+					const transition = active.style.transition;
+					active.style.transition = 'none';
+					rail.classList.remove('measured');
+					const unmeasured = {
+						link: rgba(getComputedStyle(active).color),
+						background: rgba(getComputedStyle(active).backgroundColor)
+					};
+					rail.classList.add('measured');
+					active.style.transition = transition;
+					const wait = document.querySelector('.wait-veil');
+					wait.classList.add('waiting');
+					const result = {
+						content: style('main.content'),
+						ground: rgba('var(--bg-surface)'),
+						wash: rgba('var(--accent-wash)'),
+						selected: rgba('var(--accent-selected)'),
+						accentTextRaised: rgba('var(--accent-text-raised)'),
+						hover: rgba('var(--bg-hover)'),
+						chip: style('.sorts .chip.active'),
+						tool: style('.tools .tool.on'),
+						measured,
+						unmeasured,
+						wait: style('.wait-veil'),
+						ambience: getComputedStyle(document.querySelector('.app > .hh-ambience')).backgroundImage,
+						favourite: rgba('var(--favourite)'),
+						danger: rgba('var(--danger)'),
+						live: rgba('var(--live)'),
+						positive: rgba('var(--positive)')
+					};
+					wait.classList.remove('waiting');
+					probe.remove();
+					return result;
+				});
+			const seen = await read();
+			assert.deepEqual(seen.content.background, seen.ground, 'the reading pane is transparent');
+			assert.equal(seen.content.image, 'none');
+			assert.match(seen.ambience, /radial-gradient/, 'the outer gutter lost its dot grid');
+			assert.equal(seen.wait.blur, 'none');
+			assert.equal(seen.wait.image, 'none');
+			assert.deepEqual(seen.chip.background, seen.selected);
+			assert.deepEqual(seen.chip.colour, seen.accentTextRaised);
+			assert.deepEqual(seen.tool.background, seen.selected);
+			assert.deepEqual(seen.tool.colour, seen.accentTextRaised);
+			assert.deepEqual(seen.measured.link, seen.unmeasured.link, 'the measured and server-rendered destinations differ');
+			assert.deepEqual(seen.measured.link, seen.accentTextRaised);
+			assert.deepEqual(seen.measured.marker.background, seen.selected);
+			assert.deepEqual(seen.unmeasured.background, seen.selected);
+			assert.notDeepEqual(seen.favourite, seen.danger, 'favourite is still a destructive signal');
+			assert.deepEqual(seen.live, seen.positive);
+			assert.notDeepEqual(seen.wash, seen.selected, 'the wash and selected surface are the same');
+
+			const other = page.locator('.tools .tool:not(.on):not(:disabled)').first();
+			await other.evaluate((element) => (element.style.transition = 'none'));
+			await other.hover();
+			const hover = await other.evaluate((element) => getComputedStyle(element).backgroundColor);
+			await other.evaluate((element) => (element.style.transition = ''));
+			const hoverRGBA = await page.evaluate((value) => {
+				const probe = document.createElement('div');
+				probe.style.color = value;
+				document.body.append(probe);
+				const canvas = document.createElement('canvas').getContext('2d');
+				canvas.fillStyle = getComputedStyle(probe).color;
+				canvas.fillRect(0, 0, 1, 1);
+				const result = [...canvas.getImageData(0, 0, 1, 1).data];
+				probe.remove();
+				return result;
+			}, hover);
+			assert.deepEqual(hoverRGBA, seen.hover, 'hover is not the neutral surface');
+			assert.notDeepEqual(hoverRGBA, seen.selected, 'hover and persistent selection are indistinguishable');
+		} finally {
+			await liquid();
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('keeps button feedback matte, without Liquid\'s ripple or ring', async () => {
+		await settings({ theme: 'terminal' });
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			const seen = await page.locator('.actions .hh-button').first().evaluate((button) => {
+				button.classList.add('pressed');
+				return {
+					animation: getComputedStyle(button).animationName,
+					ripple: getComputedStyle(button, '::after').content,
+					childScale: getComputedStyle(button.firstElementChild).scale
+				};
+			});
+			assert.equal(seen.animation, 'none');
+			assert.equal(seen.ripple, 'none');
+			assert.equal(seen.childScale, 'none');
+		} finally {
+			await liquid();
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
@@ -135,17 +270,27 @@ describe('Terminal, the default theme', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('the line along the top of the page says where it is, in Terminal alone and not on a phone', async () => {
+	test('the line along the top of the page says where it is, in every theme and not on a phone', async () => {
 		await settings({ theme: 'terminal' });
 		const { page, problems } = await watchedPage();
 		const strip = page.locator('main.content > nav.strip');
 		try {
+			// The desktop app's window, which alone has `heddohonPresence`.
+			await page.addInitScript(() => {
+				window.heddohonPresence = () => {};
+			});
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
 			const name = await page.locator('main.content h1').first().textContent();
 			const slug = name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 			assert.ok(await strip.isVisible());
 			assert.equal((await strip.locator('.path').textContent()).replace(/\s+/g, ''), `~/albums/${slug}`);
 			assert.match(await strip.locator('.whose').textContent(), /^testuser@/);
+			// The way back is in the line, in a slot of its own before the path.
+			const back = strip.getByRole('link', { name: 'Back', exact: true });
+			await back.waitFor();
+			const [backBox, pathBox] = [await back.boundingBox(), await strip.locator('.path').boundingBox()];
+			assert.ok(backBox.x + backBox.width <= pathBox.x, 'Back is not before the path');
+			assert.equal(await page.locator('main.content > a.back').isVisible(), false, 'the link below the line is still shown');
 			// It stays at the top of the pane while the page scrolls under it.
 			const top = async () => (await strip.boundingBox()).y;
 			const before = await top();
@@ -157,14 +302,20 @@ describe('Terminal, the default theme', () => {
 			// The page is put in after the address changes.
 			await page.waitForFunction(() => document.querySelector('main.content > nav.strip .path').textContent.replace(/\s+/g, '') === '~/albums');
 			// The page it is on is text: a link to it would load nothing.
-			assert.equal(await strip.getByRole('link').count(), 1);
+			assert.equal(await strip.getByRole('link', { name: 'albums' }).count(), 0);
+			assert.equal(await back.count(), 1);
+			// The line's way back is the same way back, in place.
+			await back.click();
+			await page.waitForURL(app.url + '/albums/al1');
 
 			await page.setViewportSize({ width: 393, height: 852 });
 			assert.equal(await strip.isVisible(), false, 'the line is shown on a phone');
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await settings({ theme: 'dark' });
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
-			assert.equal(await strip.isVisible(), false, 'the line is shown in Liquid');
+			assert.ok(await strip.isVisible(), 'the line is not shown in Liquid');
+			assert.equal((await strip.locator('.path').textContent()).replace(/\s+/g, ''), `~/albums/${slug}`);
+			assert.ok(await strip.getByRole('button', { name: 'Command line' }).isVisible(), 'Liquid has no command button');
 		} finally {
 			await liquid();
 			await page.close();
@@ -183,7 +334,7 @@ describe('Terminal, the default theme', () => {
 		return (hi + 0.05) / (lo + 0.05);
 	};
 
-	test('the playing track is a raised row with its title in the accent, read at 4.5:1, and the player\'s title ends as the title after a skip', async () => {
+	test('the playing track has a selected surface and raised semantic ink, and the player\'s title ends as the title after a skip', async () => {
 		await settings({ theme: 'terminal' });
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
 		const { page, problems } = await watchedPage();
@@ -208,34 +359,75 @@ describe('Terminal, the default theme', () => {
 					other: rgb(getComputedStyle(document.querySelector('.track:not(.current)')).backgroundColor)
 				};
 			});
-			assert.deepEqual(row.ground, (await computed(page, 'var(--bg-raised)')).slice(0, 3), 'the playing row is not a step of the ground');
-			assert.deepEqual(row.title, (await computed(page, 'var(--accent)')).slice(0, 3), 'the playing title is not the accent');
+			assert.deepEqual(row.ground, (await computed(page, 'var(--accent-selected)')).slice(0, 3), 'the playing row has no selected surface');
+			assert.deepEqual(row.title, (await computed(page, 'var(--accent-text-raised)')).slice(0, 3), 'the playing title does not use raised accent ink');
+			assert.deepEqual(row.time, (await computed(page, 'var(--text-faint-raised)')).slice(0, 3), 'the playing time does not use raised faint ink');
 			for (const part of ['title', 'time']) {
 				const ratio = contrast(row[part], row.ground);
 				assert.ok(ratio >= 4.5, `the ${part} on the playing row: ${ratio.toFixed(1)} to 1`);
 			}
 
-			// The title resolves out of other glyphs, in place, and is the title when it is done.
+			// The proportional title uses the ordinary track-change transition, not
+			// the fixed-width scramble. Read the animation rather than timing a wait.
 			const title = page.locator('aside.panel h2.title');
-			const frames = await page.evaluate(async () => {
-				const heading = document.querySelector('aside.panel h2.title');
-				const seen = [];
-				document.querySelector('aside.panel button[aria-label="Next track"]').click();
-				const until = performance.now() + 2500;
-				let settled = 0;
-				while (performance.now() < until && settled < 20) {
-					await new Promise((done) => requestAnimationFrame(done));
-					seen.push(heading.textContent);
-					settled = heading.textContent === 'Song 1b' ? settled + 1 : 0;
-				}
-				return seen;
+			await page.locator('aside.panel button[aria-label="Next track"]').click();
+			await page.waitForFunction(() => document.querySelector('aside.panel .text')?.getAnimations().length > 0);
+			const motion = await page.evaluate(() => {
+				const animation = document.querySelector('aside.panel .text').getAnimations()[0];
+				animation.pause();
+				return { duration: animation.effect.getTiming().duration, playState: animation.playState };
 			});
-			assert.equal(frames.at(-1), 'Song 1b');
-			assert.ok(frames.some((text) => text !== 'Song 1a' && text !== 'Song 1b'), 'the title changed in one step');
-			assert.ok(frames.every((text) => text === 'Song 1a' || text.length === 'Song 1b'.length), 'a frame of it was a different length');
-			await page.waitForTimeout(500);
+			assert.equal(motion.duration, 480);
+			assert.equal(motion.playState, 'paused');
+			await page.evaluate(() => document.querySelector('aside.panel .text').getAnimations().forEach((animation) => animation.play()));
+			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 1b');
 			assert.equal(await title.textContent(), 'Song 1b');
 			assert.equal(await title.getAttribute('data-text'), 'Song 1b');
+		} finally {
+			await liquid();
+			subsonic.state.audio = null;
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	/*
+	 * Terminal's bar is a continuous rounded track: held past either end it
+	 * stays its length. Liquid's stretches there, as library.test.mjs also reads.
+	 */
+	test('the volume and seek bars keep their length when held past an end', async () => {
+		await settings({ theme: 'terminal' });
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		/** The scale ElasticSlider gives the track wrapper, 1 with no stretch. */
+		const stretch = (slider) =>
+			slider.evaluate((el) => {
+				const transform = getComputedStyle(el.querySelector('.slider-track-wrapper')).transform;
+				return transform === 'none' ? 1 : new DOMMatrix(transform).a;
+			});
+		const pullPastEnd = async (slider) => {
+			const box = await slider.boundingBox();
+			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+			await page.mouse.down();
+			await page.mouse.move(box.x + box.width + 60, box.y + box.height / 2, { steps: 6 });
+			const held = await stretch(slider);
+			await page.mouse.up();
+			return held;
+		};
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: /^(Play|Pause) Song 1a$/ }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			const volume = page.locator('[role="slider"][aria-label="Volume"]');
+			const seek = page.locator('[role="slider"][aria-label="Seek within track"]');
+			assert.equal(await pullPastEnd(volume), 1, 'the volume bar stretched past its end');
+			assert.equal(await pullPastEnd(seek), 1, 'the seek bar stretched past its end');
+
+			// The stretch is Liquid's, where the bars are bands.
+			await settings({ theme: 'dark' });
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await volume.waitFor();
+			assert.ok((await pullPastEnd(volume)) > 1.02, 'the volume bar did not stretch in Liquid');
 		} finally {
 			await liquid();
 			subsonic.state.audio = null;
@@ -325,7 +517,7 @@ describe('Terminal, the default theme', () => {
 				};
 				requestAnimationFrame(look);
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Albums', exact: true }).click();
+			await page.locator('nav.rail').getByRole('link', { name: 'Library', exact: true }).click();
 			await page.waitForFunction(() => window.__rise !== null, null, { timeout: 5000 });
 			const rise = await page.evaluate(() => window.__rise);
 			assert.deepEqual(rise.names, [], 'the page rose with the list');
@@ -353,18 +545,18 @@ describe('Terminal, the default theme', () => {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
 			assert.equal(await page.locator('input[name=\"theme\"]').inputValue(), 'terminal');
 			assert.equal(new Map(await optionsOf(select(page, 'theme'))).get('terminal'), 'Terminal');
-			assert.deepEqual(await rows(), { scheme: 1, accent: 1, dots: 1, art: 1, aurora: 0, backdrop: 0, face: 'JetBrains Mono' });
+			assert.deepEqual(await rows(), { scheme: 1, accent: 1, dots: 1, art: 1, aurora: 0, backdrop: 0, face: 'Geist' });
 			// The rows follow the theme picked, and it saves as it is picked.
 			await autosaved(page, () => pick(select(page, 'theme'), 'dark'));
 			assert.deepEqual(await rows(), { scheme: 0, accent: 0, dots: 0, art: 0, aurora: 1, backdrop: 1, face: 'Manrope' });
 			// Saved without them on the form, the two keep their stored values:
 			// set behind the page's back, they survive the next save.
 			await settings({ accent: 'cyan', dots: 'medium' });
-			await autosaved(page, () => pick(select(page, 'gridSize'), 'compact'));
+			await autosaved(page, () => pick(select(page, 'gridSize'), 'comfortable'));
 			const saved = await (await context.request.get(`${app.url}/api/settings`)).json();
 			assert.deepEqual([saved.theme, saved.accent, saved.dots], ['dark', 'cyan', 'medium']);
 		} finally {
-			await settings({ gridSize: 'comfortable' });
+			await settings({ gridSize: 'compact' });
 			await liquid();
 			await page.close();
 		}
@@ -372,29 +564,32 @@ describe('Terminal, the default theme', () => {
 	});
 
 	/*
-	 * The album page's actions as one row of words between brackets: the mix
-	 * button and the heart are components of their own, and kept their own
-	 * padding and their own look.
+	 * The album page's actions as one row of matte keys: the mix button and the
+	 * heart are components of their own, and keep the same frame and radius.
 	 */
-	test('the album page\'s actions line up, and the heart and share sit by the rating', async () => {
+	test('the album page\'s actions line up as flat keys, and the heart and share sit by the rating', async () => {
 		await settings({ theme: 'terminal' });
 		const { page, problems } = await watchedPage();
 		const row = () =>
 			page.evaluate(() => {
 				const actions = document.querySelector('.hero .actions, header .actions');
-				const edge = (el) => {
-					// Where its first bracket is drawn: the box, less the padding before it.
-					const box = el.getBoundingClientRect();
-					return Math.round(box.left + Number.parseFloat(getComputedStyle(el).paddingLeft));
-				};
 				const fav = document.querySelector('.badge-row .fav');
 				const share = document.querySelector('.badge-row .share');
+				const sty = (el) => getComputedStyle(el);
 				// The ones drawn: More is there on a phone only.
 				const shown = [...actions.children].filter((el) => el.getClientRects().length > 0);
+				const keys = [...shown, fav, share].filter((el) => !el.classList.contains('hh-button--primary'));
 				return {
-					brackets: [...shown, fav, share].filter((el) => !el.classList.contains('hh-button--primary')).map((el) => edge(el) - Math.round(el.getBoundingClientRect().left)),
-					heart: [getComputedStyle(fav, '::before').content, getComputedStyle(fav, '::after').content].join(' '),
-					word: fav.querySelector('.label') ? getComputedStyle(fav.querySelector('.label')).display : 'absent',
+					keys: keys.map((el) => ({
+						radius: sty(el).borderTopLeftRadius,
+						border: [sty(el).borderTopWidth, sty(el).borderLeftWidth],
+						ground: sty(el).backgroundColor
+					})),
+					pseudos: [
+						[sty(fav, '::before').content, sty(fav, '::after').content].join(' '),
+						[sty(share, '::before').content, sty(share, '::after').content].join(' ')
+					],
+					word: fav.querySelector('.label') ? sty(fav.querySelector('.label')).display : 'absent',
 					// PulseHeart names itself by a visually hidden span.
 					name: fav.querySelector('.sr-only')?.textContent,
 					lefts: shown.map((el) => Math.round(el.getBoundingClientRect().left)),
@@ -404,10 +599,15 @@ describe('Terminal, the default theme', () => {
 		try {
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
 			let drawn = await row();
-			assert.deepEqual([...new Set(drawn.brackets)], [2], 'an action\'s bracket is not 2px inside its box');
-			assert.match(drawn.heart, /^"\[".* "\]"/);
+			assert.ok(drawn.keys.length >= 6, `expected the action keys, got ${drawn.keys.length}`);
+			for (const key of drawn.keys) {
+				assert.equal(key.radius, '8px', 'an action key has the wrong radius');
+				assert.deepEqual(key.border, ['1px', '1px'], 'an action key has no 1px frame');
+			}
+			assert.equal(new Set(drawn.keys.map((key) => key.ground)).size, 1, 'the action keys have different grounds');
+			assert.ok(drawn.pseudos.every((pseudo) => !pseudo.includes('"')), 'a heart or share key draws brackets');
 			assert.notEqual(drawn.word, 'none', 'the word is not drawn');
-			assert.equal(drawn.name, 'Add to favourites', 'the brackets or the word are in its name');
+			assert.equal(drawn.name, 'Add to favourites', 'the word is in its name');
 			assert.equal(new Set(drawn.tops).size, 1, 'the actions do not fit on one line at 1440px');
 			// Narrow enough to wrap: what starts the second line is under the play key.
 			await page.setViewportSize({ width: 1000, height: 900 });
@@ -422,7 +622,7 @@ describe('Terminal, the default theme', () => {
 			await page.reload({ waitUntil: 'networkidle' });
 			drawn = await row();
 			assert.equal(drawn.word, 'none');
-			assert.match(drawn.heart, /^none none$/);
+			assert.ok(drawn.pseudos.every((pseudo) => !pseudo.includes('"')));
 		} finally {
 			await liquid();
 			await page.close();
@@ -431,20 +631,26 @@ describe('Terminal, the default theme', () => {
 	});
 
 	/*
-	 * Each scheme is measured as drawn: the four text tones on the pane, the
-	 * two signals, and the dark label on each of the six accents and on the
-	 * accent from the artwork.
+	 * Fill labels and readable text are separate contracts. Ordinary tokens
+	 * are measured on the real panel; raised tokens on the real field and on
+	 * every surface their controls use. The visual package applies the raised
+	 * tokens to the controls themselves.
 	 */
-	test('every colour scheme keeps its text at 4.5:1 on the pane and its label at 4.5:1 on each accent', async () => {
+	test('fill labels and semantic text tokens hold 4.5:1 on their intended real surfaces', async () => {
 		await settings({ theme: 'terminal' });
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
 			const schemes = (await optionsOf(select(page, 'scheme'))).map(([value]) => value);
-			assert.equal(schemes.length, 10);
+			assert.equal(schemes.length, 11);
 			assert.equal(schemes[0], 'heddohon');
 			const measured = await page.evaluate((schemes) => {
 				const root = document.documentElement;
+				const inline = root.style.cssText;
+				const chosen = { scheme: root.dataset.scheme, accent: root.dataset.accent };
+				const still = document.createElement('style');
+				still.textContent = '*, *::before, *::after { transition: none !important; }';
+				document.head.append(still);
 				const probe = document.createElement('div');
 				document.body.append(probe);
 				const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -465,46 +671,213 @@ describe('Terminal, the default theme', () => {
 					return (hi + 0.05) / (lo + 0.05);
 				};
 				const low = [];
+				const check = (name, one, two) => {
+					const found = ratio(one, two);
+					if (found < 4.5) low.push(`${name} at ${found.toFixed(2)}`);
+				};
+				const same = (name, one, two) => {
+					if (rgb(one).join(',') !== rgb(two).join(',')) low.push(`${name} is not on its stated surface`);
+				};
 				const grounds = {};
+				const kinds = {};
+				const ordinary = 'var(--bg-surface)';
+				const raised = ['var(--bg-sunken)', 'var(--bg-raised)', 'var(--bg-hover)', 'var(--bg-active)'];
+				const rail = document.querySelector('nav.rail');
+				const field = document.querySelector('input.hh-input[aria-label="Find a setting"]');
+				if (!rail) low.push('the settings rail is missing');
+				if (!field) low.push('the settings search field is missing');
 				for (const scheme of schemes) {
 					root.dataset.scheme = scheme;
 					root.dataset.accent = 'artwork';
 					grounds[scheme] = rgb('var(--bg-base)').join(',');
-					for (const tone of ['strong', 'default', 'muted', 'faint']) {
-						const found = ratio(`var(--text-${tone})`, 'var(--bg-surface)');
-						if (found < 4.5) low.push(`${scheme}: --text-${tone} at ${found.toFixed(2)}`);
+					kinds[scheme] = getComputedStyle(root).colorScheme;
+					for (const role of ['strong', 'default', 'muted', 'faint']) {
+						check(`${scheme}: --text-${role} on the panel`, `var(--text-${role})`, ordinary);
+						for (const surface of raised) check(`${scheme}: --text-${role}-raised on ${surface}`, `var(--text-${role}-raised)`, surface);
 					}
-					for (const signal of ['danger', 'positive']) {
-						const found = ratio(`var(--${signal})`, 'var(--bg-surface)');
-						if (found < 4.5) low.push(`${scheme}: --${signal} at ${found.toFixed(2)}`);
+					for (const signal of ['positive', 'danger']) {
+						check(`${scheme}: --${signal} on the panel`, `var(--${signal})`, ordinary);
+						for (const surface of raised) check(`${scheme}: --${signal}-raised on ${surface}`, `var(--${signal}-raised)`, surface);
 					}
-					for (const accent of ['artwork', 'green', 'amber', 'cyan', 'violet', 'rose', 'white']) {
+					if (rail) {
+						const ground = getComputedStyle(rail).backgroundColor;
+						same(`${scheme}: the real panel`, ground, ordinary);
+						for (const role of ['strong', 'default', 'muted', 'faint']) {
+							check(`${scheme}: --text-${role} on the real panel`, `var(--text-${role})`, ground);
+						}
+						for (const signal of ['positive', 'danger']) check(`${scheme}: --${signal} on the real panel`, `var(--${signal})`, ground);
+					}
+					for (const accent of ['green', 'amber', 'cyan', 'violet', 'rose', 'white']) {
 						root.dataset.accent = accent;
-						const found = ratio('var(--accent-contrast)', 'var(--accent)');
-						if (found < 4.5) low.push(`${scheme}: the label on ${accent} at ${found.toFixed(2)}`);
+						check(`${scheme}: the label on ${accent}`, 'var(--accent-contrast)', 'var(--accent)');
+						check(`${scheme}: the label on ${accent} hover`, 'var(--accent-contrast)', 'var(--accent-strong)');
+						check(`${scheme}: ${accent} text on the panel`, 'var(--accent-text)', ordinary);
+						for (const surface of raised) check(`${scheme}: ${accent} raised text on ${surface}`, 'var(--accent-text-raised)', surface);
+					}
+					root.dataset.accent = 'artwork';
+					for (let hue = 0; hue < 360; hue += 15) {
+						for (const saturation of [18, 70]) {
+							root.style.setProperty('--art-h', String(hue));
+							root.style.setProperty('--art-s', `${saturation}%`);
+							check(`${scheme}: the artwork label at ${hue}/${saturation}`, 'var(--accent-contrast)', 'var(--accent)');
+							check(`${scheme}: the artwork hover label at ${hue}/${saturation}`, 'var(--accent-contrast)', 'var(--accent-strong)');
+							check(`${scheme}: artwork text at ${hue}/${saturation}`, 'var(--accent-text)', ordinary);
+							for (const surface of raised) {
+								check(`${scheme}: raised artwork text at ${hue}/${saturation} on ${surface}`, 'var(--accent-text-raised)', surface);
+							}
+						}
+					}
+					if (field) {
+						field.blur();
+						let ground = getComputedStyle(field).backgroundColor;
+						same(`${scheme}: the field`, ground, 'var(--bg-sunken)');
+						check(`${scheme}: raised field text on the real sunken field`, 'var(--text-strong-raised)', ground);
+						check(`${scheme}: raised placeholder on the real sunken field`, 'var(--text-faint-raised)', ground);
+						field.focus();
+						ground = getComputedStyle(field).backgroundColor;
+						same(`${scheme}: the focused field`, ground, 'var(--bg-raised)');
+						check(`${scheme}: raised field text on the real raised field`, 'var(--text-strong-raised)', ground);
+						check(`${scheme}: raised placeholder on the real raised field`, 'var(--text-faint-raised)', ground);
+						field.blur();
 					}
 				}
+				root.style.cssText = inline;
+				root.dataset.scheme = chosen.scheme;
+				root.dataset.accent = chosen.accent;
 				probe.remove();
-				return { low, grounds };
+				still.remove();
+				return { low, grounds, kinds };
 			}, schemes);
 			assert.deepEqual(measured.low, []);
-			// Ten grounds, so a scheme whose rules did not apply shows as a repeat.
-			assert.equal(new Set(Object.values(measured.grounds)).size, 10, JSON.stringify(measured.grounds));
+			assert.equal(new Set(Object.values(measured.grounds)).size, 11, JSON.stringify(measured.grounds));
+			assert.deepEqual(
+				Object.entries(measured.kinds).filter(([, kind]) => kind === 'light').map(([scheme]) => scheme),
+				['heddohon-light']
+			);
 
-			// Chosen and saved, it is on the root and the bar a phone draws is its ground.
 			await page.reload({ waitUntil: 'networkidle' });
 			await autosaved(page, () => pick(select(page, 'scheme'), 'nord'));
 			await page.waitForFunction(() => document.documentElement.dataset.scheme === 'nord');
 			assert.deepEqual((await computed(page, 'var(--bg-base)')).slice(0, 3), [0x2e, 0x34, 0x40]);
 			await page.reload({ waitUntil: 'networkidle' });
 			assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#2e3440');
-			// Liquid does not take it.
 			await settings({ theme: 'dark' });
 			await page.reload({ waitUntil: 'networkidle' });
 			assert.notDeepEqual((await computed(page, 'var(--bg-base)')).slice(0, 3), [0x2e, 0x34, 0x40]);
 		} finally {
 			await settings({ scheme: 'heddohon' });
 			await liquid();
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	/* Measure the semantic tokens against the real raised and hover plates.
+	 * The visual package applies them to these rows; fills are checked only
+	 * under their own labels, not as text on the plates. */
+	test('the real current and hover rows read their semantic tokens at 4.5:1', async () => {
+		await settings({ theme: 'terminal', scheme: 'heddohon', accent: 'artwork' });
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			const schemes = (await optionsOf(select(page, 'scheme'))).map(([value]) => value);
+			await page.goto(app.url + '/folders/d-al1', { waitUntil: 'networkidle' });
+			await page.getByRole('button', { name: /^(Play|Pause) Song 1a$/ }).click();
+			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
+			await page.locator('.track.current').waitFor();
+			await page.locator('.track:not(.current)').first().hover();
+			await page.waitForFunction(() => {
+				const row = document.querySelector('.track:hover:not(.current)');
+				return row && getComputedStyle(row, '::before').opacity === '1';
+			});
+			const measured = await page.evaluate((schemes) => {
+				const root = document.documentElement;
+				const current = document.querySelector('.track.current');
+				const hover = document.querySelector('.track:hover:not(.current)');
+				if (!current || !hover) return { low: ['the current or hover row is missing'], checks: 0 };
+				const inline = root.style.cssText;
+				const chosen = { scheme: root.dataset.scheme, accent: root.dataset.accent };
+				const still = document.createElement('style');
+				still.textContent = '*, *::before, *::after { transition: none !important; }';
+				document.head.append(still);
+				const probe = document.createElement('div');
+				document.body.append(probe);
+				const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+				const rgb = (value) => {
+					probe.style.color = value;
+					canvas.clearRect(0, 0, 1, 1);
+					canvas.fillStyle = getComputedStyle(probe).color;
+					canvas.fillRect(0, 0, 1, 1);
+					return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+				};
+				const luminance = (colour) =>
+					colour.reduce((sum, c, at) => {
+						const v = c / 255;
+						return sum + (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][at];
+					}, 0);
+				const ratio = (one, two) => {
+					const [hi, lo] = [luminance(rgb(one)), luminance(rgb(two))].sort((a, b) => b - a);
+					return (hi + 0.05) / (lo + 0.05);
+				};
+				const low = [];
+				let checks = 0;
+				const check = (name, one, two) => {
+					checks++;
+					const found = ratio(one, two);
+					if (found < 4.5) low.push(`${name} at ${found.toFixed(2)}`);
+				};
+				const same = (name, one, two) => {
+					if (rgb(one).join(',') !== rgb(two).join(',')) low.push(`${name} is not on its stated surface`);
+				};
+				const parts = [
+					['current title', current, '.title', '--accent-text-raised'],
+					['current artist', current, '.sub', '--text-muted-raised'],
+					['current duration', current, '.duration', '--text-faint-raised'],
+					['current index', current, '.index', '--accent-text-raised'],
+					['hover title', hover, '.title', '--text-strong-raised'],
+					['hover artist', hover, '.sub', '--text-muted-raised'],
+					['hover duration', hover, '.duration', '--text-faint-raised'],
+					['hover index', hover, '.index .resting', '--text-strong-raised']
+				];
+				for (const [name, row] of [['current', current], ['hover', hover]]) {
+					if (row.querySelector('.quality .badge')) parts.push([`${name} quality`, row, '.quality .badge', '--text-muted-raised']);
+				}
+				for (const [name, row, selector] of parts) if (!row.querySelector(selector)) low.push(`${name} is missing`);
+				for (const scheme of schemes) {
+					root.dataset.scheme = scheme;
+					root.dataset.accent = 'artwork';
+					const hoverGround = getComputedStyle(hover, '::before').backgroundColor;
+					same(`${scheme}: the hover row`, hoverGround, 'var(--bg-hover)');
+					for (const accent of ['artwork', 'green', 'amber', 'cyan', 'violet', 'rose', 'white']) {
+						root.dataset.accent = accent;
+						if (accent === 'artwork') {
+							root.style.setProperty('--art-h', '255');
+							root.style.setProperty('--art-s', '38%');
+						}
+						const currentGround = getComputedStyle(current).backgroundColor;
+						same(`${scheme}/${accent}: the current row`, currentGround, 'var(--accent-selected)');
+						check(`${scheme}/${accent}: the fill label`, 'var(--accent-contrast)', 'var(--accent)');
+						check(`${scheme}/${accent}: the hover fill label`, 'var(--accent-contrast)', 'var(--accent-strong)');
+						for (const [name, row, selector, token] of parts) {
+							if (!row.querySelector(selector)) continue;
+							const ground = row === current ? currentGround : hoverGround;
+							check(`${scheme}/${accent}: ${name} ${token}`, `var(${token})`, ground);
+						}
+					}
+				}
+				root.style.cssText = inline;
+				root.dataset.scheme = chosen.scheme;
+				root.dataset.accent = chosen.accent;
+				probe.remove();
+				still.remove();
+				return { low, checks, parts: parts.length };
+			}, schemes);
+			assert.deepEqual(measured.low, []);
+			assert.equal(measured.checks, schemes.length * 7 * (measured.parts + 2));
+		} finally {
+			await liquid();
+			subsonic.state.audio = null;
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
@@ -535,7 +908,8 @@ describe('Terminal, the default theme', () => {
 			assert.equal(await tile.locator('.thumb').evaluate((el) => getComputedStyle(el, '::before').display), 'none', 'the cover still casts a glow');
 
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
-			await page.locator('.track').first().getByRole('button', { name: 'Add Song 1a to a playlist' }).click();
+			await page.locator('.track').first().getByRole('button', { name: 'More for Song 1a' }).click();
+			await page.getByRole('menuitem', { name: 'Add to playlist…' }).click();
 			const row = page.locator('dialog.picker .row').first();
 			await row.hover();
 			await page.waitForTimeout(400);
@@ -588,11 +962,11 @@ describe('Terminal, the default theme', () => {
 			await page.keyboard.press('Enter');
 			await page.getByRole('status').filter({ hasText: 'volume 40' }).waitFor();
 
-			// A line that is not a command keeps the line open with why.
+			// Plain words that are not a command search the library instead.
 			await page.keyboard.press(':');
 			await field.pressSequentially('frobnicate');
 			await page.keyboard.press('Enter');
-			await page.getByRole('alert').filter({ hasText: 'frobnicate: no such command' }).waitFor();
+			await page.getByRole('alert').filter({ hasText: 'Nothing in the library matches "frobnicate"' }).waitFor();
 			await page.keyboard.press('Escape');
 			assert.equal(await field.count(), 0);
 			assert.equal(await button.evaluate((node) => node.classList.contains('fresh')), false, 'the button still asks to be found');
@@ -658,34 +1032,82 @@ describe('Terminal, the default theme', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('the command line is Terminal\'s alone', async () => {
+	test('the shortcuts sheet opens on ?, and Q, L and M work in any theme', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
+			await page.locator('body').focus();
+			await page.keyboard.press('?');
+			const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+			await sheet.waitFor({ state: 'visible' });
+			assert.ok((await sheet.textContent()).includes('Play or pause'));
+			await page.keyboard.press('Escape');
+			await sheet.waitFor({ state: 'hidden' });
+
+			// L opens the lyrics and the same key closes them; Q opens the queue.
+			await page.keyboard.press('l');
+			await page.locator('aside.panel .lyrics-layer').waitFor();
+			await page.keyboard.press('l');
+			await page.locator('aside.panel .lyrics-layer').waitFor({ state: 'detached' });
+			await page.keyboard.press('q');
+			await page.locator('aside.panel .queue').waitFor();
+			await page.keyboard.press('q');
+			await page.locator('aside.panel .queue').waitFor({ state: 'detached' });
+
+			// M mutes and unmutes: the volume fold's key changes its name.
+			const mute = page.locator('aside.panel .volume button[aria-label="Mute"]');
+			await mute.waitFor();
+			await page.keyboard.press('m');
+			await page.locator('aside.panel .volume button[aria-label="Unmute"]').waitFor();
+			await page.keyboard.press('m');
+			await mute.waitFor();
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('the command line and quick search open in every theme', async () => {
 		const { page } = await watchedPage();
 		try {
 			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
-			await page.keyboard.press(':');
-			// In the DOM at all: the strip is hidden outside Terminal, and a line open
-			// in it would hold the focus out of sight.
-			assert.equal(await page.locator('input[aria-label="Command"]').count(), 0);
-			assert.equal(await page.getByRole('button', { name: 'Command line' }).isVisible(), false);
+			await page.keyboard.press('/');
+			const field = page.getByRole('combobox', { name: 'Command' });
+			await field.waitFor();
+			// Plain words show library results, taken on Enter.
+			await field.pressSequentially('Album 4');
+			await page.getByRole('option').first().waitFor();
+			await page.keyboard.press('Enter');
+			await page.waitForURL(/\/albums\/al4$/);
+			await field.waitFor({ state: 'detached' });
+
+			// The path strip's button opens the same panel in Liquid.
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			const button = page.getByRole('button', { name: 'Command line' });
+			await button.waitFor();
+			await button.click();
+			await field.waitFor();
+			await page.keyboard.press('Escape');
+			assert.equal(await field.count(), 0);
 		} finally {
 			await page.close();
 		}
 	});
 });
 
-describe('Phosphor', () => {
+describe('Glitch', () => {
 	/* As for Terminal: each test sets the theme and puts Liquid back. */
 	const settings = (patch) => context.request.patch(`${app.url}/api/settings`, { data: patch, headers: { origin: app.url } });
 	const liquid = () => settings({ theme: 'dark', accent: 'artwork' });
 
 	test('no page logs an error in it', async () => {
-		await settings({ theme: 'phosphor' });
+		await settings({ theme: 'glitch' });
 		const { page, problems } = await watchedPage();
 		try {
-			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/history', '/stats', '/stats/recap', '/stats/recap/story', '/search?q=song', '/people', '/settings']) {
+			for (const path of ['/', '/albums', '/albums/al1', '/artists', '/artists/ar1', '/favourites', '/genres', '/radio', '/library', '/playlists', '/playlists/import', '/folders', '/history', '/stats', '/stats/recap', '/stats/recap/story', '/search?q=song', '/people', '/settings', '/downloads']) {
 				const response = await page.goto(app.url + path, { waitUntil: 'networkidle' });
 				assert.equal(response?.status(), 200, path);
-				assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'phosphor', path);
+				assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'glitch', path);
 			}
 		} finally {
 			await liquid();
@@ -694,13 +1116,8 @@ describe('Phosphor', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	/*
-	 * Opaque panes over the ground alone while a red cover plays, as in
-	 * Terminal, and the player's title drawn as a display: in the dot-matrix
-	 * face, in the accent, glowing, with the lamp under the pause glyph lit.
-	 */
-	test('is opaque metal panes over the ground alone, with the player\'s title lit as a display', async () => {
-		await settings({ theme: 'phosphor' });
+	test('draws a subtle CRT overlay, dithered player art, halftone album art and monospace type', async () => {
+		await settings({ theme: 'glitch' });
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(30) };
 		subsonic.state.coverColors.set('al-37', [220, 60, 30]);
 		const { page, problems } = await watchedPage();
@@ -708,44 +1125,49 @@ describe('Phosphor', () => {
 			await page.goto(app.url + '/albums/al37', { waitUntil: 'networkidle' });
 			await page.getByRole('button', { name: 'Play Song 37a', exact: true }).click();
 			await page.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused && a.currentTime > 0));
-			await page.waitForTimeout(2200);
+			await page.waitForTimeout(500);
 			const seen = await page.evaluate(() => {
-				const rail = document.querySelector('nav.rail');
 				const panel = document.querySelector('aside.panel');
 				const title = panel.querySelector('.title');
+				const art = panel.querySelector('.art');
+				const volume = panel.querySelector('.volume-slider [role="slider"]');
+				const overlay = document.querySelector('.glitch-overlay');
 				const accent = document.createElement('div');
 				accent.style.color = 'var(--accent)';
 				document.body.append(accent);
 				const drawn = {
-					blur: [getComputedStyle(rail).backdropFilter, getComputedStyle(panel).backdropFilter],
-					tint: [getComputedStyle(rail, '::before').display, getComputedStyle(rail, '::after').display],
-					radius: getComputedStyle(rail).borderTopLeftRadius,
+					theme: document.documentElement.dataset.theme,
 					canvas: getComputedStyle(document.documentElement).backgroundColor,
 					bar: document.querySelector('meta[name="theme-color"]').getAttribute('content'),
+					overlay: Boolean(overlay?.querySelector('canvas')),
+					overlayPointer: overlay ? getComputedStyle(overlay).pointerEvents : null,
+					overlayOpacity: overlay ? Number(getComputedStyle(overlay).opacity) : null,
+					halftone: Boolean(document.querySelector('.halftone-art canvas')),
+					playerArtCanvas: Boolean(art?.querySelector('canvas')),
+					playerArtCover: Boolean(art?.querySelector('.cover')),
+					volume: Boolean(volume),
 					face: getComputedStyle(document.body).fontFamily.split(',')[0].replaceAll('"', '').trim(),
 					titleFace: getComputedStyle(title).fontFamily.split(',')[0].replaceAll('"', '').trim(),
 					titleColour: getComputedStyle(title).color === getComputedStyle(accent).color,
-					titleGlow: getComputedStyle(title).textShadow,
-					grid: getComputedStyle(panel.querySelector('.text'), '::after').backgroundImage,
-					lamp: getComputedStyle(panel.querySelector('.play'), '::after').boxShadow
+					titleShadow: getComputedStyle(title).textShadow
 				};
 				accent.remove();
 				return drawn;
 			});
-			assert.deepEqual(seen.blur, ['none', 'none']);
-			assert.deepEqual(seen.tint, ['none', 'none'], 'a tint layer is painted');
-			assert.equal(seen.radius, '6px');
-			assert.equal(seen.canvas, 'rgb(10, 11, 12)', 'the canvas took the cover\'s colour');
-			assert.equal(seen.bar, '#0a0b0c');
-			assert.equal(seen.face, 'Barlow');
-			assert.equal(seen.titleFace, 'DotGothic16');
+			assert.equal(seen.theme, 'glitch');
+			assert.equal(seen.canvas, 'rgb(5, 6, 10)');
+			assert.equal(seen.bar, '#05060a');
+			assert.equal(seen.overlay, true, 'the CRT overlay is missing');
+			assert.equal(seen.overlayPointer, 'none', 'the CRT overlay takes pointer events');
+			assert.ok(seen.overlayOpacity > 0 && seen.overlayOpacity < 0.4, `the CRT overlay is not subtle: ${seen.overlayOpacity}`);
+			assert.equal(seen.halftone, true, 'album art is not a halftone');
+			assert.equal(seen.playerArtCanvas, true, 'the player art is not the dither canvas');
+			assert.equal(seen.playerArtCover, false, 'the player still draws a plain cover');
+			assert.equal(seen.volume, true, 'the volume slider is missing');
+			assert.equal(seen.face, 'Heddohon Terminal');
+			assert.equal(seen.titleFace, 'Heddohon Terminal');
 			assert.ok(seen.titleColour, 'the title is not in the accent');
-			assert.notEqual(seen.titleGlow, 'none');
-			assert.match(seen.grid, /repeating-linear-gradient/, 'the display has no control grid');
-			assert.notEqual(seen.lamp, 'none', 'the lamp under the pause glyph is not lit while it plays');
-
-			await page.getByRole('button', { name: 'Pause', exact: true }).first().click();
-			await page.waitForFunction(() => getComputedStyle(document.querySelector('aside.panel .play'), '::after').boxShadow === 'none');
+			assert.notEqual(seen.titleShadow, 'none');
 		} finally {
 			await liquid();
 			subsonic.state.audio = null;
@@ -759,11 +1181,11 @@ describe('Phosphor', () => {
 	 * The accent from the artwork is swept round the hue circle at the lowest
 	 * saturation `artwork.ts` writes and at a high one; each fixed accent is
 	 * measured as set. The accent as text on a pane, the dark label on the
-	 * accent and the lamps' colour on a pane each hold 4.5:1, as do the text
+	 * accent and the indicator colour on a pane each hold 4.5:1, as do the text
 	 * tones.
 	 */
-	test('every accent, from the artwork or fixed, and its lamps hold 4.5:1', async () => {
-		await settings({ theme: 'phosphor' });
+	test('every accent, from the artwork or fixed, holds 4.5:1', async () => {
+		await settings({ theme: 'glitch' });
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
@@ -794,7 +1216,7 @@ describe('Phosphor', () => {
 					for (const [label, one, two] of [
 						['the accent on the pane', 'var(--accent)', 'var(--bg-surface)'],
 						['the label on the accent', 'var(--accent-contrast)', 'var(--accent)'],
-						['the lamps on the pane', 'var(--led)', 'var(--bg-surface)']
+						['the indicator on the pane', 'var(--led)', 'var(--bg-surface)']
 					]) {
 						const found = ratio(one, two);
 						if (found < 4.5) low.push(`${name}: ${label} at ${found.toFixed(2)}`);
@@ -816,17 +1238,13 @@ describe('Phosphor', () => {
 				for (const accent of ['green', 'amber', 'cyan', 'violet', 'rose', 'white']) {
 					root.dataset.accent = accent;
 					check(accent);
-					fixed[accent] = [rgb('var(--accent)').join(','), rgb('var(--led)').join(',')];
+					fixed[accent] = rgb('var(--accent)').join(',');
 				}
 				probe.remove();
 				return { low, fixed };
 			});
 			assert.deepEqual(measured.low, []);
-			const accents = Object.values(measured.fixed).map(([accent]) => accent);
-			assert.equal(new Set(accents).size, 6, 'two fixed accents are the same colour');
-			// The lamps set the accent off: amber beside cyan, cyan beside amber.
-			assert.notEqual(measured.fixed.cyan[1], measured.fixed.amber[1]);
-			assert.equal(measured.fixed.amber[1], measured.fixed.cyan[0]);
+			assert.equal(new Set(Object.values(measured.fixed)).size, 6, 'two fixed accents are the same colour');
 		} finally {
 			await liquid();
 			await page.close();
@@ -835,12 +1253,12 @@ describe('Phosphor', () => {
 	});
 
 	test('Settings offers it the accent and not Terminal\'s scheme, dots or player artwork', async () => {
-		await settings({ theme: 'phosphor' });
+		await settings({ theme: 'glitch' });
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
-			assert.equal(await page.locator('input[name=\"theme\"]').inputValue(), 'phosphor');
-			assert.equal(new Map(await optionsOf(select(page, 'theme'))).get('phosphor'), 'Phosphor');
+			assert.equal(await page.locator('input[name="theme"]').inputValue(), 'glitch');
+			assert.equal(new Map(await optionsOf(select(page, 'theme'))).get('glitch'), 'Glitch');
 			const rows = {
 				scheme: await select(page, 'scheme').count(),
 				accent: await select(page, 'accent').count(),
@@ -849,7 +1267,7 @@ describe('Phosphor', () => {
 				aurora: await select(page, 'aurora').count(),
 				face: new Map(await optionsOf(select(page, 'font'))).get('manrope')
 			};
-			assert.deepEqual(rows, { scheme: 0, accent: 1, dots: 0, art: 0, aurora: 0, face: 'Barlow' });
+			assert.deepEqual(rows, { scheme: 0, accent: 1, dots: 0, art: 0, aurora: 0, face: 'JetBrains Mono' });
 			await autosaved(page, () => pick(select(page, 'accent'), 'amber'));
 			await page.waitForFunction(() => document.documentElement.dataset.accent === 'amber');
 		} finally {

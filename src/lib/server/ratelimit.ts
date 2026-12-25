@@ -24,6 +24,7 @@
 import type { BackendKind } from '#lib/types.ts';
 import { store } from './db';
 import { log } from './log';
+import { foldName } from './names';
 
 /** How long a run of failures is remembered. */
 const WINDOW_MS = 15 * 60 * 1000;
@@ -138,13 +139,16 @@ export function loginKeys(
 	// address, which anybody can run up. See `rememberDevice` in auth.ts.
 	if (device) return [[`device:${device}`, MAX_PER_DEVICE]];
 
-	// Folded up then down, as .NET's OrdinalIgnoreCase does for Jellyfin: σ, ς
-	// and Σ are one letter there, and `toLowerCase()` alone gave such a name
-	// several buckets. For Navidrome, which folds ASCII only, this can only
-	// join buckets.
-	const keys: Array<[string, number]> = [
-		[`user:${backend}:${username.toUpperCase().toLowerCase()}`, MAX_PER_USERNAME]
-	];
+	/*
+	 * The fold matches how each music server and the account lookup compare a
+	 * name. Jellyfin folds letters as .NET's OrdinalIgnoreCase does, so σ, ς
+	 * and Σ are one name there; upper then lower puts them in one bucket.
+	 * Navidrome folds ASCII only (`foldName`, as `usernameMatch` in auth.ts),
+	 * and folding Unicode there joined two distinct accounts' buckets: a
+	 * correct sign-in to `σ` cleared the guesses made at `Σ`.
+	 */
+	const folded = backend === 'jellyfin' ? username.toUpperCase().toLowerCase() : foldName(username);
+	const keys: Array<[string, number]> = [[`user:${backend}:${folded}`, MAX_PER_USERNAME]];
 
 	if (perVisitorAddress(address)) {
 		keys.push([`addr:${addressBucket(address)}`, MAX_PER_ADDRESS]);

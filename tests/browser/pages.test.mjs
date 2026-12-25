@@ -7,11 +7,130 @@
  * Runs the built app against the mock servers of `tests/e2e`; see `suite.mjs`.
  */
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { silentWav } from '../e2e/mocks.mjs';
-import { subsonic, app, browser, context, pickLabel, optionsOf, shown, watchedPage, playable, setUpSuite } from './suite.mjs';
+import { startApp } from '../e2e/harness.mjs';
+import { silentWav, startMusicBrainz } from '../e2e/mocks.mjs';
+import { subsonic, jellyfin, app, browser, context, pickLabel, optionsOf, shown, watchedPage, playable, setUpSuite } from './suite.mjs';
 
 setUpSuite();
+
+describe('Terminal shelf typography', () => {
+	test('Rediscover and New releases use readable Geist labels and solid hairlines', async () => {
+		const musicbrainz = await startMusicBrainz();
+		const on = await startApp({
+			subsonicUrl: subsonic.url,
+			jellyfinUrl: jellyfin.url,
+			env: { HEDDOHON_NEW_RELEASES: 'true', HEDDOHON_MUSICBRAINZ_URL: musicbrainz.url }
+		});
+		const own = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		try {
+			const signIn = await own.request.post(`${on.url}/login`, {
+				form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+				headers: { origin: on.url, accept: 'text/html' },
+				maxRedirects: 0
+			});
+			assert.equal(signIn.status(), 303);
+			await own.request.patch(`${on.url}/api/settings`, {
+				data: { theme: 'terminal', scheme: 'heddohon', accent: 'green', historyDays: 365 },
+				headers: { origin: on.url }
+			});
+
+			// Three old plays make Rediscover's album eligible. Recent plays of
+			// Artist 0003 give the MusicBrainz mock a shelf to draw as well.
+			const { default: Database } = await import('better-sqlite3');
+			const database = new Database(join(on.dataDir, 'heddohon.db'));
+			const account = database.prepare('SELECT id FROM accounts WHERE username = ?').get('testuser').id;
+			const insert = database.prepare(
+				`INSERT INTO plays (account_id, song_id, played_at, title, artist, artist_id, album, album_id, cover_art, duration, source, device)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			);
+			const now = Date.now();
+			const old = now - 200 * 24 * 60 * 60 * 1000;
+			const rows = [
+				['s1a', 'Song 1a', 'Artist 0001', 'ar1', 'Album 1', 'al1', old],
+				['s1b', 'Song 1b', 'Artist 0001', 'ar1', 'Album 1', 'al1', old + 1000],
+				['s1a', 'Song 1a', 'Artist 0001', 'ar1', 'Album 1', 'al1', old + 2000],
+				['s3a', 'Song 3a', 'Artist 0003', 'ar3', 'Album 3', 'al3', now - 3000],
+				['s3b', 'Song 3b', 'Artist 0003', 'ar3', 'Album 3', 'al3', now - 2000],
+				['s3a', 'Song 3a', 'Artist 0003', 'ar3', 'Album 3', 'al3', now - 1000]
+			];
+			for (const [song, title, artist, artistId, album, albumId, at] of rows) {
+				insert.run(account, song, at, title, artist, artistId, album, albumId, `al-${albumId.slice(2)}`, 180, 'test', null);
+			}
+			database.close();
+			await own.request.patch(`${on.url}/api/settings`, {
+				data: { newReleases: true },
+				headers: { origin: on.url }
+			});
+
+			const page = await own.newPage();
+			await page.goto(on.url + '/', { waitUntil: 'domcontentloaded' });
+			await page.locator('.slip dt').first().waitFor();
+			await page.locator('.release .kind').first().waitFor({ timeout: 20_000 });
+			const seen = await page.evaluate(() => {
+				const read = (selector) => {
+					const element = document.querySelector(selector);
+					const style = getComputedStyle(element);
+					return {
+						size: parseFloat(style.fontSize),
+						family: style.fontFamily,
+						transform: style.textTransform,
+						tracking: style.letterSpacing,
+						rule: style.borderTopStyle,
+						width: style.borderTopWidth
+					};
+				};
+				return {
+					rediscover: read('.slip dt'),
+					rediscoverRule: getComputedStyle(document.querySelector('.slip')).borderTopStyle,
+					release: read('.release .kind'),
+					soon: read('.release .soon'),
+					sleeveRule: getComputedStyle(document.querySelector('.release .sleeve')).borderTopStyle,
+					sleeveWidth: getComputedStyle(document.querySelector('.release .sleeve')).borderTopWidth
+				};
+			});
+			for (const label of [seen.rediscover, seen.release, seen.soon]) {
+				assert.ok(label.size >= 12, `a shelf label is ${label.size}px`);
+				assert.match(label.family, /Geist/);
+				assert.equal(label.transform, 'none');
+				assert.ok(label.tracking === 'normal' || parseFloat(label.tracking) === 0, `a shelf label has ${label.tracking} tracking`);
+			}
+			assert.equal(seen.rediscoverRule, 'solid');
+			assert.equal(seen.sleeveRule, 'solid');
+			assert.equal(seen.sleeveWidth, '1px');
+
+			await page.setViewportSize({ width: 393, height: 641 });
+			const slip = page.locator('.slip').first();
+			await slip.evaluate((el) => {
+				el.querySelector('dd').textContent = '23 months ago';
+				el.querySelector('.count').textContent = '12,345';
+			});
+			const phone = await slip.evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				return {
+					client: el.clientWidth,
+					scroll: el.scrollWidth,
+					size: parseFloat(getComputedStyle(el.querySelector('dd')).fontSize),
+					values: [...el.querySelectorAll('dd')].map((value) => {
+						const rect = value.getBoundingClientRect();
+						return { left: rect.left - box.left, right: rect.right - box.left, width: box.width };
+					})
+				};
+			});
+			assert.equal(phone.size, 11, 'Terminal overrode the phone slip size');
+			assert.ok(phone.scroll <= phone.client + 1, `the phone slip overflows: ${phone.scroll} into ${phone.client}`);
+			for (const value of phone.values) {
+				assert.ok(value.left >= -1 && value.right <= value.width + 1, `a phone value escapes the slip: ${JSON.stringify(value)}`);
+			}
+			await page.close();
+		} finally {
+			await own.close();
+			await on.stop();
+			await musicbrainz.close();
+		}
+	});
+});
 
 describe('the tint on the rail and the player', () => {
 	/*
@@ -642,14 +761,17 @@ describe('instant mix', () => {
 			await page.goto(app.url + '/albums/al2', { waitUntil: 'networkidle' });
 			await page.getByRole('button', { name: 'Play Song 2a', exact: true }).click();
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 2a');
-			await page.locator('aside.panel button[aria-label="Queue"]').click();
+			await page.locator('aside.panel button[aria-label^="Queue"]').click();
 			const mix = page.locator('aside.panel .queue-head button.mix');
-			assert.equal(await mix.getAttribute('title'), 'Instant mix from the playing track');
+			assert.equal(await mix.getAttribute('title'), null, 'the key keeps a native tooltip beside its own');
+			await mix.hover();
+			await page.getByRole('tooltip').filter({ hasText: 'Instant mix from the playing track' }).waitFor();
 			subsonic.state.mixSize = 4;
 			await mix.click();
 			// The mix starts with the track it is made from, and the queue is the mix.
-			await page.waitForFunction(() => document.querySelector('aside.panel button[aria-label="Queue"] .count')?.textContent === '5', null, { timeout: 5000 });
+			await page.waitForFunction(() => document.querySelector('aside.panel button[aria-label^="Queue"] .count')?.textContent === '5', null, { timeout: 5000 });
 			// Not among the track's details any more.
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
 			await page.getByRole('button', { name: 'Track details' }).click();
 			assert.equal(await page.locator('aside.panel .facts button.mix, aside.panel .details button.mix').count(), 0);
 		} finally {
@@ -734,6 +856,34 @@ describe('reordering a playlist', () => {
 			);
 			await saved;
 			assert.deepEqual(subsonic.state.playlistEntries, ['s2a', 's3a', 's1a']);
+		} finally {
+			subsonic.state.playlistEntries = ['s1a', 's2a'];
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('a moved row keeps the DOM nodes of the rows it passes', async () => {
+		subsonic.state.playlistEntries = ['s1a', 's2a', 's3a'];
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/playlists/pl1', { waitUntil: 'networkidle' });
+			await page.evaluate(() => {
+				document.querySelectorAll('main .tracks > li .track').forEach((el, index) => {
+					el.__probe = index;
+				});
+			});
+			await page.locator('main .grip').first().focus();
+			const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/tracks'));
+			await page.keyboard.press('ArrowDown');
+			await page.waitForFunction(
+				() => [...document.querySelectorAll('main .track .title')].map((el) => el.textContent).join() === 'Song 2a,Song 1a,Song 3a'
+			);
+			const probes = await page.evaluate(() =>
+				[...document.querySelectorAll('main .tracks > li .track')].map((el) => el.__probe)
+			);
+			assert.deepEqual(probes, [1, 0, 2], 'moving a row recreated the rows whose index changed');
+			await saved;
 		} finally {
 			subsonic.state.playlistEntries = ['s1a', 's2a'];
 			await page.close();
@@ -849,7 +999,7 @@ describe('waiting for a page', () => {
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
-			const link = page.locator('nav.rail').getByRole('link', { name: 'Albums' });
+			const link = page.locator('nav.rail').getByRole('link', { name: 'Library' });
 			await link.click();
 			await page.waitForTimeout(500);
 			const during = await page.evaluate(() => {
@@ -858,7 +1008,7 @@ describe('waiting for a page', () => {
 					return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
 				};
 				return {
-					pending: document.querySelector('nav.rail a[href="/albums"]').classList.contains('hh-pending'),
+					pending: document.querySelector('nav.rail a[href="/library"]').classList.contains('hh-pending'),
 					veil: document.querySelector('.wait-veil').classList.contains('waiting'),
 					line: document.querySelector('.nav-progress').classList.contains('waiting'),
 					veilBox: box(document.querySelector('.wait-veil')),
@@ -875,7 +1025,7 @@ describe('waiting for a page', () => {
 			assert.ok(!overlaps(during.veilBox, during.rail), 'the wait layer is behind the rail');
 			assert.ok(!overlaps(during.veilBox, during.panel), 'the wait layer is behind the player');
 
-			await page.waitForURL(/\/albums$/);
+			await page.waitForURL(/\/library$/);
 			await page.waitForTimeout(400);
 			const after = await page.evaluate(() => ({
 				pending: document.querySelectorAll('.hh-pending').length,
@@ -900,8 +1050,8 @@ describe('waiting for a page', () => {
 					if (document.querySelector('.wait-veil.waiting, .nav-progress.waiting')) window.__waited = true;
 				}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Playlists' }).click();
-			await page.waitForURL(/\/playlists$/);
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites' }).click();
+			await page.waitForURL(/\/favourites$/);
 			await page.waitForTimeout(300);
 			assert.equal(await page.evaluate(() => window.__waited), false, 'a fast page showed the wait');
 		} finally {
@@ -949,6 +1099,99 @@ describe('a shared album\'s transport', () => {
 	});
 });
 
+describe('Terminal reading surfaces', () => {
+	test('login and shared links are flat, with a semantic current row', async () => {
+		const made = await (
+			await context.request.post(`${app.url}/api/shares`, {
+				data: { kind: 'playlist', id: 'pl1', days: 1 },
+				headers: { origin: app.url }
+			})
+		).json();
+		const visitor = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+		try {
+			const login = await visitor.newPage();
+			await login.goto(app.url + '/login', { waitUntil: 'networkidle' });
+			const flat = await login.evaluate(() => {
+				const root = document.documentElement;
+				root.dataset.theme = 'terminal';
+				root.dataset.scheme = 'heddohon';
+				root.dataset.accent = 'green';
+				const intro = document.querySelector('.intro');
+				intro.classList.add('leaving');
+				const crest = document.querySelector('.crest-field');
+				return {
+					ground: getComputedStyle(document.querySelector('.hh-ambience')).backgroundImage,
+					crest: getComputedStyle(crest).display,
+					animation: getComputedStyle(intro).animationName,
+					filter: getComputedStyle(intro).filter
+				};
+			});
+			assert.equal(flat.ground, 'none');
+			assert.equal(flat.crest, 'none');
+			assert.equal(flat.animation, 'none');
+			assert.equal(flat.filter, 'none');
+			await login.close();
+
+			const shared = await visitor.newPage();
+			await shared.goto(app.url + made.path, { waitUntil: 'networkidle' });
+			await shared.evaluate(() => {
+				const root = document.documentElement;
+				root.dataset.theme = 'terminal';
+				root.dataset.scheme = 'heddohon';
+				root.dataset.accent = 'green';
+			});
+			await shared.getByRole('list', { name: 'Tracks' }).getByRole('button').first().click();
+			await shared.waitForFunction(() => document.querySelector('.entry.current'));
+			const seen = await shared.evaluate(() => {
+				const probe = document.createElement('div');
+				document.body.append(probe);
+				const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+				const rgba = (value) => {
+					probe.style.color = value;
+					canvas.clearRect(0, 0, 1, 1);
+					canvas.fillStyle = getComputedStyle(probe).color;
+					canvas.fillRect(0, 0, 1, 1);
+					return [...canvas.getImageData(0, 0, 1, 1).data];
+				};
+				const current = document.querySelector('.entry.current');
+				const luminance = (colour) =>
+					colour.slice(0, 3).reduce((sum, c, at) => {
+						const v = c / 255;
+						return sum + (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][at];
+					}, 0);
+				const background = rgba(getComputedStyle(current).backgroundColor);
+				const subtitle = rgba(getComputedStyle(current.querySelector('.entry-sub')).color);
+				const [hi, lo] = [luminance(background), luminance(subtitle)].sort((a, b) => b - a);
+				const result = {
+					ground: getComputedStyle(document.querySelector('.hh-ambience')).backgroundImage,
+					crest: getComputedStyle(document.querySelector('.crest-field')).display,
+					grain: getComputedStyle(document.querySelector('.art'), '::after').content,
+					background,
+					colour: rgba(getComputedStyle(current).color),
+					selected: rgba('var(--accent-selected)'),
+					accent: rgba('var(--accent-text-raised)'),
+					subtitle,
+					muted: rgba('var(--text-muted-raised)'),
+					subtitleContrast: (hi + 0.05) / (lo + 0.05)
+				};
+				probe.remove();
+				return result;
+			});
+			assert.equal(seen.ground, 'none');
+			assert.equal(seen.crest, 'none');
+			assert.equal(seen.grain, 'none');
+			assert.deepEqual(seen.background, seen.selected);
+			assert.deepEqual(seen.colour, seen.accent);
+			assert.deepEqual(seen.subtitle, seen.muted, 'the current subtitle does not use raised muted ink');
+			assert.ok(seen.subtitleContrast >= 4.5, `the current subtitle holds ${seen.subtitleContrast.toFixed(2)}:1`);
+			await shared.close();
+		} finally {
+			await visitor.close();
+			await context.request.delete(`${app.url}/api/shares/${made.id}`, { headers: { origin: app.url } });
+		}
+	});
+});
+
 describe('playing across page changes', () => {
 	/*
 	 * Playback stopped on a page change for three causes so far. An effect in
@@ -988,19 +1231,72 @@ describe('playing across page changes', () => {
 		subsonic.state.audio = null;
 	});
 
+	test('on a wide screen, the rail links the Library hub alone and shows its labels by default', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			const rail = page.locator('nav.rail');
+			await rail.getByRole('link', { name: 'Library', exact: true }).waitFor();
+			for (const href of ['/albums', '/artists', '/genres', '/playlists', '/folders', '/radio']) {
+				assert.equal(await rail.locator(`a[href="${href}"]`).count(), 0, `the rail still links ${href}`);
+			}
+			for (const name of ['Home', 'Library', 'History', 'Favourites', 'Search']) {
+				await rail.getByRole('link', { name, exact: true }).waitFor();
+			}
+			const label = rail.locator('a[href="/library"] .nav-label');
+			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('measured'));
+			assert.ok((await label.boundingBox()).width > 20, 'the labels are hidden on first use');
+			await rail.getByRole('button', { name: 'Collapse navigation' }).click();
+			await page.waitForFunction(() => !document.querySelector('nav.rail')?.classList.contains('expanded'));
+			assert.ok((await label.boundingBox()).width <= 1, 'the labels stayed after collapsing');
+			await rail.getByRole('button', { name: 'Expand navigation' }).click();
+			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('expanded'));
+			assert.ok((await label.boundingBox()).width > 20, 'the labels did not show when expanded');
+		} finally {
+			await page.evaluate(() => localStorage.removeItem('heddohon:rail-expanded')).catch(() => undefined);
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('Library stays selected on every view the hub lists', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/library', { waitUntil: 'networkidle' });
+			const library = page.locator('nav.rail a[href="/library"]');
+			assert.equal(await library.getAttribute('aria-current'), 'page', 'Library is not selected on its own page');
+			for (const path of ['/albums', '/artists', '/genres', '/playlists', '/folders', '/radio']) {
+				await page.goto(app.url + path, { waitUntil: 'networkidle' });
+				assert.equal(await library.getAttribute('aria-current'), 'page', `Library is not selected on ${path}`);
+				assert.equal(await page.locator('nav.rail .link.active').count(), 1, `more than one rail link is active on ${path}`);
+			}
+			await page.goto(app.url + '/favourites', { waitUntil: 'networkidle' });
+			assert.equal(await page.locator('nav.rail a[href="/favourites"]').getAttribute('aria-current'), 'page', 'Favourites is not selected');
+			assert.equal(await library.getAttribute('aria-current'), null, 'Library stayed selected on Favourites');
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('on a wide screen, through the rail and by cards', async () => {
 		const { page, problems } = await watchedPage();
 		try {
 			const restores = await playAndWatch(page);
 			const count = restores.length;
 			const rail = (name) => page.locator('nav.rail').getByRole('link', { name, exact: true });
+			const hub = (name) => page.locator('main nav.ways').getByRole('link', { name, exact: true });
 			const steps = [
-				['rail Albums', () => rail('Albums').click(), /\/albums$/],
+				['rail Library', () => rail('Library').click(), /\/library$/],
+				['Library Albums', () => hub('Albums').click(), /\/albums$/],
 				['an album card', () => page.locator('main a[href="/albums/al3"]').first().click(), /\/albums\/al3$/],
-				['rail Artists', () => rail('Artists').click(), /\/artists$/],
+				['rail Library for Artists', () => rail('Library').click(), /\/library$/],
+				['Library Artists', () => hub('Artists').click(), /\/artists$/],
 				['an artist card', () => page.locator('main a[href="/artists/ar4"]').first().click(), /\/artists\/ar4$/],
-				['rail Genres', () => rail('Genres').click(), /\/genres$/],
-				['rail Playlists', () => rail('Playlists').click(), /\/playlists$/],
+				['rail Library for Genres', () => rail('Library').click(), /\/library$/],
+				['Library Genres', () => hub('Genres').click(), /\/genres$/],
+				['rail Library for Playlists', () => rail('Library').click(), /\/library$/],
+				['Library Playlists', () => hub('Playlists').click(), /\/playlists$/],
 				['a playlist card', () => page.locator('main a[href="/playlists/pl1"]').first().click(), /\/playlists\/pl1$/],
 				['rail Favourites', () => rail('Favourites').click(), /\/favourites/],
 				['rail Search', () => rail('Search').click(), /\/search$/],
@@ -1008,7 +1304,8 @@ describe('playing across page changes', () => {
 				['a home card', () => page.locator('main a[href^="/albums/al"]').first().click(), /\/albums\/al\d+$/],
 				['back', () => page.goBack(), /\/$/],
 				['rail Settings', () => page.locator('nav.rail a[href="/settings"]').click(), /\/settings$/],
-				['rail Albums again', () => rail('Albums').click(), /\/albums$/],
+				['rail Library again', () => rail('Library').click(), /\/library$/],
+				['Library Albums again', () => hub('Albums').click(), /\/albums$/],
 				['a sort chip', () => page.locator('main a[href*="sort="]').nth(1).click(), /sort=/],
 				['rail Home again', () => rail('Home').click(), /\/$/]
 			];
@@ -1092,10 +1389,13 @@ describe('playing across page changes', () => {
 			);
 			const before = loads;
 			const rail = (name) => page.locator('nav.rail').getByRole('link', { name, exact: true });
+			const hub = (name) => page.locator('main nav.ways').getByRole('link', { name, exact: true });
 			for (const [where, go, url] of [
-				['rail Playlists', () => rail('Playlists').click(), /\/playlists$/],
+				['rail Library', () => rail('Library').click(), /\/library$/],
+				['Library Playlists', () => hub('Playlists').click(), /\/playlists$/],
 				['a playlist card', () => page.locator('main a[href="/playlists/pl1"]').first().click(), /\/playlists\/pl1$/],
-				['rail Genres', () => rail('Genres').click(), /\/genres$/]
+				['rail Library again', () => rail('Library').click(), /\/library$/],
+				['Library Genres', () => hub('Genres').click(), /\/genres$/]
 			]) {
 				await go();
 				await page.waitForURL(url);
@@ -1117,9 +1417,9 @@ describe('playing across page changes', () => {
 			const before = loads;
 			let failures = 3;
 			await page.route('**/__data.json*', (route) => (failures-- > 0 ? route.abort('failed') : route.continue()));
-			await page.locator('nav.rail').getByRole('link', { name: 'Playlists', exact: true }).click();
-			await page.waitForURL(/\/playlists$/);
-			await assertPlaying(page, 'the playlists page');
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites', exact: true }).click();
+			await page.waitForURL(/\/favourites$/);
+			await assertPlaying(page, 'the favourites page');
 			assert.ok(failures < 0, 'every failure was used');
 			assert.equal(loads, before, 'the page change loaded the whole page');
 		} finally {

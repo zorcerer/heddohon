@@ -27,17 +27,25 @@
  *  - A basic-auth challenge from the server's origin is answered from a
  *    prompt.
  */
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { Readable } = require('node:stream');
+const { spawn } = require('node:child_process');
 const { fileURLToPath } = require('node:url');
-const { originOf, compareVersions, parseHeaders, formatHeaders, classify } = require('./lib');
+const { originOf, compareVersions, parseHeaders, formatHeaders, classify, safeFilename, freePath } = require('./lib');
+const { OfflineLibrary } = require('./offline');
 const { Presence, stateOf, activityOf, coverArtArchive } = require('./discord');
 const { describeOutput } = require('./output');
+const { metadataName, installable, versionOf, parseMetadata, fileFor, assetFor, matches } = require('./update');
 
 const REPOSITORY = 'zorcerer/heddohon';
 const SETUP = path.join(__dirname, 'setup.html');
 const LOGIN = path.join(__dirname, 'login.html');
+const UPDATE = path.join(__dirname, 'update.html');
+const DOWNLOADS = path.join(__dirname, 'downloads.html');
+const OFFLINE_UI = path.join(__dirname, 'offline-ui');
+const OFFLINE_UI_ORIGIN = 'heddohon-offline://ui';
 /** What the server's page may ask the desktop for. `media` is not among them; see where the handlers are set. */
 const ALLOWED_PERMISSIONS = new Set(['speaker-selection', 'fullscreen', 'clipboard-sanitized-write', 'screen-wake-lock']);
 const CHECK_TIMEOUT_MS = 8000;
@@ -46,6 +54,10 @@ const UPDATE_CHECK_DELAY_MS = 5000;
 const SWITCH_NOTICE_DELAY_MS = 2000;
 /** `/healthz` is a few dozen bytes. Nothing longer is read. */
 const MAX_CHECK_BYTES = 64 * 1024;
+/** How long a download may go without an answer before it is given up. */
+const DOWNLOAD_IDLE_MS = 60 * 1000;
+/** How often the download's window hears its progress, at most. */
+const PROGRESS_MS = 200;
 
 /**
  * The Discord application the activity is shown under (issue #358), "Heddohon"
@@ -63,6 +75,16 @@ const REFUSED = (origin) =>
 
 // Tests point this at a directory of their own.
 if (process.env.HEDDOHON_DESKTOP_DATA) app.setPath('userData', process.env.HEDDOHON_DESKTOP_DATA);
+
+// The Downloads window's player reads the offline files through this scheme.
+protocol.registerSchemesAsPrivileged([
+	{
+		scheme: 'heddohon-media',
+		// The app page needs CORS for Web Audio; the handler allows only the saved server's origin.
+		privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
+	},
+	{ scheme: 'heddohon-offline', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+]);
 
 // The id Windows groups the window, its taskbar button and its notifications under; the installer's shortcut carries the same.
 if (process.platform === 'win32') app.setAppUserModelId('app.heddohon.desktop');
@@ -175,6 +197,23 @@ let notice = null;
 let pending = null;
 /** Origins the window was redirected to on its way to the server: the proxy's sign-in pages. */
 const signInOrigins = new Set();
+/** The newest release this start found, the file this computer takes from it, and whether it can install it. */
+let offered = null;
+/** A downloaded update that is checked and waits for the app to restart. */
+let readyUpdate = null;
+/** The download's window and its work, while one is going. */
+let updateWindow = null;
+let downloadJob = null;
+/** The version the progress window is downloading. */
+let updateVersion = null;
+/** The file of the last finished download from the server's page, for the menu's completed file actions. */
+let lastDownload = null;
+/** The downloads started by the saved server's page in this run, newest last. */
+const downloads = new Map();
+let nextDownloadId = 1;
+let downloadsWindow = null;
+/** Offline downloads kept in the app profile for the active account. */
+let offline = null;
 
 function showSetup(message = null) {
 	notice = message;
@@ -210,6 +249,16 @@ function isOwnFile(url, file) {
 	}
 }
 
+/** Whether `url` is the desktop app's bundled offline Downloads page. */
+function isOfflineUi(url) {
+	try {
+		const parsed = new URL(url);
+		return parsed.protocol === 'heddohon-offline:' && parsed.hostname === 'ui';
+	} catch {
+		return false;
+	}
+}
+
 function openOutside(url) {
 	try {
 		const { protocol } = new URL(url);
@@ -217,6 +266,506 @@ function openOutside(url) {
 	} catch {
 		// Not an address.
 	}
+}
+
+/** The saved server page the window is on, or null when it is the address screen or a sign-in page. */
+function currentServerPage() {
+	if (!win || win.isDestroyed()) return null;
+	const current = win.webContents.getURL();
+	return isSavedServer(current) ? current : null;
+}
+
+function openCurrentInBrowser() {
+	const current = currentServerPage();
+	if (current) openOutside(current);
+}
+
+function hasOfflineLibrary() {
+	return Boolean(offline?.account && offline.state().collections.length > 0);
+}
+
+/** The limited offline Heddohon view: downloaded music and its player in the main window. */
+function showOfflineLibrary() {
+	if (!win || win.isDestroyed() || !hasOfflineLibrary()) return false;
+	void win.loadURL(`${OFFLINE_UI_ORIGIN}/`);
+	return true;
+}
+
+/** The profile folder, with `config.json` and the headers it keeps. */
+function showConfigFolder() {
+	const folder = path.dirname(configPath());
+	try {
+		fs.mkdirSync(folder, { recursive: true });
+	} catch {
+		// Already there, or the profile cannot be written: the folder still opens.
+	}
+	void Promise.resolve(shell.openPath(folder)).catch(() => undefined);
+}
+
+/** The remembered download folder, if it still exists and can be written to. */
+function savedDownloadFolder() {
+	const folder = config.downloadFolder;
+	if (typeof folder !== 'string' || !folder) return null;
+	try {
+		if (!fs.statSync(folder).isDirectory()) return null;
+		fs.accessSync(folder, fs.constants.W_OK);
+		return folder;
+	} catch {
+		return null;
+	}
+}
+
+/** Where the first download's Save As dialog starts: the Downloads folder under the server's file name. */
+function firstDownloadPath(name) {
+	try {
+		fs.mkdirSync(app.getPath('downloads'), { recursive: true });
+		return path.join(app.getPath('downloads'), name);
+	} catch {
+		return path.join(app.getPath('home'), name);
+	}
+}
+
+/** Whether a download belongs to the saved server's main frame, and not a subframe or another page. */
+function savedServerMainFrame(webContents, frame) {
+	const main = webContents?.mainFrame;
+	const mainUrl = main?.url ?? webContents?.getURL?.() ?? '';
+	if (!isSavedServer(mainUrl)) return false;
+	if (frame) {
+		if (main && frame !== main) return false;
+		if (!isSavedServer(frame.url ?? '')) return false;
+	}
+	return true;
+}
+
+/** The file of a completed download, or null when its path has gone. The path is kept only while it exists. */
+function checkDownloadEntry(entry) {
+	if (entry.state !== 'completed' || !entry.path) return null;
+	if (fs.existsSync(entry.path)) return entry.path;
+	if (lastDownload === entry.path) lastDownload = null;
+	entry.path = null;
+	entry.state = 'missing';
+	return null;
+}
+
+function liveLastDownload() {
+	if (!lastDownload) return null;
+	if (fs.existsSync(lastDownload)) return lastDownload;
+	lastDownload = null;
+	return null;
+}
+
+function trimDownloads() {
+	for (const [id, entry] of downloads) {
+		if (downloads.size <= 30) break;
+		if (entry.state === 'progressing') continue;
+		downloads.delete(id);
+	}
+}
+
+function downloadsPayload() {
+	const list = [];
+	for (const entry of downloads.values()) {
+		checkDownloadEntry(entry);
+		list.push({
+			id: entry.id,
+			name: entry.name,
+			state: entry.state,
+			received: entry.received,
+			total: entry.total,
+			error: entry.error
+		});
+	}
+	const folder = savedDownloadFolder() ?? (typeof config.downloadFolder === 'string' ? config.downloadFolder : null);
+	return { downloads: list, folder };
+}
+
+function sendDownloads() {
+	const payload = downloadsPayload();
+	if (downloadsWindow && !downloadsWindow.isDestroyed()) downloadsWindow.webContents.send('downloads:changed', payload);
+	if (!win || win.isDestroyed()) return;
+	const url = win.webContents.getURL();
+	if (isSavedServer(url) || isOwnFile(url, DOWNLOADS)) win.webContents.send('downloads:changed', payload);
+}
+
+function broadcastOfflineState(state = offline?.state() ?? null) {
+	if (!state) return;
+	const winUrl = win && !win.isDestroyed() ? win.webContents.getURL() : '';
+	if (win && !win.isDestroyed() && (isSavedServer(winUrl) || isOwnFile(winUrl, DOWNLOADS) || isOfflineUi(winUrl))) {
+		win.webContents.send('offline:changed', state);
+	}
+	if (downloadsWindow && !downloadsWindow.isDestroyed()) downloadsWindow.webContents.send('offline:changed', state);
+}
+
+/** One byte range of an offline file, or null for no range and false when it cannot be served. */
+function parseByteRange(value, size) {
+	if (!value) return null;
+	const match = /^bytes=(\d*)-(\d*)$/.exec(String(value).trim());
+	if (!match || (match[1] === '' && match[2] === '')) return false;
+	let start;
+	let end;
+	if (match[1] === '') {
+		const suffix = Number(match[2]);
+		if (!Number.isSafeInteger(suffix) || suffix <= 0) return false;
+		start = Math.max(0, size - suffix);
+		end = size - 1;
+	} else {
+		start = Number(match[1]);
+		end = match[2] === '' ? size - 1 : Number(match[2]);
+		if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) return false;
+		end = Math.min(end, size - 1);
+	}
+	return { start, end };
+}
+
+async function handleOfflineMedia(request) {
+	const url = new URL(request.url);
+	const kind = url.hostname;
+	const [key, file] = url.pathname.split('/').filter(Boolean);
+	if ((kind !== 'audio' && kind !== 'cover') || !key || !file || !offline) return new Response('Not found', { status: 404 });
+	const saved = config.server ? originOrNull(config.server) : null;
+	const origin = request.headers.get('origin');
+	if (origin && origin !== 'null' && origin !== OFFLINE_UI_ORIGIN && (!saved || origin !== saved)) {
+		return new Response('Forbidden', { status: 403 });
+	}
+	const allowOrigin = origin && origin !== 'null' ? origin : saved;
+	const info = offline.mediaInfo(key, kind, file);
+	if (!info) return new Response('Not found', { status: 404 });
+	let stat;
+	try {
+		stat = await fs.promises.stat(info.path);
+	} catch {
+		return new Response('Not found', { status: 404 });
+	}
+	if (!stat.isFile()) return new Response('Not found', { status: 404 });
+	const headers = new Headers({
+		'content-type': info.mime,
+		'accept-ranges': 'bytes',
+		'cache-control': 'private, max-age=31536000',
+		'content-security-policy': "default-src 'none'; sandbox",
+		'x-content-type-options': 'nosniff'
+	});
+	// The app's page is an http origin: Web Audio silences a media element whose stream lacks CORS approval.
+	if (allowOrigin) headers.set('access-control-allow-origin', allowOrigin);
+	const range = parseByteRange(request.headers.get('range'), stat.size);
+	if (range === false) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${stat.size}` } });
+	const start = range ? range.start : 0;
+	const end = range ? range.end : stat.size - 1;
+	if (range) headers.set('content-range', `bytes ${start}-${end}/${stat.size}`);
+	headers.set('content-length', String(Math.max(0, end - start + 1)));
+	const body = request.method === 'HEAD' || stat.size === 0 ? null : Readable.toWeb(fs.createReadStream(info.path, { start, end }));
+	return new Response(body, { status: range ? 206 : 200, headers });
+}
+
+const OFFLINE_UI_TYPES = {
+	'.html': 'text/html; charset=utf-8',
+	'.js': 'text/javascript; charset=utf-8',
+	'.css': 'text/css; charset=utf-8',
+	'.svg': 'image/svg+xml',
+	'.png': 'image/png',
+	'.woff2': 'font/woff2',
+	'.woff': 'font/woff',
+	'.wav': 'audio/wav',
+	'.json': 'application/json'
+};
+/** The app's own pages' policy, with the local downloaded files allowed. */
+const OFFLINE_UI_CSP =
+	"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; " +
+	"img-src 'self' heddohon-media:; font-src 'self'; media-src 'self' heddohon-media:; connect-src 'self'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+/** The bundled offline Downloads page: the app's own layout and player, served from the package. */
+async function handleOfflineUi(request) {
+	const url = new URL(request.url);
+	if (url.hostname !== 'ui') return new Response('Not found', { status: 404 });
+	// The app's player and layout ask for server data as they do online; answer them empty so nothing logs a failed request.
+	if (url.pathname === '/manifest.webmanifest' || url.pathname.startsWith('/api/')) {
+		return new Response('{}', {
+			status: 200,
+			headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': '2' }
+		});
+	}
+	let relative;
+	try {
+		relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
+	} catch {
+		return new Response('Bad request', { status: 400 });
+	}
+	const root = path.resolve(OFFLINE_UI);
+	const file = path.resolve(root, relative);
+	if (file !== root && !file.startsWith(root + path.sep)) return new Response('Not found', { status: 404 });
+	let stat;
+	try {
+		stat = await fs.promises.stat(file);
+	} catch {
+		return new Response('Not found', { status: 404 });
+	}
+	if (!stat.isFile()) return new Response('Not found', { status: 404 });
+	const ext = path.extname(file).toLowerCase();
+	const headers = {
+		'content-type': OFFLINE_UI_TYPES[ext] ?? 'application/octet-stream',
+		'cache-control': 'no-store',
+		'x-content-type-options': 'nosniff'
+	};
+	if (ext === '.html') headers['content-security-policy'] = OFFLINE_UI_CSP;
+	const body = request.method === 'HEAD' || stat.size === 0 ? null : Readable.toWeb(fs.createReadStream(file));
+	return new Response(body, { status: 200, headers });
+}
+
+function createDownloadsWindow() {
+	if (downloadsWindow && !downloadsWindow.isDestroyed()) return downloadsWindow;
+	const window = new BrowserWindow({
+		parent: win && !win.isDestroyed() ? win : undefined,
+		width: 520,
+		height: 480,
+		minWidth: 360,
+		minHeight: 240,
+		title: 'Downloads',
+		autoHideMenuBar: true,
+		backgroundColor: '#08090a',
+		show: false,
+		webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+	});
+	downloadsWindow = window;
+	window.once('ready-to-show', () => {
+		if (!window.isDestroyed()) window.show();
+	});
+	window.webContents.on('did-finish-load', () => {
+		sendDownloads();
+		if (offline) window.webContents.send('offline:changed', offline.state());
+	});
+	window.on('closed', () => {
+		if (downloadsWindow === window) downloadsWindow = null;
+	});
+	void window.loadFile(DOWNLOADS);
+	return window;
+}
+
+function openDownloadsWindow() {
+	const window = createDownloadsWindow();
+	if (window.isMinimized()) window.restore();
+	window.show();
+	window.focus();
+	sendDownloads();
+}
+
+function showDownloads() {
+	if (win && !win.isDestroyed()) {
+		const current = win.webContents.getURL();
+		let page = '';
+		try {
+			page = isSavedServer(current) ? new URL(current).pathname : '';
+		} catch {
+			// Not an address the window can be on.
+		}
+		if (page && !page.startsWith('/login')) {
+			// The offline page is served at a server address but has no app listener.
+			void win.webContents
+				.executeJavaScript("Boolean(document.querySelector('.app'))")
+				.then((app) => {
+					if (!win || win.isDestroyed()) return;
+					if (!app) return openDownloadsWindow();
+					if (win.isMinimized()) win.restore();
+					win.show();
+					win.focus();
+					win.webContents.send('downloads:open');
+				})
+				.catch(() => openDownloadsWindow());
+			return;
+		}
+		if (isOwnFile(current, DOWNLOADS) || isOfflineUi(current)) {
+			if (win.isMinimized()) win.restore();
+			win.show();
+			win.focus();
+			return;
+		}
+	}
+	openDownloadsWindow();
+}
+
+function completedDownload(id) {
+	const entry = downloads.get(Number(id));
+	if (!entry) return { entry: null, file: null };
+	const file = checkDownloadEntry(entry);
+	if (!file) {
+		buildMenu();
+		sendDownloads();
+	}
+	return { entry, file };
+}
+
+async function openDownloadPath(file) {
+	if (!file || !fs.existsSync(file)) {
+		if (lastDownload === file) {
+			lastDownload = null;
+			buildMenu();
+		}
+		sendDownloads();
+		return { error: 'That file is no longer there.' };
+	}
+	const error = await shell.openPath(file);
+	return { error: error ? 'The file could not be opened.' : null };
+}
+
+function saveDownloadAsPath(file) {
+	if (!file || !fs.existsSync(file)) return { error: 'That file is no longer there.', path: null };
+	const options = { title: 'Save downloaded file as', defaultPath: file };
+	const chosen =
+		downloadsWindow && !downloadsWindow.isDestroyed()
+			? dialog.showSaveDialogSync(downloadsWindow, options)
+			: win && !win.isDestroyed()
+				? dialog.showSaveDialogSync(win, options)
+				: dialog.showSaveDialogSync(options);
+	if (!chosen) return { error: null, path: null };
+	if (path.resolve(chosen) !== path.resolve(file)) {
+		try {
+			fs.mkdirSync(path.dirname(chosen), { recursive: true });
+			fs.copyFileSync(file, chosen);
+		} catch {
+			return { error: 'The file could not be saved there.', path: null };
+		}
+	}
+	return { error: null, path: chosen };
+}
+
+function chooseDownloadFolder() {
+	const options = {
+		title: 'Choose download folder',
+		defaultPath: savedDownloadFolder() ?? (typeof config.downloadFolder === 'string' ? config.downloadFolder : firstDownloadPath('')),
+		properties: ['openDirectory', 'createDirectory']
+	};
+	const chosen =
+		downloadsWindow && !downloadsWindow.isDestroyed()
+			? dialog.showOpenDialogSync(downloadsWindow, options)
+			: win && !win.isDestroyed()
+				? dialog.showOpenDialogSync(win, options)
+				: dialog.showOpenDialogSync(options);
+	if (!chosen || chosen.length === 0) return false;
+	config.downloadFolder = chosen[0];
+	saveConfig();
+	sendDownloads();
+	return true;
+}
+
+function showDownloadProblem(message, detail) {
+	if (!win || win.isDestroyed()) return;
+	void dialog.showMessageBox(win, { type: 'error', title: 'Heddohon', message, detail, buttons: ['OK'] });
+}
+
+function saveLastDownloadAs(file) {
+	const result = saveDownloadAsPath(file);
+	if (result.error) showDownloadProblem('The downloaded file could not be saved', result.error);
+}
+
+async function openLastDownload(file) {
+	const result = await openDownloadPath(file);
+	if (result.error) showDownloadProblem('The downloaded file could not be opened', result.error);
+}
+
+function revealLastDownload(file) {
+	if (!file || !fs.existsSync(file)) {
+		lastDownload = null;
+		buildMenu();
+		showDownloads();
+		return;
+	}
+	shell.showItemInFolder(file);
+}
+
+/**
+ * Downloads started by the saved server's main frame use the remembered
+ * folder, or ask once where to save the first one. Each is tracked for the
+ * Downloads window: progress, cancellation and the completed file's actions.
+ * The completed path is kept only while the file exists.
+ */
+function handleDownload(_event, item, webContents, frame) {
+	if (!savedServerMainFrame(webContents, frame)) return;
+	const name = safeFilename(item.getFilename());
+	const folder = savedDownloadFolder();
+	const target = folder ? freePath(folder, name, fs.existsSync) : null;
+	const entry = {
+		id: nextDownloadId++,
+		name,
+		state: 'progressing',
+		received: 0,
+		total: 0,
+		path: target,
+		error: null,
+		item
+	};
+	const bytes = () => {
+		if (typeof item.getReceivedBytes === 'function') entry.received = item.getReceivedBytes();
+		if (typeof item.getTotalBytes === 'function') entry.total = item.getTotalBytes();
+	};
+	if (typeof item.on === 'function') {
+		item.on('updated', (_updated, state) => {
+			bytes();
+			if (state === 'interrupted') {
+				entry.state = 'failed';
+				entry.error = 'The download was interrupted.';
+				entry.path = null;
+				showDownloads();
+			} else if (state === 'progressing' && entry.state === 'failed') {
+				entry.state = 'progressing';
+				entry.error = null;
+			}
+			sendDownloads();
+		});
+	}
+	item.once('done', (_done, state) => {
+		bytes();
+		entry.item = null;
+		if (state === 'completed') {
+			const saved = item.getSavePath() || entry.path;
+			if (saved && fs.existsSync(saved)) {
+				entry.state = 'completed';
+				entry.path = saved;
+				lastDownload = saved;
+				const parent = path.dirname(saved);
+				if (parent && parent !== config.downloadFolder) {
+					config.downloadFolder = parent;
+					saveConfig();
+				}
+			} else {
+				entry.state = 'missing';
+				entry.path = null;
+			}
+			buildMenu();
+			sendDownloads();
+			return;
+		}
+		if (state === 'cancelled') {
+			entry.state = 'cancelled';
+			entry.path = null;
+			entry.error = null;
+			sendDownloads();
+			return;
+		}
+		entry.state = 'failed';
+		entry.path = null;
+		entry.error = state === 'interrupted' ? 'The download was interrupted.' : 'The download could not be completed.';
+		sendDownloads();
+		showDownloads();
+	});
+	if (target) item.setSavePath(target);
+	else {
+		const options = { title: 'Save download', defaultPath: firstDownloadPath(name) };
+		const chosen = win && !win.isDestroyed() ? dialog.showSaveDialogSync(win, options) : dialog.showSaveDialogSync(options);
+		if (!chosen) {
+			item.cancel();
+			return;
+		}
+		item.setSavePath(chosen);
+		entry.path = chosen;
+		const parent = path.dirname(chosen);
+		if (parent && parent !== config.downloadFolder) {
+			config.downloadFolder = parent;
+			saveConfig();
+		}
+	}
+	downloads.set(entry.id, entry);
+	trimDownloads();
+	showDownloads();
+	sendDownloads();
 }
 
 /** One GET that follows nothing: the status, where a redirect points, and the start of the body. */
@@ -306,7 +855,7 @@ async function verifyPending(contents) {
  */
 function confine(contents) {
 	contents.on('will-navigate', (event, url) => {
-		if (isServer(url) || isOwnFile(url, SETUP)) return;
+		if (isServer(url) || isOwnFile(url, SETUP) || isOwnFile(url, DOWNLOADS) || isOfflineUi(url)) return;
 		const to = originOrNull(url);
 		const from = originOrNull(contents.getURL());
 		if (to && to !== 'null' && (signInOrigins.has(to) || (from && signInOrigins.has(from)))) {
@@ -370,15 +919,28 @@ function createWindow() {
 	contents.on('did-fail-load', (_event, code, _description, url, isMainFrame) => {
 		// -3 is a load that was replaced by another, not a failure.
 		if (!isMainFrame || code === -3 || !isServer(url)) return;
+		if (showOfflineLibrary()) return;
 		showSetup(`${config.server ?? pending} could not be reached.`);
 	});
 	// An address behind a sign-in: when the window is on it, ask it what it is.
 	contents.on('did-navigate', (_event, url, status) => {
+		// "Open in browser" is for a page of the saved server alone.
+		buildMenu();
 		if (!pending || !isServer(url)) return;
 		// The proxy turned the window away with nothing to sign in to.
 		if (status === 401 || status === 403) showSetup(REFUSED(pending));
 	});
-	contents.on('did-finish-load', () => void verifyPending(contents));
+	contents.on('did-finish-load', () => {
+		void verifyPending(contents);
+		// A service worker answers a failed navigation with its offline page and status 200.
+		if (!isSavedServer(contents.getURL()) || !hasOfflineLibrary()) return;
+		void contents
+			.executeJavaScript("Boolean(document.getElementById('retry'))")
+			.then((offlinePage) => {
+				if (offlinePage && hasOfflineLibrary()) showOfflineLibrary();
+			})
+			.catch(() => undefined);
+	});
 	// A mouse's back and forward buttons. Windows and Linux name them so;
 	// Chromium in a window of its own does nothing with them.
 	win.on('app-command', (_event, command) => {
@@ -407,16 +969,26 @@ function step(by) {
 	else history.goForward();
 }
 
-function buildMenu(update = null) {
+function buildMenu() {
+	// One line says what a newer release is, and what the menu does with it:
+	// install it when it is downloaded, download it when it can be, or open
+	// its page when this copy has to be replaced by hand.
+	const update = readyUpdate
+		? { label: `Restart to install Heddohon ${readyUpdate.version}`, click: () => void installAndRestart() }
+		: offered?.install && !offered.portable
+			? { label: `Download Heddohon ${offered.version}`, click: () => void downloadUpdate() }
+			: offered
+				? { label: `Version ${offered.version} is available`, click: () => openOutside(offered.url) }
+				: null;
+	const last = liveLastDownload();
 	const template = [
 		{
 			label: 'Heddohon',
 			submenu: [
 				{ label: 'Change server…', click: () => showSetup() },
+				{ label: 'Show config folder', click: () => showConfigFolder() },
 				{ type: 'separator' },
-				...(update
-					? [{ label: `Version ${update.version} is available`, click: () => openOutside(update.url) }, { type: 'separator' }]
-					: []),
+				...(update ? [update, { type: 'separator' }] : []),
 				{ label: `Version ${app.getVersion()}`, enabled: false },
 				{ label: 'Check for updates…', click: () => void checkForUpdate(true) },
 				{ type: 'separator' },
@@ -440,12 +1012,22 @@ function buildMenu(update = null) {
 		{
 			label: 'View',
 			submenu: [
+				{ label: 'Open in browser', enabled: currentServerPage() !== null, click: () => openCurrentInBrowser() },
+				{ label: 'Downloads…', click: () => showDownloads() },
 				// The way back from a sign-in page that led somewhere else.
 				{ label: 'Go to the server', accelerator: 'Alt+Home', click: () => config.server && void win?.loadURL(config.server) },
 				{ label: 'Back', accelerator: 'Alt+Left', click: () => step(-1) },
 				{ label: 'Forward', accelerator: 'Alt+Right', click: () => step(1) },
 				{ role: 'reload' },
 				{ type: 'separator' },
+				...(last
+					? [
+							{ label: 'Open file', click: () => void openLastDownload(last) },
+							{ label: 'Show in folder', click: () => revealLastDownload(last) },
+							{ label: 'Save as…', click: () => saveLastDownloadAs(last) },
+							{ type: 'separator' }
+						]
+					: []),
 				{ role: 'resetZoom' },
 				{ role: 'zoomIn' },
 				{ role: 'zoomOut' },
@@ -483,13 +1065,16 @@ async function saySwitched() {
 /**
  * Asks GitHub for the latest release: once per start, and whenever Check for
  * updates is chosen from the menu. A newer one goes in the menu, where it
- * stays, and is said in a dialog whose Get it opens its page: once per release
- * for the check at the start, since the menu bar is hidden until Alt is
- * pressed, and every time for one that was asked for. Asked for, it also says
- * when this is the latest, or that GitHub could not be reached.
+ * stays, and is said in a dialog: once per release for the check at the start,
+ * since the menu bar is hidden until Alt is pressed, and every time for one
+ * that was asked for. Asked for, it also says when this is the latest, or that
+ * GitHub could not be reached.
  *
- * The app does not update itself: an AppImage, an installer or a portable .exe
- * is a file the person replaces.
+ * When the release carries the metadata electron-builder writes (`latest.yml`
+ * and the AppImage's `latest-linux*.yml`), the dialog offers to download and
+ * install it. The metadata names this computer's file and its SHA-512, and a
+ * file that does not match is never run. A portable .exe, and a copy run from
+ * an unpacked folder, are still replaced by hand.
  *
  * `HEDDOHON_DESKTOP_RELEASES` points the question elsewhere, for the suite.
  */
@@ -505,28 +1090,377 @@ async function checkForUpdate(asked = false) {
 		});
 		if (!response.ok) return say('GitHub could not be asked', `It answered ${response.status}. The releases are at github.com/${REPOSITORY}/releases.`);
 		const latest = await response.json();
-		const version = String(latest.tag_name ?? '').replace(/^v/, '');
-		if (!/^\d+\.\d+\.\d+/.test(version)) return say('GitHub could not be asked', 'Its answer named no release.');
-		if (compareVersions(version, app.getVersion()) <= 0) return say('This is the latest release', `Heddohon ${app.getVersion()}.`);
-		const url = `https://github.com/${REPOSITORY}/releases/tag/v${version}`;
-		buildMenu({ version, url });
+		const version = versionOf(latest.tag_name);
+		if (!version) return say('GitHub could not be asked', 'Its answer named no release.');
+		if (compareVersions(version, app.getVersion()) <= 0) {
+			offered = null;
+			buildMenu();
+			return say('This is the latest release', `Heddohon ${app.getVersion()}.`);
+		}
+
+		// A portable .exe is replaced by hand even though Windows has an installer.
+		const portable = process.platform === 'win32' && Boolean(process.env.PORTABLE_EXECUTABLE_DIR || process.env.PORTABLE_EXECUTABLE_FILE);
+		offered = { version, url: `https://github.com/${REPOSITORY}/releases/tag/v${version}`, install: null, portable };
+		if (!portable && installable(process.platform, process.arch)) {
+			const metadata = assetFor(latest.assets, metadataName(process.platform, process.arch));
+			if (metadata) {
+				try {
+					const answer = await net.fetch(metadata.url, { credentials: 'omit' });
+					const parsed = answer.ok ? parseMetadata(await answer.text()) : null;
+					const file = parsed?.version === version ? fileFor(parsed, process.platform, process.arch) : null;
+					const asset = file && assetFor(latest.assets, file.url);
+					if (file && asset) offered.install = { file, asset };
+				} catch {
+					// Without its metadata the file cannot be checked: the releases page is the way.
+				}
+			}
+		}
+		buildMenu();
 		// Once per release for the check at the start; every time for one that was asked for.
 		if ((!asked && config.toldVersion === version) || !win || win.isDestroyed()) return;
 		config.toldVersion = version;
 		saveConfig();
-		const { response: choice } = await dialog.showMessageBox(win, {
-			type: 'info',
-			title: 'Heddohon',
-			message: `Heddohon ${version} is available`,
-			detail: `This is ${app.getVersion()}. The newer app is on the releases page. It stays listed in the menu (press Alt, then Heddohon).`,
-			buttons: ['Get it', 'Later'],
-			defaultId: 0,
-			cancelId: 1
-		});
-		if (choice === 0) openOutside(url);
+		await askToUpdate();
 	} catch {
 		// Offline, or GitHub not reachable: asked again at the next start.
 		say('GitHub could not be reached', 'Check the connection and try again.');
+	}
+}
+
+/** Says that a newer release is here, and starts the download when that is what was chosen. */
+async function askToUpdate() {
+	if (!offered || !win || win.isDestroyed()) return;
+	if (readyUpdate?.version === offered.version) return askToRestart();
+	const canInstall = Boolean(offered.install) && !offered.portable;
+	const detail = canInstall
+		? `This is ${app.getVersion()}. It downloads now and installs when the app restarts. The download can be cancelled.`
+		: offered.portable
+			? `This is ${app.getVersion()}. This copy runs from a portable .exe, which is replaced by hand. The newer file is on the releases page.`
+			: `This is ${app.getVersion()}. The newer app is on the releases page. It stays listed in the menu (press Alt, then Heddohon).`;
+	const { response } = await dialog.showMessageBox(win, {
+		type: 'info',
+		title: 'Heddohon',
+		message: `Heddohon ${offered.version} is available`,
+		detail,
+		buttons: canInstall ? ['Download and install', 'Later'] : ['Get it', 'Later'],
+		defaultId: 0,
+		cancelId: 1
+	});
+	if (response !== 0) return;
+	if (canInstall) void downloadUpdate();
+	else openOutside(offered.url);
+}
+
+/** Says that the file is downloaded and checked, and offers to restart into it. */
+async function askToRestart() {
+	if (!readyUpdate || !win || win.isDestroyed()) return;
+	const { response } = await dialog.showMessageBox(win, {
+		type: 'info',
+		title: 'Heddohon',
+		message: `Heddohon ${readyUpdate.version} is ready`,
+		detail: 'The update was downloaded and checked against its SHA-512. It is installed when the app restarts, or when it quits.',
+		buttons: ['Restart and install', 'Later'],
+		defaultId: 0,
+		cancelId: 1
+	});
+	if (response === 0) void installAndRestart();
+}
+
+/** Something went wrong while getting an update. The player keeps playing. */
+function reportUpdateError(message, detail) {
+	if (win && !win.isDestroyed()) void dialog.showMessageBox(win, { type: 'error', title: 'Heddohon', message, detail, buttons: ['OK'] });
+}
+
+/**
+ * Where the package is written. Beside the AppImage, so the rename at install
+ * is on the same disk; in the profile for Windows, where the installer copies
+ * it. `app` is the file an AppImage replaces.
+ */
+function downloadPath(install) {
+	if (process.platform === 'linux') {
+		const file = process.env.APPIMAGE;
+		if (!file) return null;
+		let app = file;
+		try {
+			app = fs.realpathSync(file);
+		} catch {
+			// Not there yet: the path as given is where the new one goes.
+		}
+		return { target: `${app}.update`, app };
+	}
+	if (process.platform === 'win32') {
+		const directory = path.join(app.getPath('userData'), 'updates');
+		const target = path.join(directory, path.basename(install.file.url));
+		try {
+			fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+			// An older release's installer, left from a download that was not installed, is no use now.
+			for (const name of fs.readdirSync(directory)) {
+				if (path.join(directory, name) !== target) fs.rmSync(path.join(directory, name), { recursive: true, force: true });
+			}
+		} catch {
+			return null;
+		}
+		return { target, app: null };
+	}
+	return null;
+}
+
+/** Whether the file can be written, which is not true of an AppImage in a directory its owner cannot change. */
+function canWrite(file) {
+	try {
+		fs.closeSync(fs.openSync(file, 'w', 0o600));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function createUpdateWindow() {
+	const window = new BrowserWindow({
+		parent: win ?? undefined,
+		width: 420,
+		height: 240,
+		resizable: false,
+		minimizable: false,
+		maximizable: false,
+		autoHideMenuBar: true,
+		backgroundColor: '#08090a',
+		title: 'Heddohon',
+		show: false,
+		webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+	});
+	updateWindow = window;
+	window.once('ready-to-show', () => window.showInactive());
+	window.on('closed', () => {
+		if (updateWindow !== window) return;
+		updateWindow = null;
+		// The window is the only way to see a download: closing it cancels it.
+		if (downloadJob) cancelDownload();
+	});
+	void window.loadFile(UPDATE);
+	return window;
+}
+
+/** Downloads the newer release to its place, watching it the whole way, and checks it when it is whole. */
+function downloadUpdate() {
+	if (!offered?.install) return;
+	if (downloadJob) {
+		if (updateWindow && !updateWindow.isDestroyed()) updateWindow.focus();
+		return;
+	}
+	const { version, install } = offered;
+	const where = downloadPath(install);
+	if (!where || !canWrite(where.target)) {
+		reportUpdateError(
+			'The update could not be saved',
+			process.platform === 'linux'
+				? `The app could not write beside ${where?.app ?? 'the AppImage'}. Get the new AppImage from the releases page.`
+				: 'The app could not write to its profile. Get the new app from the releases page.'
+		);
+		return;
+	}
+
+	updateVersion = version;
+	const window = createUpdateWindow();
+	const job = {
+		request: null,
+		stream: null,
+		window,
+		target: where.target,
+		app: where.app,
+		version,
+		install,
+		received: 0,
+		total: 0,
+		sent: 0,
+		idle: null,
+		done: false,
+		cancelled: false
+	};
+	downloadJob = job;
+
+	const fail = (message, detail) => {
+		if (job.done) return;
+		job.done = true;
+		clearTimeout(job.idle);
+		try {
+			job.request?.abort();
+		} catch {
+			// Already gone.
+		}
+		job.stream?.destroy();
+		try {
+			fs.unlinkSync(job.target);
+		} catch {
+			// Nothing was written.
+		}
+		if (downloadJob === job) downloadJob = null;
+		if (job.window && !job.window.isDestroyed()) job.window.destroy();
+		buildMenu();
+		reportUpdateError(message, detail);
+	};
+	const send = () => {
+		if (job.window.isDestroyed()) return;
+		job.window.webContents.send('update:progress', { received: job.received, total: job.total });
+	};
+	const resetIdle = () => {
+		clearTimeout(job.idle);
+		job.idle = setTimeout(() => fail('The update could not be downloaded', 'The connection stopped answering. Check the connection and try again.'), DOWNLOAD_IDLE_MS);
+	};
+	const finish = () => {
+		job.stream.end(async () => {
+			if (job.done) return;
+			clearTimeout(job.idle);
+			job.done = true;
+			let good = false;
+			try {
+				good = await matches(job.target, install.file.sha512);
+			} catch {
+				good = false;
+			}
+			// A cancel while the file was hashing has already removed it.
+			if (job.cancelled) return;
+			if (downloadJob === job) downloadJob = null;
+			if (!good) {
+				try {
+					fs.unlinkSync(job.target);
+				} catch {
+					// Already gone.
+				}
+				if (!job.window.isDestroyed()) job.window.destroy();
+				buildMenu();
+				reportUpdateError('The update did not match its checksum', 'The file was not installed. Get the new app from the releases page.');
+				return;
+			}
+			readyUpdate = { version: job.version, path: job.target, app: job.app, install };
+			if (!job.window.isDestroyed()) job.window.destroy();
+			buildMenu();
+			void askToRestart();
+		});
+	};
+
+	job.stream = fs.createWriteStream(where.target, { mode: 0o700 });
+	job.stream.on('error', () => fail('The update could not be saved', 'The download could not be written. Check that the disk has room.'));
+	resetIdle();
+
+	const request = net.request({ url: install.asset.url, redirect: 'follow', credentials: 'omit' });
+	job.request = request;
+	request.on('response', (response) => {
+		if (job.done) return response.resume();
+		if (response.statusCode !== 200) {
+			response.resume();
+			return fail('The update could not be downloaded', `GitHub answered ${response.statusCode}. Get the new app from the releases page.`);
+		}
+		const length = Number(Array.isArray(response.headers['content-length']) ? response.headers['content-length'][0] : response.headers['content-length']);
+		job.total = Number.isSafeInteger(length) && length > 0 ? length : install.file.size ?? 0;
+		send();
+		response.on('data', (chunk) => {
+			if (job.done) return;
+			job.received += chunk.length;
+			resetIdle();
+			if (!job.stream.write(chunk)) {
+				response.pause();
+				job.stream.once('drain', () => response.resume());
+			}
+			if (Date.now() - job.sent > PROGRESS_MS) {
+				job.sent = Date.now();
+				send();
+			}
+		});
+		response.on('end', finish);
+		response.on('error', () => fail('The update could not be downloaded', 'The connection failed. Check the connection and try again.'));
+	});
+	request.on('error', () => fail('The update could not be downloaded', 'GitHub could not be reached. Check the connection and try again.'));
+	request.end();
+}
+
+/** Stops the download and removes what it wrote. A cancel is not an error. */
+function cancelDownload() {
+	const job = downloadJob;
+	if (!job) return;
+	downloadJob = null;
+	job.done = true;
+	job.cancelled = true;
+	clearTimeout(job.idle);
+	try {
+		job.request?.abort();
+	} catch {
+		// Already gone.
+	}
+	job.stream?.destroy();
+	try {
+		fs.unlinkSync(job.target);
+	} catch {
+		// Nothing was written.
+	}
+	if (job.window && !job.window.isDestroyed()) job.window.destroy();
+	buildMenu();
+}
+
+/** Runs the Windows installer. `forceRun` starts the app again when it is done. */
+function launchInstaller(file, forceRun) {
+	return new Promise((resolve, reject) => {
+		const child = spawn(file, forceRun ? ['/S', '--force-run'] : ['/S'], { detached: true, stdio: 'ignore' });
+		child.once('spawn', () => {
+			child.unref();
+			resolve();
+		});
+		child.once('error', reject);
+	});
+}
+
+/** Installs the ready update and starts the app again. */
+async function installAndRestart() {
+	const update = readyUpdate;
+	if (!update) return;
+	readyUpdate = null;
+	if (process.platform === 'win32') {
+		try {
+			await launchInstaller(update.path, true);
+		} catch (error) {
+			readyUpdate = update;
+			buildMenu();
+			reportUpdateError('The update could not be installed', String(error?.message ?? error));
+			return;
+		}
+		buildMenu();
+		app.quit();
+		return;
+	}
+	try {
+		fs.chmodSync(update.path, 0o755);
+		fs.renameSync(update.path, update.app ?? process.env.APPIMAGE);
+	} catch (error) {
+		readyUpdate = update;
+		buildMenu();
+		reportUpdateError('The update could not be installed', String(error?.message ?? error));
+		return;
+	}
+	buildMenu();
+	restart();
+}
+
+/**
+ * Installs a ready update as the app goes, without starting it again. The
+ * next start is the newer one. A restart chosen in the dialog does not come
+ * here: `installAndRestart` has replaced the file or started the installer
+ * before the app exits.
+ */
+function installOnQuit() {
+	const update = readyUpdate;
+	if (!update) return;
+	readyUpdate = null;
+	try {
+		if (process.platform === 'win32') {
+			const child = spawn(update.path, ['/S'], { detached: true, stdio: 'ignore' });
+			child.on('error', () => undefined);
+			child.unref();
+		} else {
+			fs.chmodSync(update.path, 0o755);
+			fs.renameSync(update.path, update.app ?? process.env.APPIMAGE);
+		}
+	} catch {
+		// The app is going. The next start is the old one, and the check offers the update again.
 	}
 }
 
@@ -555,6 +1489,10 @@ ipcMain.handle('setup:connect', async (event, raw, headerText) => {
 	storeHeaders(parsed.headers);
 	notice = null;
 	signInOrigins.clear();
+	if (config.server !== origin && offline?.account) {
+		offline.setAccount(null);
+		delete config.offlineAccount;
+	}
 	if (answer === 'heddohon') {
 		config.server = origin;
 		pending = null;
@@ -636,6 +1574,9 @@ async function coverFor(contents, state) {
 
 /** Whether a call came from the saved server's own page, its main frame. */
 const fromSavedServer = (event) => event.senderFrame === event.sender.mainFrame && isSavedServer(event.senderFrame?.url ?? '');
+/** Whether a call came from the bundled offline Downloads page in the main window. */
+const fromOfflineUi = (event) => event.senderFrame === event.sender.mainFrame && isOfflineUi(event.senderFrame?.url ?? '');
+const fromOfflineApp = (event) => fromSavedServer(event) || fromOfflineUi(event);
 
 /*
  * The switch, kept per computer in the profile's config.json and off until
@@ -658,7 +1599,7 @@ ipcMain.handle('discord:set', (event, on) => {
  * saved server's page alone.
  */
 ipcMain.handle('output:describe', (event, label) => {
-	if (!fromSavedServer(event)) return null;
+	if (!fromOfflineApp(event)) return null;
 	return describeOutput(typeof label === 'string' ? label.slice(0, 200) : '').catch(() => null);
 });
 
@@ -712,6 +1653,80 @@ ipcMain.handle('login:submit', (event, username, password) => {
 	answerLogin.submit(username === null ? null : { username: String(username), password: String(password ?? '') });
 });
 
+/* The download's window: its version, and the way out of a download. */
+ipcMain.handle('update:state', (event) => (fromOwnPage(event, UPDATE) ? { version: updateVersion } : null));
+ipcMain.handle('update:cancel', (event) => {
+	if (fromOwnPage(event, UPDATE)) cancelDownload();
+});
+
+/* File downloads: the package's own downloads page and the saved server's Downloads tab. */
+const fromDownloadsPage = (event) => fromOwnPage(event, DOWNLOADS);
+const fromDownloadsControl = (event) => fromDownloadsPage(event) || fromSavedServer(event);
+ipcMain.handle('downloads:state', (event) => (fromDownloadsControl(event) ? downloadsPayload() : null));
+ipcMain.handle('downloads:cancel', (event, id) => {
+	if (!fromDownloadsControl(event)) return false;
+	const entry = downloads.get(Number(id));
+	if (!entry || entry.state !== 'progressing' || !entry.item) return false;
+	entry.item.cancel();
+	return true;
+});
+ipcMain.handle('downloads:open', async (event, id) => {
+	if (!fromDownloadsControl(event)) return { error: 'Not allowed.' };
+	const { file } = completedDownload(id);
+	if (!file) return { error: 'That file is no longer there.' };
+	return openDownloadPath(file);
+});
+ipcMain.handle('downloads:reveal', (event, id) => {
+	if (!fromDownloadsControl(event)) return false;
+	const { file } = completedDownload(id);
+	if (!file) return false;
+	shell.showItemInFolder(file);
+	return true;
+});
+ipcMain.handle('downloads:saveAs', (event, id) => {
+	if (!fromDownloadsControl(event)) return { error: 'Not allowed.' };
+	const { file } = completedDownload(id);
+	if (!file) return { error: 'That file is no longer there.' };
+	return { error: saveDownloadAsPath(file).error };
+});
+ipcMain.handle('downloads:chooseFolder', (event) => (fromDownloadsControl(event) ? chooseDownloadFolder() : false));
+
+/* Offline downloads, answered only to the saved server's main frame or the Downloads window. */
+ipcMain.handle('offline:identify', (event, raw) => {
+	if (!fromOfflineApp(event) || !offline) return null;
+	const state = offline.setAccount(raw);
+	if (state.account) {
+		config.offlineAccount = state.account;
+		saveConfig();
+	} else if (config.offlineAccount) {
+		delete config.offlineAccount;
+		saveConfig();
+	}
+	return state;
+});
+ipcMain.handle('offline:state', (event) => (fromOfflineApp(event) && offline ? offline.state() : null));
+ipcMain.handle('offline:download', (event, raw) => (fromSavedServer(event) && offline ? offline.download(raw) : { error: 'Not allowed.' }));
+ipcMain.handle('offline:remove', (event, id) =>
+	fromOfflineApp(event) && offline ? offline.remove(typeof id === 'string' ? id : '') : { error: 'Not allowed.' }
+);
+ipcMain.handle('offline:cancel', (event, id) => (fromOfflineApp(event) && offline ? offline.cancel(typeof id === 'string' ? id : '') : false));
+ipcMain.handle('offline:openLibrary', (event) => {
+	if (!fromSavedServer(event)) return false;
+	showDownloads();
+	return true;
+});
+ipcMain.handle('offline:openOfflineMode', (event) => (fromSavedServer(event) ? showOfflineLibrary() : false));
+ipcMain.handle('offline:reconnect', (event) => {
+	if (!(fromDownloadsPage(event) || fromOfflineApp(event)) || !config.server) return false;
+	void win?.loadURL(config.server);
+	return true;
+});
+ipcMain.handle('offline:pageState', (event) => (fromDownloadsPage(event) && offline ? offline.state() : null));
+ipcMain.handle('offline:pageRemove', (event, id) =>
+	fromDownloadsPage(event) && offline ? offline.remove(typeof id === 'string' ? id : '') : { error: 'Not allowed.' }
+);
+ipcMain.handle('offline:pageCancel', (event, id) => (fromDownloadsPage(event) && offline ? offline.cancel(typeof id === 'string' ? id : '') : false));
+
 if (!app.requestSingleInstanceLock()) {
 	app.quit();
 } else {
@@ -736,6 +1751,16 @@ if (!app.requestSingleInstanceLock()) {
 		// A stored address that is no longer one is asked for again.
 		if (config.server && originOf(config.server) !== config.server) delete config.server;
 		headers = loadHeaders();
+		offline = new OfflineLibrary({
+			root: path.join(app.getPath('userData'), 'offline'),
+			getBaseUrl: () => config.server ?? null,
+			fetch: (url, init) => session.defaultSession.fetch(url, init),
+			getHeaders: () => headers,
+			onChange: (state) => broadcastOfflineState(state)
+		});
+		if (config.offlineAccount) offline.setAccount(config.offlineAccount);
+		protocol.handle('heddohon-media', handleOfflineMedia);
+		protocol.handle('heddohon-offline', handleOfflineUi);
 
 		/*
 		 * Electron has no prompt of its own: what is granted here is granted
@@ -750,6 +1775,9 @@ if (!app.requestSingleInstanceLock()) {
 		session.defaultSession.setPermissionCheckHandler(
 			(contents, permission) => (permission === 'media' || ALLOWED_PERMISSIONS.has(permission)) && onServer(contents)
 		);
+
+		// Only downloads the saved server's own page starts use the remembered folder.
+		session.defaultSession.on('will-download', handleDownload);
 
 		// The headers go to the server's origin and nowhere else: not to a sign-in page, and not to a site a page loads from.
 		session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
@@ -781,4 +1809,8 @@ if (!app.requestSingleInstanceLock()) {
 		event.preventDefault();
 		void Promise.race([presence.stop(), new Promise((resolve) => setTimeout(resolve, 1000))]).finally(() => app.quit());
 	});
+
+	// A downloaded update waits for the app to go. A restart chosen in the dialog
+	// has already replaced the file or started the installer, and left nothing here.
+	app.on('will-quit', () => installOnQuit());
 }

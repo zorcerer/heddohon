@@ -1,12 +1,11 @@
 /*
- * Terminal, the default theme.
+ * Terminal, one of the four themes.
  *
- * Flat panes on hairlines over a near-black ground, set in JetBrains Mono,
- * with a dot grid behind the page. It has no glass: every pane is opaque and
- * blurs nothing behind it, so the rules in `app.css` about animating around
- * `backdrop-filter` have nothing to guard on a pane in this theme. Liquid and Paper
- * are unchanged by this file; every rule in it is under
- * `[data-theme='terminal']`.
+ * A modern terminal workspace: opaque matte plates with soft rounded corners,
+ * 1px hairline borders and quiet shadows. Geist carries the interface, with
+ * JetBrains Mono reserved for figures, paths and command-line details. Neutral
+ * surfaces carry the layout; the accent marks focus, active controls and the
+ * current track, and nothing glows, blurs or blooms.
  *
  * The accent is the artwork's hue, as in Liquid, or one of six fixed colours
  * (`[data-accent]`, from Settings). The artwork otherwise shows only where it
@@ -103,61 +102,97 @@
 :root[data-theme='terminal'] {
 	/*
 	 * A ground a step darker than Liquid's, and panes one step above it: with
-	 * no blur and no wash, a pane is told from the page by its hairline and by
+	 * no blur and no wash, a pane is told from the page by its border and by
 	 * that one step.
 	 */
 	--bg-base: #08090a;
 	--bg-sunken: #060708;
-	--bg-surface: #0d0e10;
-	--bg-raised: #14161a;
-	--bg-hover: #1b1e22;
-	--bg-active: #23272c;
+	--bg-surface: #111318;
+	--bg-raised: #191d24;
+	--bg-hover: #222731;
+	--bg-active: #2b323d;
 
-	/* Three text tones. The faint one holds 4.6:1 on a pane. */
-	--text-strong: #e6e8ea;
-	--text-default: #b9bdc2;
-	--text-muted: #8a9097;
-	--text-faint: #7c828a;
+	/* Four text roles on one cool graphite ramp. The ordinary tones keep the
+	   panel palette. Every raised variant also serves the fixed-accent and
+	   artwork selected surfaces, alongside the neutral raised controls. */
+	--text-strong: #edf0f4;
+	--text-default: #c2c7d0;
+	--text-muted: #949ba8;
+	--text-faint: #858c99;
+	--text-strong-raised: #edf0f4;
+	--text-default-raised: #c2c7d0;
+	--text-muted-raised: #9ea4b0;
+	--text-faint-raised: #9fa4ae;
 
-	--border-hairline: #1d2024;
-	--border-strong: #2a2e33;
+	--border-hairline: #252a33;
+	--border-strong: #363e4a;
 
-	/* The artwork's hue, by the formula and the limits Liquid uses; see the
-	   note on a derived accent in `app.css`. `[data-accent]` below replaces it. */
+	/* The artwork fill keeps Terminal's original 70% and 80% lightnesses.
+	   Independent text rules serve the panel and raised controls. Raised text
+	   also holds on the selected surface made from the same artwork fill. Fixed
+	   accents below replace both the fills and the text tokens. */
 	--accent: hsl(var(--art-h) min(calc(var(--art-s) + 14%), 52%) 70%);
 	--accent-strong: hsl(var(--art-h) min(calc(var(--art-s) + 18%), 56%) 80%);
 	--accent-quiet: hsl(var(--art-h) min(calc(var(--art-s) + 6%), 44%) 30%);
+	--accent-text-l: 70%;
+	--accent-text: hsl(var(--art-h) min(calc(var(--art-s) + 14%), 52%) var(--accent-text-l));
+	--accent-text-raised-l: 72%;
+	--accent-text-raised: hsl(var(--art-h) min(calc(var(--art-s) + 14%), 52%) var(--accent-text-raised-l));
+	/* Quiet washes are mixed with the scheme's own surfaces, so a file-based
+	   scheme inherits them without a second palette. Selected surfaces are a
+	   step stronger than a wash and stay distinct from the neutral hover. Their
+	   text derivations target 4.6:1 to leave room for channel rounding. */
+	--accent-wash: color-mix(in srgb, var(--accent) 8%, var(--bg-surface));
+	--accent-selected: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
+	/* Favourite and listening indicators are signals, not destructive actions. */
+	--favourite: var(--accent-text);
+	--favourite-raised: var(--accent-text-raised);
+	--live: var(--positive);
+	--live-raised: var(--positive-raised);
+	/* The installed status bar reads this token. Light schemes use an ink
+	   scrim because their status icons stay white. */
+	--status-scrim: var(--bg-surface);
 	--accent-contrast: #0a0b0c;
 
 	--positive: #8ff0a4;
 	--danger: #ff8b8b;
+	--positive-raised: #8ff0a4;
+	--danger-raised: #ff8b8b;
 	--highres: var(--accent-strong);
 
-	/* A pane is level with the page, so nothing casts a shadow. Written as a
-	   shadow of no size, since the tokens are used inside shadow lists. */
-	--shadow-mid: 0 0 0 0 transparent;
-	--shadow-high: 0 0 0 0 transparent;
-	--float-shadow: 0 0 0 0 transparent;
+	/* Floating panels sit a little off the page: a tight contact shadow and a
+	   wide, soft one, never a coloured bloom. */
+	--shadow-mid: 0 6px 18px -12px rgb(0 0 0 / 0.7);
+	--shadow-high: 0 18px 44px -24px rgb(0 0 0 / 0.85);
+	--float-shadow:
+		0 14px 36px -24px rgb(0 0 0 / 0.85),
+		0 2px 8px -5px rgb(0 0 0 / 0.5);
 
-	/* The glass tokens, set to what an opaque pane is. */
+	/* The glass tokens, set to what an opaque matte panel is. */
 	--glass-base: 100%;
 	--glass-tint: 0%;
 	--glass-blur: none;
 	--glass-blur-deep: none;
 	--glass-base-deep: 100%;
-	--glass-edge: var(--border-strong);
+	--glass-edge: var(--border-hairline);
 	--glass-sheen: transparent;
-	--control-face: transparent;
+	/* Panels, cards and controls keep their established neutral tones. The
+	   owned chips use the sunken tone below, and the current row uses the
+	   accent-selected surface instead of another grey rectangle. */
+	--control-face: var(--bg-raised);
 	--control-blur: none;
 	--field-face: var(--bg-sunken);
 	--field-face-focus: var(--bg-raised);
 	--field-blur: none;
 	--field-edge: var(--border-strong);
-	/* On an opaque pane the secondary tones are the ordinary ones. */
+	/* On an opaque panel the secondary tones are the ordinary ones. */
 	--text-muted-through: var(--text-muted);
 	--text-faint-through: var(--text-faint);
 
-	/* Hover and selection change the colour of the text and nothing around it. */
+	/*
+	 * Hover and active states change colour and surface only. There is no
+	 * text shade and no glow: the accent marks a control without lighting it.
+	 */
 	--text-shade: none;
 	--glow-color: var(--text-strong);
 	--glow-text: none;
@@ -166,21 +201,20 @@
 
 	--display-weight: 600;
 	--display-tracking: -0.02em;
+	--font-mono: 'Heddohon Terminal', 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
 
-	/* One radius for panes, cards and covers, and a smaller one for what sits
-	   inside them. Nothing is a pill. */
-	--r-xl: 0.375rem;
-	--r-lg: 0.375rem;
-	--r-md: 0.375rem;
-	--r-sm: 0.25rem;
-	--r-pill: 0.1875rem;
+	/* A nested radius scale: 14px panels, 12px cards, 8px controls, pills. */
+	--r-xl: 0.875rem;
+	--r-lg: 0.75rem;
+	--r-md: 0.5rem;
+	--r-sm: 0.5rem;
+	--r-pill: 999px;
 
 	/*
-	 * Motion. Hover answers in 90ms: with no glow to fade up, a slow change of
-	 * colour reads as lag. Nothing overshoots, so the spring is the settling
-	 * curve.
+	 * Motion. Hover answers in 140ms with the standard easing; nothing
+	 * overshoots, so the spring is the settling curve.
 	 */
-	--dur-hover: 90ms;
+	--dur-hover: 140ms;
 	--ease-spring: var(--ease-out);
 
 	/*
@@ -214,7 +248,8 @@
  * The fixed accents. Each sets the three accent tokens outright, at more
  * chroma than the artwork formula allows: the formula has to stay legible for
  * any cover, and these six are known. The lowest contrast under the dark
- * label is rose at 9.9:1.
+ * label is rose at 9.9:1. Each block also sets `--accent-text` for the panel
+ * and `--accent-text-raised` for raised controls, derived independently.
  *
  * `--art-*` follow, for whatever else reads the room's hue. `artwork.ts`
  * writes them on the root as inline styles, which only `!important` in a
@@ -224,6 +259,8 @@
 	--accent: #8ff0a4;
 	--accent-strong: #b9f7c6;
 	--accent-quiet: #1f4a2b;
+	--accent-text: #8ff0a4;
+	--accent-text-raised: #8ff0a4;
 	--art-h: 133 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -233,6 +270,8 @@
 	--accent: #ffb454;
 	--accent-strong: #ffcb87;
 	--accent-quiet: #5a3a10;
+	--accent-text: #ffb454;
+	--accent-text-raised: #ffb454;
 	--art-h: 34 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -242,6 +281,8 @@
 	--accent: #7ad7ff;
 	--accent-strong: #aee6ff;
 	--accent-quiet: #164458;
+	--accent-text: #7ad7ff;
+	--accent-text-raised: #7ad7ff;
 	--art-h: 198 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -251,6 +292,8 @@
 	--accent: #c0a8ff;
 	--accent-strong: #d9caff;
 	--accent-quiet: #3a2c66;
+	--accent-text: #c0a8ff;
+	--accent-text-raised: #c0a8ff;
 	--art-h: 256 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -260,6 +303,8 @@
 	--accent: #ff9db5;
 	--accent-strong: #ffc0ce;
 	--accent-quiet: #5c2434;
+	--accent-text: #ff9db5;
+	--accent-text-raised: #ff9db5;
 	--art-h: 345 !important;
 	--art-s: 40% !important;
 	--art-l: 52% !important;
@@ -269,6 +314,8 @@
 	--accent: #e6e8ea;
 	--accent-strong: #ffffff;
 	--accent-quiet: #3a3e44;
+	--accent-text: #e6e8ea;
+	--accent-text-raised: #e6e8ea;
 	--art-h: 210 !important;
 	--art-s: 0% !important;
 	--art-l: 60% !important;
@@ -280,8 +327,8 @@
  */
 [data-theme='terminal'][data-font='manrope'],
 [data-theme='terminal'] [data-font='manrope'] {
-	--font-display: 'Heddohon Terminal', 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
-	--font-ui: 'Heddohon Terminal', 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
+	--font-display: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-ui: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 /* ── The page ────────────────────────────────────────────────────────────── */
@@ -296,8 +343,8 @@
 }
 
 /*
- * Headlines at a size a mono face holds: at the 52px Manrope takes, a long
- * album title in a fixed-width face ran to five lines.
+ * Headlines at a size the interface face holds: at the 52px Manrope takes, a
+ * long album title ran to five lines in the old fixed-width face.
  */
 :root[data-theme='terminal'] h1 {
 	font-size: clamp(1.5rem, 1.15rem + 1.2vw, 2.125rem);
@@ -309,8 +356,8 @@
 }
 
 [data-theme='terminal'] ::selection {
-	background: var(--accent);
-	color: var(--accent-contrast);
+	background: var(--accent-selected);
+	color: var(--text-strong-raised);
 }
 
 /* The room: the ground and the dot grid. The artwork's pools are not drawn. */
@@ -324,11 +371,11 @@
 	display: none;
 }
 
-/* ── Panes ───────────────────────────────────────────────────────────────── */
+/* ── Panels ──────────────────────────────────────────────────────────────── */
 
 /*
- * A pane: opaque, one step above the ground. `.hh-glass` keeps its name, and
- * in this theme it is not glass.
+ * A panel: opaque matte, one step above the ground, with no image and no
+ * blur. `.hh-glass` keeps its name, and in this theme it is not glass.
  */
 [data-theme='terminal'] .hh-glass {
 	background-color: var(--bg-surface);
@@ -338,13 +385,12 @@
 }
 
 /*
- * The rail and the player carry the grid too, so it reads as one field behind
- * all three columns. Their two tint layers are not painted: the wash they
- * cross-fade is Liquid's.
+ * The rail and the player carry no tint wash. Their two cross-fade layers are
+ * not painted: that wash is Liquid's.
  */
 [data-theme='terminal'] .hh-tint-morph {
-	background-image: var(--dots);
-	background-size: var(--dots-size);
+	background-color: var(--bg-surface);
+	background-image: none;
 	transition: none;
 }
 
@@ -353,85 +399,43 @@
 	display: none;
 }
 
-[data-theme='terminal'] .hh-float,
-[data-theme='terminal'] .hh-card {
-	box-shadow: none;
-}
-
 /* ── Controls ────────────────────────────────────────────────────────────── */
 
 /*
- * A button is its label between brackets, in the text colour, with no face
- * and no edge. The closing bracket is the `::after` that draws the press
- * ripple in the other themes; here a press changes the ground under the
- * label, on the frame it lands.
+ * Keys use the same matte surface as the panels, with a neutral hover step and
+ * an accent only for keyboard focus. The shared press ripple and ring are
+ * disabled: they are Liquid's effects, not part of this theme.
  */
 [data-theme='terminal'] .hh-button {
-	gap: 0.4rem;
-	padding: 0.5rem 0.125rem;
-	border: 0;
-	background: none;
-	-webkit-backdrop-filter: none;
-	backdrop-filter: none;
-	color: var(--text-strong);
-	font-weight: 400;
-	text-transform: lowercase;
-	box-shadow: none;
-}
-
-[data-theme='terminal'] .hh-button::before,
-[data-theme='terminal'] .hh-button::after {
-	position: static;
-	inset: auto;
-	background: none;
-	color: var(--text-faint);
-	transition: color var(--transition);
-}
-
-/*
- * With an empty alternative text, so the brackets are drawn and not read: as
- * plain generated content they were part of the button's name, "[Install]"
- * to a screen reader. The first declaration is for a browser without the
- * syntax (Safari before 17.4), which draws them and reads them.
- */
-[data-theme='terminal'] .hh-button::before {
-	content: '[';
-	content: '[' / '';
+	border-color: var(--border-strong);
+	border-radius: var(--r-sm);
+	background: var(--bg-raised);
+	color: var(--text-default-raised);
+	transition:
+		background-color var(--transition),
+		border-color var(--transition),
+		color var(--transition);
 }
 
 [data-theme='terminal'] .hh-button::after {
-	content: ']';
-	content: ']' / '';
+	content: none;
 }
 
-/*
- * The brackets sit against what they hold, `[shuffle]` as a terminal's own
- * dialogs write it. The button's 0.4rem gap put a space inside each bracket,
- * on top of the space the face leaves inside `[` and `]` in their cells. An
- * icon after `[` keeps the padding of its own box. `FavouriteButton` draws its
- * own brackets and does the same.
- */
-[data-theme='terminal'] .hh-button::before {
-	margin-right: -0.35rem;
+[data-theme='terminal'] .hh-button:hover {
+	border-color: var(--text-faint-raised);
+	background: var(--bg-hover);
+	color: var(--text-strong-raised);
 }
 
-[data-theme='terminal'] .hh-button::after {
-	margin-left: -0.35rem;
-}
-
-[data-theme='terminal'] .hh-button:hover,
 [data-theme='terminal'] .hh-button:focus-visible {
-	color: var(--accent);
-	box-shadow: none;
-}
-
-[data-theme='terminal'] .hh-button:hover::before,
-[data-theme='terminal'] .hh-button:hover::after {
-	color: var(--accent);
+	border-color: var(--accent);
+	color: var(--text-strong-raised);
 }
 
 [data-theme='terminal'] .hh-button:active {
-	background: var(--bg-hover);
+	border-color: var(--text-faint-raised);
+	background: var(--bg-active);
+	color: var(--text-strong-raised);
 }
 
 [data-theme='terminal'] .hh-button.pressed {
@@ -444,55 +448,63 @@
 	transition: none;
 }
 
-/* The one filled key on a page: the accent, with the label in the dark tone. */
-[data-theme='terminal'] .hh-button--primary {
-	padding: 0.5rem 1rem;
-	background: var(--accent);
+[data-theme='terminal'] .hh-button--primary,
+[data-theme='terminal'] .hh-button--primary:hover,
+[data-theme='terminal'] .hh-button--primary:focus-visible,
+[data-theme='terminal'] .hh-button--primary:active {
+	border-color: var(--accent);
 	color: var(--accent-contrast);
-	font-weight: 600;
 }
 
-[data-theme='terminal'] .hh-button--primary::before,
-[data-theme='terminal'] .hh-button--primary::after {
-	content: none;
+[data-theme='terminal'] .hh-button--primary {
+	background: var(--accent);
 }
 
 [data-theme='terminal'] .hh-button--primary:hover,
 [data-theme='terminal'] .hh-button--primary:focus-visible,
 [data-theme='terminal'] .hh-button--primary:active {
+	border-color: var(--accent-strong);
 	background: var(--accent-strong);
-	color: var(--accent-contrast);
 }
 
-[data-theme='terminal'] .hh-eyebrow {
-	font-family: var(--font-mono);
-	text-transform: lowercase;
+[data-theme='terminal'] .hh-input {
+	border-color: var(--border-strong);
+	border-radius: var(--r-sm);
+	color: var(--text-strong-raised);
 }
 
-/* ── Motion ──────────────────────────────────────────────────────────────── */
-
-/*
- * A dialog fades in in the hover length, and its content does not rise into
- * it. Opacity alone: growing it from 97 percent was tried, and the popup of
- * who is listening, which places itself against its pill as it opens, measured
- * itself small and sat 2px off the pill's corner.
- */
-[data-theme='terminal'] dialog[open] {
-	animation-duration: var(--dur-hover);
+[data-theme='terminal'] .hh-input::placeholder {
+	color: var(--text-faint-raised);
 }
 
-[data-theme='terminal'] dialog[open] > * {
-	animation: none;
+[data-theme='terminal'] .hh-input:focus {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-/* The page behind a dialog is dimmed and left sharp. */
+/* A dialog is a matte panel too, over a dimmed, sharp page. */
 :root[data-theme='terminal'] dialog::backdrop {
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
 	background: rgb(0 0 0 / 0.62);
 }
 
-/* The cover flying to the dock on a phone casts no shadow on the way. */
-[data-theme='terminal'] .hh-cover-ghost {
-	box-shadow: none;
+/* A MediaCard is a raised reading surface, not another control. Keep its edge
+   inside the box so the shelf's measurements do not change. */
+:root[data-theme='terminal'] a.hh-media-card {
+	background-color: var(--bg-raised);
+	box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+
+:root[data-theme='terminal'] a.hh-media-card .title {
+	color: var(--text-strong-raised);
+}
+
+:root[data-theme='terminal'] a.hh-media-card .subtitle {
+	color: var(--text-muted-raised);
+}
+
+:root[data-theme='terminal'] a.hh-media-card:hover .title,
+:root[data-theme='terminal'] a.hh-media-card:focus-visible .title {
+	color: var(--accent-text-raised);
 }

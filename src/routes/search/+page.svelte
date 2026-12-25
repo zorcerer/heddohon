@@ -7,12 +7,17 @@
 	import MediaCard from '#lib/components/MediaCard.svelte';
 	import MediaGrid from '#lib/components/MediaGrid.svelte';
 	import SectionHeader from '#lib/components/SectionHeader.svelte';
+	import ListHeader from '#lib/components/ListHeader.svelte';
 	import TrackList from '#lib/components/TrackList.svelte';
 	import { playContainer } from '#lib/client/actions.ts';
+	import { player } from '#lib/client/player.svelte.ts';
 	import type { PageData } from './$types';
 	import Rise from '#lib/components/Rise.svelte';
 
 	let { data }: { data: PageData } = $props();
+
+	/** Typing waits this long after the last key, as the artists filter does. */
+	const DEBOUNCE_MS = 280;
 
 	let value = $state(untrack(() => data.query));
 	let input = $state<HTMLInputElement | null>(null);
@@ -25,8 +30,13 @@
 	// moved on while they loaded, and writing the older query back would drop
 	// what was typed since.
 	$effect(() => {
-		if (data.query !== sent) value = sent = data.query;
+		if (data.query === sent) return;
+		clearTimer();
+		value = sent = data.query;
 	});
+
+	// Leaving the page drops a pending search so it cannot pull the next page back here.
+	$effect(() => () => clearTimer());
 
 	/** Typed but not yet answered: the results on screen are for an older query. */
 	const searching = $derived(value.trim().length >= 2 && value.trim() !== data.query);
@@ -35,21 +45,52 @@
 		input?.focus();
 	});
 
-	/** Debounced, so typing does not send a request per character, and pushed through the URL, so back/forward move between searches. */
+	function clearTimer() {
+		if (!timer) return;
+		clearTimeout(timer);
+		timer = null;
+	}
+
+	/**
+	 * Debounced, so typing does not send a request per character, and pushed
+	 * through the URL, so back/forward move between searches. A newer query
+	 * supersedes a navigation still in flight.
+	 */
+	function send(query: string) {
+		clearTimer();
+		const next = query.trim();
+		if (next === sent) return;
+		sent = next;
+		const target = next ? `/search?q=${encodeURIComponent(next)}` : '/search';
+		void goto(target, { reset: false, replace: true });
+	}
+
 	function onInput() {
-		if (timer) clearTimeout(timer);
+		clearTimer();
 		const next = value;
-		timer = setTimeout(() => {
-			sent = next.trim();
-			const target = sent ? `/search?q=${encodeURIComponent(sent)}` : '/search';
-			void goto(target, { reset: false, replace: true });
-		}, 1000);
+		timer = setTimeout(() => send(next), DEBOUNCE_MS);
+	}
+
+	function onKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.isComposing) return;
+		event.preventDefault();
+		send(value);
 	}
 
 	const { songs, albums, artists } = $derived(data.results);
 	const nothing = $derived(
 		data.searched && songs.length === 0 && albums.length === 0 && artists.length === 0
 	);
+	const counts = $derived({ songs: songs.length, albums: albums.length, artists: artists.length });
+	const total = $derived(counts.songs + counts.albums + counts.artists);
+	let kind = $state<'all' | 'songs' | 'albums' | 'artists'>('all');
+	const kinds = $derived([
+		{ value: 'all' as const, label: 'All', count: total },
+		{ value: 'songs' as const, label: 'Tracks', count: counts.songs },
+		{ value: 'albums' as const, label: 'Albums', count: counts.albums },
+		{ value: 'artists' as const, label: 'Artists', count: counts.artists }
+	]);
+	const show = (which: 'songs' | 'albums' | 'artists') => kind === 'all' ? counts[which] > 0 : kind === which;
 </script>
 
 <svelte:head>
@@ -57,12 +98,14 @@
 </svelte:head>
 
 <div class="page">
+	<h1 class="hh-visually-hidden">Search</h1>
 	<div class="searchbox">
 		<Icon name="search" size={19} />
 		<input
 			bind:this={input}
 			bind:value
 			oninput={onInput}
+			onkeydown={onKeydown}
 			type="search"
 			placeholder="Search albums, artists and tracks"
 			aria-label="Search your library"
@@ -98,9 +141,44 @@
 	{:else if nothing}
 		<p class="hint hh-muted">Nothing matched “{data.query}”.</p>
 	{:else}
-		{#if artists.length > 0}
+		<ListHeader
+			title="Results"
+			level={2}
+			count={`${total.toLocaleString()} ${total === 1 ? 'result' : 'results'}`}
+		>
+			{#snippet actions()}
+				{#if songs.length > 0}
+					<button class="hh-button hh-button--primary" onclick={() => void player.playNow(songs)}>
+						<Icon name="play" size={16} />
+						Play all
+					</button>
+					<button class="hh-button" onclick={() => void player.playShuffled(songs)}>
+						<Icon name="shuffle" size={16} />
+						Shuffle
+					</button>
+				{/if}
+			{/snippet}
+			{#snippet toolbar()}
+				<div class="filters" role="group" aria-label="Result types">
+					{#each kinds.filter((entry) => entry.count > 0 || entry.value === 'all') as entry (entry.value)}
+						<button
+							class="filter"
+							class:active={kind === entry.value}
+							type="button"
+							aria-pressed={kind === entry.value}
+							onclick={() => (kind = entry.value)}
+						>
+							{entry.label}
+							<span class="hh-numeric">{entry.count}</span>
+						</button>
+					{/each}
+				</div>
+			{/snippet}
+		</ListHeader>
+
+		{#if artists.length > 0 && show('artists')}
 			<section>
-				<SectionHeader title="Artists" />
+				<SectionHeader title="Artists" count={artists.length} />
 				<MediaGrid density="compact">
 					{#each artists as artist (artist.id)}
 						<MediaCard
@@ -115,9 +193,9 @@
 			</section>
 		{/if}
 
-		{#if albums.length > 0}
+		{#if albums.length > 0 && show('albums')}
 			<section>
-				<SectionHeader title="Albums" />
+				<SectionHeader title="Albums" count={albums.length} />
 				<MediaGrid density={data.settings.gridSize}>
 					{#each albums as album (album.id)}
 						<MediaCard
@@ -125,8 +203,8 @@
 							title={albumTitle(album)}
 							subtitle={[album.artist, album.year].filter(Boolean).join(' · ')}
 							coverArt={album.coverArt}
-					transitionId={album.id}
-					album={album}
+							transitionId={album.id}
+							album={album}
 							onplay={() => playContainer('album', album.id)}
 						/>
 					{/each}
@@ -134,9 +212,9 @@
 			</section>
 		{/if}
 
-		{#if songs.length > 0}
+		{#if songs.length > 0 && show('songs')}
 			<section>
-				<SectionHeader title="Tracks" />
+				<SectionHeader title="Tracks" count={songs.length} />
 				<TrackList {songs} variant="artwork" showAlbum />
 			</section>
 		{/if}
@@ -246,6 +324,45 @@
 
 	.hint {
 		padding: var(--space-6) 0;
+	}
+
+	.filters {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1);
+	}
+
+	.filter {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45ch;
+		padding: 0.3rem 0.75rem;
+		border: 1px solid var(--border-hairline);
+		border-radius: var(--r-pill);
+		background: var(--control-face);
+		color: var(--text-muted-through);
+		font-size: 0.8125rem;
+		font-weight: 500;
+	}
+
+	.filter .hh-numeric {
+		color: var(--text-muted-through);
+		font-size: 0.75rem;
+	}
+
+	.filter:hover {
+		color: var(--text-strong);
+		border-color: var(--border-strong);
+	}
+
+	.filter.active {
+		background: var(--accent-selected, var(--accent));
+		border-color: var(--accent);
+		color: var(--accent-text-raised, var(--accent-contrast));
+	}
+
+	.filter.active .hh-numeric {
+		color: inherit;
 	}
 
 </style>

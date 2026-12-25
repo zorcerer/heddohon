@@ -274,6 +274,31 @@ describe('signing in', () => {
 		assert.ok(!client.cookies.has('heddohon_session'));
 	});
 
+	test('a refused Subsonic sign-in says how a Navidrome SSO account sets a password', async () => {
+		const response = await new Client(app.url).signIn({
+			username: 'testuser',
+			password: 'wrong',
+			backend: 'subsonic'
+		});
+		assert.equal(response.status, 401);
+		assert.match(
+			await response.text(),
+			/If this Navidrome account signs in through an SSO login, set a password on the account's page in Navidrome first\./
+		);
+	});
+
+	test('a refused Jellyfin sign-in keeps the plain refusal', async () => {
+		const response = await new Client(app.url).signIn({
+			username: 'jfuser',
+			password: 'wrong',
+			backend: 'jellyfin'
+		});
+		assert.equal(response.status, 401);
+		const html = await response.text();
+		assert.match(html, /That username and password were not accepted by the music server\./);
+		assert.doesNotMatch(html, /Navidrome account signs in through an SSO login/);
+	});
+
 	test('a `next` pointing off-site lands on the home page', async () => {
 		const client = new Client(app.url);
 		const response = await client.signIn({
@@ -352,6 +377,13 @@ describe('settings', () => {
 		await user.json('/api/settings', 'PATCH', { installCardDismissed: false });
 	});
 
+	test('the volume is not an account setting', async () => {
+		const before = await (await user.request('/api/settings')).json();
+		assert.equal('volume' in before, false);
+		const saved = await (await user.json('/api/settings', 'PATCH', { volume: 0.2 })).json();
+		assert.equal('volume' in saved, false);
+	});
+
 	test('a saved theme is in the first byte of HTML', async () => {
 		await user.json('/api/settings', 'PATCH', { theme: 'light' });
 		const { html } = await user.page('/albums');
@@ -361,7 +393,11 @@ describe('settings', () => {
 
 	test('Terminal\'s scheme, accent, dot grid and player artwork are each one of those offered, and are in the first byte of the page', async () => {
 		const fresh = await (await user.json('/api/settings', 'PATCH', {})).json();
-		assert.deepEqual([fresh.scheme, fresh.accent, fresh.dots, fresh.playerArt], ['heddohon', 'artwork', 'faint', 'scanlines']);
+		assert.deepEqual([fresh.scheme, fresh.accent, fresh.dots, fresh.playerArt], ['heddohon', 'artwork', 'faint', 'plain']);
+		assert.deepEqual(
+			[fresh.uiScale, fresh.font, fresh.gridSize, fresh.defaultAlbumSort, fresh.showQualityBadge],
+			['100', 'manrope', 'compact', 'recentlyAdded', true]
+		);
 		try {
 			const saved = await (
 				await user.json('/api/settings', 'PATCH', { theme: 'terminal', scheme: 'tokyo-night', accent: 'green', dots: 'off', playerArt: 'duotone' })
@@ -371,6 +407,12 @@ describe('settings', () => {
 			assert.match(html, /<html[^>]* data-theme="terminal" data-scheme="tokyo-night" data-accent="green" data-dots="off" data-art="duotone"/);
 			// The bar a phone draws around the page is the scheme's ground.
 			assert.match(html, /name="theme-color" content="#1a1b26"/);
+			// Terminal's own turned light (#386), with its pale ground.
+			assert.equal((await (await user.json('/api/settings', 'PATCH', { scheme: 'heddohon-light' })).json()).scheme, 'heddohon-light');
+			const light = (await user.page('/albums')).html;
+			assert.match(light, /<html[^>]* data-scheme="heddohon-light"/);
+			assert.match(light, /name="theme-color" content="#f4f5f6"/);
+			await user.json('/api/settings', 'PATCH', { scheme: 'tokyo-night' });
 
 			const bogus = await (
 				await user.json('/api/settings', 'PATCH', { scheme: '"><script>alert(3)</script>', accent: '"><script>alert(1)</script>', dots: '#fff', playerArt: '"><script>alert(2)</script>' })
@@ -385,25 +427,25 @@ describe('settings', () => {
 		}
 	});
 
-	test('Phosphor is offered, takes the accent, and is in the first byte of the page with its ground', async () => {
+	test('Glitch is offered, takes the accent, and is in the first byte of the page with its ground', async () => {
 		try {
-			const saved = await (await user.json('/api/settings', 'PATCH', { theme: 'phosphor', accent: 'amber' })).json();
-			assert.deepEqual([saved.theme, saved.accent], ['phosphor', 'amber']);
+			const saved = await (await user.json('/api/settings', 'PATCH', { theme: 'glitch', accent: 'amber' })).json();
+			assert.deepEqual([saved.theme, saved.accent], ['glitch', 'amber']);
 			const { html } = await user.page('/albums');
-			assert.match(html, /<html[^>]* data-theme="phosphor"[^>]* data-accent="amber"/);
-			assert.match(html, /name="theme-color" content="#0a0b0c"/);
-			assert.match(html, /rel="manifest" href="\/manifest\.webmanifest\?theme=phosphor"/);
-			const manifest = await (await fetch(`${app.url}/manifest.webmanifest?theme=phosphor`)).json();
-			assert.deepEqual([manifest.theme_color, manifest.background_color], ['#0a0b0c', '#0a0b0c']);
+			assert.match(html, /<html[^>]* data-theme="glitch"[^>]* data-accent="amber"/);
+			assert.match(html, /name="theme-color" content="#05060a"/);
+			assert.match(html, /rel="manifest" href="\/manifest\.webmanifest\?theme=glitch"/);
+			const manifest = await (await fetch(`${app.url}/manifest.webmanifest?theme=glitch`)).json();
+			assert.deepEqual([manifest.theme_color, manifest.background_color], ['#05060a', '#05060a']);
 		} finally {
 			await user.json('/api/settings', 'PATCH', { theme: 'dark', accent: 'artwork' });
 		}
 
-		const phosphor = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_DEFAULT_THEME: 'Phosphor' } });
+		const glitch = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_DEFAULT_THEME: 'Glitch' } });
 		try {
-			assert.match((await new Client(phosphor.url).page('/login')).html, /data-theme="phosphor"/);
+			assert.match((await new Client(glitch.url).page('/login')).html, /data-theme="glitch"/);
 		} finally {
-			await phosphor.stop();
+			await glitch.stop();
 		}
 	});
 
@@ -413,25 +455,25 @@ describe('settings', () => {
 			return [manifest.theme_color, manifest.background_color];
 		};
 		// Without the variable, which the harness otherwise sets.
-		const terminal = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_DEFAULT_THEME: '' } });
+		const defaulted = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_DEFAULT_THEME: '' } });
 		try {
-			assert.match((await new Client(terminal.url).page('/login')).html, /data-theme="terminal"/);
-			const client = new Client(terminal.url);
+			assert.match((await new Client(defaulted.url).page('/login')).html, /data-theme="terminal"/);
+			const client = new Client(defaulted.url);
 			await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
 			assert.equal((await (await client.json('/api/settings', 'PATCH', {})).json()).theme, 'terminal');
 			const head = async () => (await client.page('/albums')).html.split('</head>')[0];
 			assert.match(await head(), /data-theme="terminal"/);
 			assert.match(await head(), /name="theme-color" content="#08090a"/);
 			assert.match(await head(), /rel="manifest" href="\/manifest\.webmanifest"/);
-			assert.deepEqual(await colours(terminal.url, ''), ['#08090a', '#08090a']);
+			assert.deepEqual(await colours(defaulted.url, ''), ['#08090a', '#08090a']);
 
 			// Another theme is asked for by name, since the manifest is fetched without a cookie.
 			await client.json('/api/settings', 'PATCH', { theme: 'dark' });
 			assert.match(await head(), /rel="manifest" href="\/manifest\.webmanifest\?theme=dark"/);
-			assert.deepEqual(await colours(terminal.url, '?theme=dark'), ['#0b0c0f', '#0b0c0f']);
-			assert.deepEqual(await colours(terminal.url, '?theme=%22%3E'), ['#08090a', '#08090a'], 'anything else is the default theme\'s');
+			assert.deepEqual(await colours(defaulted.url, '?theme=dark'), ['#0b0c0f', '#0b0c0f']);
+			assert.deepEqual(await colours(defaulted.url, '?theme=%22%3E'), ['#08090a', '#08090a'], 'anything else is the default theme\'s');
 		} finally {
-			await terminal.stop();
+			await defaulted.stop();
 		}
 
 		const paper = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_DEFAULT_THEME: 'Paper' } });
@@ -506,17 +548,17 @@ describe('settings', () => {
 
 	/*
 	 * #182, version 2: a file names the theme it colours. Liquid, Paper and
-	 * Phosphor keep their layout, glass and glow, and take the file's colours,
+	 * Glitch keep their layout, glass and glow, and take the file's colours,
 	 * checked for contrast on the surface; a ground the wrong way round for
 	 * its theme is refused, and a fixed accent is held to 4.5:1 under its label.
 	 */
-	test('a theme file colours Liquid, Paper or Phosphor, checked like a Terminal scheme', async () => {
+	test('a theme file colours Liquid, Paper or Glitch, checked like a Terminal scheme', async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), 'heddohon-e2e-themefiles-'));
 		mkdirSync(join(dataDir, 'themes'));
 		const write = (id, body) => writeFileSync(join(dataDir, 'themes', `${id}.json`), JSON.stringify({ heddohon: 2, ...body }));
 		write('harbour', { name: 'Harbour', base: 'liquid', ground: '#0d1117', raised: '#1c2128', foreground: '#f0f3f6', accent: '#58a6ff' });
 		write('linen', { name: 'Linen', base: 'paper', ground: '#f6f1e7', raised: '#fffdf8', foreground: '#1f1a14' });
-		write('amber-crt', { name: 'Amber CRT', base: 'phosphor', ground: '#0c0a06', raised: '#1a160d', foreground: '#ffd28a' });
+		write('amber-crt', { name: 'Amber CRT', base: 'glitch', ground: '#0c0a06', raised: '#1a160d', foreground: '#ffd28a' });
 		write('dark-paper', { name: 'Dark paper', base: 'paper', ground: '#101010', raised: '#202020', foreground: '#f0f0f0' });
 		write('no-base', { name: 'No base', ground: '#0d1117', raised: '#1c2128', foreground: '#f0f3f6' });
 		write('faint-text', { name: 'Faint', base: 'liquid', ground: '#0d1117', raised: '#1c2128', foreground: '#3a3f46' });
@@ -528,7 +570,7 @@ describe('settings', () => {
 			await client.page('/');
 			const output = app.output();
 			assert.match(output, /scheme-refused.*dark-paper\.json.*too dark: Paper/);
-			assert.match(output, /scheme-refused.*no-base\.json.*is not one of liquid, paper, terminal, phosphor/);
+			assert.match(output, /scheme-refused.*no-base\.json.*is not one of liquid, paper, terminal, glitch/);
 			assert.match(output, /scheme-refused.*faint-text\.json.*foreground/);
 
 			assert.equal((await (await client.json('/api/settings', 'PATCH', { theme: 'dark', scheme: 'harbour' })).json()).scheme, 'harbour');
@@ -539,7 +581,7 @@ describe('settings', () => {
 			const style = html.match(/<style id="hh-schemes">([\s\S]*?)<\/style>/)?.[1] ?? '';
 			assert.match(style, /:root\[data-theme='dark'\]\[data-scheme='harbour'\] \{\n\t--bg-base: #0d1117;/);
 			assert.match(style, /:root\[data-theme='light'\]\[data-scheme='linen'\]/);
-			assert.match(style, /:root\[data-theme='phosphor'\]\[data-scheme='amber-crt'\]/);
+			assert.match(style, /:root\[data-theme='glitch'\]\[data-scheme='amber-crt'\]/);
 			// A fixed accent sets the accent, and the cover's hue under it; one left
 			// out leaves the theme's accent, which follows the cover.
 			const harbour = style.match(/\[data-scheme='harbour'\] \{([^}]*)\}/)?.[1] ?? '';
@@ -565,7 +607,7 @@ describe('settings', () => {
 	 * format, read by what reads a file from the data directory and written
 	 * into the head of every page. The values are the ones `app.css` held
 	 * until then, Liquid's under the root's own selector, so Terminal and
-	 * Phosphor still stand on them for what they do not set.
+	 * Glitch still stand on them for what they do not set.
 	 */
 	test("Liquid's and Paper's own colours are theme files, written into the head of every page", async () => {
 		const LIQUID = `:root,
@@ -640,7 +682,7 @@ describe('settings', () => {
 			assert.match(login, /name="theme-color" content="#0b0c0f"/);
 
 			await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
-			for (const theme of ['dark', 'light', 'terminal', 'phosphor']) {
+			for (const theme of ['dark', 'light', 'terminal', 'glitch']) {
 				await client.json('/api/settings', 'PATCH', { theme });
 				const { html } = await client.page('/');
 				assert.match(html, new RegExp(`data-theme="${theme}"`));
@@ -699,14 +741,14 @@ describe('settings', () => {
 		try {
 			client.base = app.url;
 			await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
-			await client.json('/api/settings', 'PATCH', { volume: 0.5 });
+			await client.json('/api/settings', 'PATCH', { gridSize: 'compact' });
 			await app.stop({ keepData: true });
 
 			// `dark` was the one dark theme and was written with every save, so it is not a choice of Liquid.
 			storeOld('dark');
 			app = await start('terminal');
 			assert.equal(await theme(app), 'terminal');
-			assert.equal((await (await client.json('/api/settings', 'GET')).json()).volume, 0.5, 'the rest of the settings are as stored');
+			assert.equal((await (await client.json('/api/settings', 'GET')).json()).gridSize, 'compact', 'the rest of the settings are as stored');
 			// Chosen now, and stored with `dots`: it stays.
 			await client.json('/api/settings', 'PATCH', { theme: 'dark' });
 			assert.equal(await theme(app), 'dark');
@@ -866,6 +908,46 @@ describe('the home page', () => {
 			assert.match(featured, /Album 0/, explain('the latest addition is missing'));
 			// Album 0 is from 2000 in the mock.
 			assert.doesNotMatch(featured, /2000/);
+		});
+	});
+
+	/*
+	 * #386: the shelves in an order of the account's, and some hidden, with
+	 * nothing asked for what a hidden one would show.
+	 */
+	test('the shelves come in the account\'s order, and a hidden one is neither drawn nor asked for', async () => {
+		await asFreshAccount('shelves', async (client) => {
+			const fresh = await (await client.json('/api/settings', 'PATCH', {})).json();
+			assert.deepEqual(fresh.homeShelves, ['recentlyAdded', 'onRepeat', 'rediscover', 'onThisDay', 'mixes', 'newReleases', 'favourites', 'discover']);
+			assert.deepEqual(fresh.homeHidden, []);
+			let { html } = await client.page('/');
+			assert.ok(html.indexOf('>Recently added<') > 0 && html.indexOf('>Recently added<') < html.indexOf('>On repeat<'), explain('the usual order'));
+			assert.match(html, /Song 0a/, 'the favourites are shown');
+
+			// Known names alone, each once; one left out keeps its usual place after the rest.
+			const saved = await (
+				await client.json('/api/settings', 'PATCH', {
+					homeShelves: ['onRepeat', 'favourites', '__proto__', 'onRepeat', 7],
+					homeHidden: ['favourites', 'nonsense', 'favourites']
+				})
+			).json();
+			assert.deepEqual(saved.homeShelves, ['onRepeat', 'favourites', 'recentlyAdded', 'rediscover', 'onThisDay', 'mixes', 'newReleases', 'discover']);
+			assert.deepEqual(saved.homeHidden, ['favourites']);
+			// A patch of something else keeps both.
+			const kept = await (await client.json('/api/settings', 'PATCH', { gridSize: 'compact' })).json();
+			assert.deepEqual([kept.homeShelves, kept.homeHidden], [saved.homeShelves, saved.homeHidden]);
+
+			subsonic.calls.reset();
+			({ html } = await client.page('/'));
+			assert.ok(html.indexOf('>On repeat<') > 0 && html.indexOf('>On repeat<') < html.indexOf('>Recently added<'), explain('On repeat comes first'));
+			assert.doesNotMatch(html, /Song 0a/, 'the favourites are hidden');
+			assert.equal(subsonic.calls.get('getStarred2') ?? 0, 0, 'the favourites are not read');
+
+			await client.json('/api/settings', 'PATCH', { homeHidden: ['onRepeat'] });
+			({ html } = await client.page('/'));
+			assert.doesNotMatch(html, />On repeat</);
+			assert.match(html, />Recently added</);
+			assert.match(html, /Song 0a/);
 		});
 	});
 });
@@ -1417,6 +1499,12 @@ describe('playback on another browser', () => {
 			assert.equal(reported.state.title, 'Song 3a');
 			assert.equal(reported.state.playing, true);
 			assert.equal(typeof seen.now, 'number');
+
+			// A progress report that continues the position is not broadcast again; a seek is.
+			assert.equal((await desktop.json('/api/remote/state', 'POST', { peer: a.id, state: { ...state, position: 12.5 } })).status, 200);
+			await assert.rejects(b.next('peers', 300), /no peers event/);
+			assert.equal((await desktop.json('/api/remote/state', 'POST', { peer: a.id, state: { ...state, position: 100 } })).status, 200);
+			assert.equal((await b.next('peers')).peers.find((peer) => peer.id === a.id).state.position, 100);
 
 			assert.equal((await phone.json('/api/remote', 'POST', { to: a.id, command: { type: 'toggle' } })).status, 200);
 			assert.deepEqual(await a.next('command'), { type: 'toggle' });
@@ -2510,8 +2598,8 @@ describe('listening history', () => {
 
 	test('Recently played, Your listening and Recap are tabs of each other, under History on the rail', async () => {
 		// The tab open is the segment's checked radio.
-		const current = (html) => /aria-label="Listening history"[\s\S]*?aria-checked="true"[^>]*>(?:<!--[^>]*-->|\s)*([^<]+?)\s*(?:<!--|<)/.exec(html)?.[1];
-		const rail = (html) => /class="link[^"]*" href="[^"]*" aria-current="page"[^>]*>[\s\S]*?hh-visually-hidden">([^<]+)</.exec(html)?.[1];
+		const current = (html) => /aria-label="Listening history"[\s\S]*?aria-checked="true"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1].replace(/<!--[\s\S]*?-->/g, '').trim();
+		const rail = (html) => /class="link[^"]*" href="[^"]*" aria-current="page"[^>]*>[\s\S]*?nav-label[^>]*>([^<]+)</.exec(html)?.[1];
 		for (const [path, tab] of [['/history', 'Recently played'], ['/stats', 'Your listening'], ['/stats/recap', 'Recap']]) {
 			const { html } = await user.page(path);
 			assert.equal(current(html), tab, `${path} does not mark its tab`);
@@ -2737,6 +2825,31 @@ describe('listening history', () => {
 			const empty = await page(`/stats/recap?from=${year}-04-01&to=${year}-04-30`);
 			assert.match(empty, /Nothing was played in/);
 			assert.doesNotMatch(empty, /Play the story/);
+		});
+	});
+
+	test('a recap names its bookends, back-to-back loop, deep album, repeats and longest session', async () => {
+		await asFreshAccount('recapinsights', async (client) => {
+			await client.json('/api/settings', 'PATCH', { reportPlayback: false });
+			for (const id of ['s5a', 's5a', 's5a', 's5b']) await play(client, id);
+			const { response, html } = await client.page('/stats/recap');
+			assert.equal(response.status, 200, explain('the recap failed'));
+			const highlight = (label) => new RegExp(`class="label[^"]*">${label}</span>\\s*<span class="value[^"]*">([^<]+)<`).exec(html)?.[1];
+			assert.equal(highlight('Top artist share'), '100%');
+			assert.equal(highlight('Longest session'), '12 min');
+			assert.equal(highlight('Repeat plays'), '50%');
+			assert.equal(highlight('In a row'), 'Song 5a');
+			assert.equal(highlight('Album deep dive'), 'Album 5');
+			assert.equal(highlight('Started with'), 'Song 5a');
+			assert.equal(highlight('Ended with'), 'Song 5b');
+			assert.match(html, /3 plays back to back/);
+			assert.match(html, /2 songs/);
+			assert.match(html, /1 song played once/);
+
+			const story = await client.page('/stats/recap/story');
+			assert.equal(story.response.status, 200, explain('the story failed'));
+			assert.match(story.html, /Album 5/);
+			assert.match(story.html, /Song 5a/);
 		});
 	});
 
@@ -3061,13 +3174,18 @@ describe('release years', () => {
 	test('an album shows the year it first came out, not its edition\'s', async () => {
 		const { response, html } = await user.page('/albums/al29');
 		assert.equal(response.status, 200, explain('album page failed'));
-		assert.match(html, /1979/);
-		assert.ok(!html.includes('2009'), 'the edition year is still shown');
+		// The year in the album's own line. Searched over the whole document, the
+		// edition's year was found in the build's version stamp instead, whose
+		// digits change with every build (it failed on 2026-12-13).
+		const meta = /<p class="meta[^"]*">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '';
+		assert.match(meta, /1979/, explain('the album\'s year is missing'));
+		assert.doesNotMatch(meta, /2009/, 'the edition year is still shown');
 	});
 
 	test('an original date without a year leaves the edition\'s year', async () => {
 		const { html } = await user.page('/albums/al28');
-		assert.match(html, /2008/);
+		// The same line as above, so the stamp cannot make it pass either.
+		assert.match(/<p class="meta[^"]*">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '', /2008/);
 	});
 
 	// #386: the version is on a line of its own under the title, not in it.
@@ -3336,6 +3454,38 @@ describe('playing things', () => {
 		assert.equal(response.headers.get('content-range'), 'bytes 0-99/1000');
 		assert.equal(response.headers.get('content-type'), 'audio/flac');
 		assert.equal((await response.arrayBuffer()).byteLength, 100);
+	});
+
+	test('offline audio is the original file, or the validated transcode quality that download chose', async () => {
+		const original = await user.request('/api/offline/s1a');
+		assert.equal(original.status, 200);
+		assert.equal(original.headers.get('content-type'), 'audio/flac');
+		assert.equal((await original.arrayBuffer()).byteLength, 1000);
+
+		for (const query of ['?codec=ogg&bitrate=128', '?codec=mp3&bitrate=64', '?codec=mp3', '?bitrate=128']) {
+			assert.equal((await user.request(`/api/offline/s1a${query}`)).status, 400, query);
+		}
+
+		const previousAudio = subsonic.state.audio;
+		const previousStream = subsonic.state.onStream;
+		let asked = null;
+		subsonic.state.audio = { type: 'audio/mpeg', body: Buffer.alloc(320, 3) };
+		subsonic.state.onStream = (_id, request) => {
+			asked = new URL(request.url, 'http://x').searchParams;
+			return false;
+		};
+		try {
+			const transcoded = await user.request('/api/offline/s1a?codec=mp3&bitrate=128');
+			assert.equal(transcoded.status, 200);
+			assert.equal(transcoded.headers.get('content-type'), 'audio/mpeg');
+			assert.equal((await transcoded.arrayBuffer()).byteLength, 320);
+			assert.equal(asked?.get('format'), 'mp3');
+			assert.equal(asked?.get('maxBitRate'), '128');
+			assert.equal(asked?.get('estimateContentLength'), 'false');
+		} finally {
+			subsonic.state.audio = previousAudio;
+			subsonic.state.onStream = previousStream;
+		}
 	});
 
 	/*
@@ -3889,6 +4039,47 @@ describe('Jellyfin', () => {
 		assert.match(html, /2 albums/);
 		assert.equal(jellyfin.calls.get('GET /Artists/AlbumArtists'), 0);
 	});
+
+	test('an upstream 429 on a stream or transcode says the music server is busy, keeps Retry-After, and keeps the session', async () => {
+		const client = new Client(app.url);
+		assert.equal((await client.signIn({ username: 'jfuser', password: 'jfpass', backend: 'jellyfin' })).status, 303);
+		try {
+			await client.json('/api/settings', 'PATCH', { transcode: true });
+			jellyfin.state.onStream = (path, _req, res) => {
+				if (!path.endsWith('/universal')) return false;
+				res.writeHead(429, { 'retry-after': '7' });
+				res.end('busy');
+				return true;
+			};
+			const transcode = await client.request('/api/stream/t1?mode=mp3-192', { headers: { range: 'bytes=0-' } });
+			assert.equal(transcode.status, 429, explain('a busy transcode was not reported as busy'));
+			assert.equal(transcode.headers.get('retry-after'), '7');
+			assert.match(transcode.headers.get('content-type') ?? '', /^application\/json/);
+			assert.match(await transcode.text(), /busy/i);
+			assert.equal((await client.request('/api/settings')).status, 200, 'a busy music server signed the account out');
+
+			const head = await client.request('/api/stream/t2?mode=mp3-192', { method: 'HEAD' });
+			assert.equal(head.status, 429);
+			assert.equal(head.headers.get('retry-after'), '7');
+			assert.equal(await head.text(), '');
+
+			await client.json('/api/settings', 'PATCH', { transcode: false });
+			jellyfin.state.onStream = (path, _req, res) => {
+				if (!path.endsWith('/stream')) return false;
+				res.statusCode = 429;
+				res.end('busy');
+				return true;
+			};
+			const plain = await client.request('/api/stream/t3');
+			assert.equal(plain.status, 429, explain('a busy stream was not reported as busy'));
+			assert.equal(plain.headers.get('retry-after'), null);
+			assert.match(await plain.text(), /busy/i);
+			assert.equal((await client.request('/api/settings')).status, 200, 'a busy music server signed the account out');
+		} finally {
+			jellyfin.state.onStream = null;
+			await client.json('/api/settings', 'PATCH', { transcode: false }).catch(() => undefined);
+		}
+	});
 });
 
 
@@ -4308,6 +4499,27 @@ describe('playlist files', () => {
 		}
 	});
 
+	test('paths withheld from the Subsonic API are read from Navidrome\'s native API, or fall back to artist and title', async () => {
+		subsonic.state.playlistEntries = ['s1a', 's2b'];
+		subsonic.state.fakePaths = true;
+		subsonic.state.realPaths.set('s1a', 'Folders/Artist 0001/01 - Song 1a.flac');
+		subsonic.state.realPaths.set('s2b', '');
+		try {
+			const m3u = await user.request('/api/playlists/pl1/export?format=m3u');
+			assert.equal(m3u.status, 200, explain('the M3U export failed'));
+			assert.equal(
+				await m3u.text(),
+				'#EXTM3U\n#PLAYLIST:Mock Playlist\n' +
+					'#EXTINF:180,Artist 0001 - Song 1a\nFolders/Artist 0001/01 - Song 1a.flac\n' +
+					'#EXTINF:180,Artist 0002 - Song 2b\nArtist 0002 - Song 2b\n'
+			);
+		} finally {
+			subsonic.state.fakePaths = false;
+			subsonic.state.realPaths.clear();
+			subsonic.state.playlistEntries = ['s1a', 's2a'];
+		}
+	});
+
 	test('tracks read from a file are found in the library, closely, or not at all', async () => {
 		const response = await user.json('/api/playlists/match', 'POST', {
 			tracks: [
@@ -4480,6 +4692,22 @@ describe('signed in on', () => {
 		assert.ok(!html.includes('Mozilla/5.0'), 'the whole user agent reached the page');
 		await iphone.request('/logout', { method: 'POST' });
 		await phone.request('/logout', { method: 'POST' });
+	});
+
+	test('a long list of signed-in browsers shows five, with the rest behind Show all', async () => {
+		const browsers = [];
+		for (let i = 0; i < 7; i++) browsers.push(await signedIn(i % 2 ? SAFARI_IPHONE : FIREFOX_ANDROID));
+		try {
+			const { html } = await browsers[0].page('/settings?tab=account');
+			assert.equal([...html.matchAll(/<li class="session\b/g)].length, 5, 'the list is not shortened to five');
+			const all = /Show all (\d+)</.exec(html);
+			assert.ok(all, 'no Show all button for the rest of the list');
+			assert.ok(Number(all[1]) >= 7, `Show all ${all[1]} counts fewer than the sessions signed in`);
+			assert.match(html, /<ul class="shares sessions[^"]*" id="sessions-list">/);
+			assert.match(html, /This browser/);
+		} finally {
+			for (const client of browsers) await client.request('/logout', { method: 'POST' });
+		}
 	});
 
 	test('an older browser can be signed out, and only that one', async () => {
@@ -4897,7 +5125,7 @@ describe('a backup of the database', () => {
 	test('holds the database in one file, without the sign-ins, and leaves nothing behind', async () => {
 		const { default: Database } = await import('better-sqlite3');
 		const before = await (await user.request('/api/settings')).json();
-		await user.json('/api/settings', 'PATCH', { volume: 0.37 });
+		await user.json('/api/settings', 'PATCH', { gridSize: 'compact' });
 		// A token, as one is kept: this app has the MCP endpoint off, so none can be made here.
 		const live = new Database(join(app.dataDir, 'heddohon.db'));
 		const owner = live.prepare("SELECT id FROM accounts WHERE username = 'testuser'").get().id;
@@ -4926,7 +5154,7 @@ describe('a backup of the database', () => {
 				assert.ok(account, 'the account is not in the copy');
 				assert.doesNotMatch(account.credential, /testpass/, 'the credential is not sealed');
 				const saved = JSON.parse(copy.prepare('SELECT data FROM settings WHERE account_id = ?').get(account.id).data);
-				assert.equal(saved.volume, 0.37);
+				assert.equal(saved.gridSize, 'compact');
 
 				const manifest = JSON.parse(files.get('backup.json').toString());
 				assert.equal(manifest.from, 'sqlite');
@@ -4945,7 +5173,7 @@ describe('a backup of the database', () => {
 			assert.equal((await user.request('/api/settings')).status, 200, 'making a backup signed the account out');
 			assert.match(app.output(), /backup-made/, 'the log does not say a backup was made');
 		} finally {
-			await user.json('/api/settings', 'PATCH', { volume: before.volume });
+			await user.json('/api/settings', 'PATCH', { gridSize: before.gridSize });
 			live.prepare("DELETE FROM mcp_tokens WHERE id = 'backup-token'").run();
 			live.close();
 		}
@@ -4967,7 +5195,7 @@ describe('a backup of the database', () => {
 	 */
 	test('restores: the file in a data directory is the server it came from, and everyone signs in once', async () => {
 		const before = await (await user.request('/api/settings')).json();
-		await user.json('/api/settings', 'PATCH', { volume: 0.21 });
+		await user.json('/api/settings', 'PATCH', { gridSize: 'compact' });
 		let restored;
 		try {
 			const { files } = await backup();
@@ -4986,12 +5214,12 @@ describe('a backup of the database', () => {
 			const client = new Client(restored.url);
 			const signIn = await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
 			assert.equal(signIn.status, 303, restored.output());
-			assert.equal((await (await client.request('/api/settings')).json()).volume, 0.21, 'the settings did not come back');
+			assert.equal((await (await client.request('/api/settings')).json()).gridSize, 'compact', 'the settings did not come back');
 			// The credential opened with the secret: a page that reads the library.
 			assert.equal((await client.page('/albums')).response.status, 200, restored.output());
 		} finally {
 			await restored?.stop();
-			await user.json('/api/settings', 'PATCH', { volume: before.volume });
+			await user.json('/api/settings', 'PATCH', { gridSize: before.gridSize });
 		}
 	});
 });
@@ -5148,8 +5376,9 @@ describe('the security review of 2026-09-28', () => {
 				assert.equal((await last.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' })).status, 303);
 			}
 			const { html } = await last.page('/settings');
+			assert.match(html, /Show all 50</, separate.output());
 			const count = html.match(/<li class="session[\s"]/g)?.length;
-			assert.equal(count, 50, separate.output());
+			assert.equal(count, 5, separate.output());
 		} finally {
 			await separate.stop();
 		}
@@ -5815,6 +6044,15 @@ describe('log files', () => {
 	}
 	const start = (dataDir, env) =>
 		startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, dataDir, env: { HEDDOHON_LOG_LEVEL: 'info', ...env } });
+	/** Lines are appended asynchronously; wait for the write the check reads. */
+	async function until(check) {
+		const deadline = Date.now() + 5000;
+		while (!check()) {
+			if (Date.now() > deadline) return false;
+			await new Promise((done) => setTimeout(done, 20));
+		}
+		return true;
+	}
 
 	test('one file a day under the data directory, and files more than 7 days old are deleted', async () => {
 		const dataDir = seeded([3, 7, 8, 400]);
@@ -5822,11 +6060,16 @@ describe('log files', () => {
 		try {
 			const client = new Client(logged.url);
 			await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
+			const todayFile = join(dataDir, 'logs', `heddohon-${day(0)}.log`);
+			assert.ok(
+				await until(() => existsSync(todayFile) && readFileSync(todayFile, 'utf8').includes('signed-in username=testuser')),
+				'the signed-in line was not written'
+			);
 			assert.deepEqual(
 				readdirSync(join(dataDir, 'logs')).sort(),
 				[`heddohon-${day(0)}.log`, `heddohon-${day(3)}.log`, `heddohon-${day(7)}.log`, 'notes.txt'].sort()
 			);
-			const today = readFileSync(join(dataDir, 'logs', `heddohon-${day(0)}.log`), 'utf8');
+			const today = readFileSync(todayFile, 'utf8');
 			assert.match(today, / info  started .*logFiles=7d/);
 			assert.match(today, / info  signed-in username=testuser /);
 			// What the file holds is what the logger sent to stdout and stderr
@@ -5843,6 +6086,10 @@ describe('log files', () => {
 		const longer = seeded([8, 29, 31]);
 		const kept = await start(longer, { HEDDOHON_LOG_KEEP_DAYS: '30' });
 		try {
+			assert.ok(
+				await until(() => !existsSync(join(longer, 'logs', `heddohon-${day(31)}.log`))),
+				'a file past the kept days was not deleted'
+			);
 			assert.deepEqual(
 				readdirSync(join(longer, 'logs')).sort(),
 				[`heddohon-${day(0)}.log`, `heddohon-${day(8)}.log`, `heddohon-${day(29)}.log`, 'notes.txt'].sort()
@@ -5868,8 +6115,12 @@ describe('log files', () => {
 		const blocked = await start(dataDir, {});
 		try {
 			assert.equal((await fetch(`${blocked.url}/healthz`)).status, 200);
+			assert.ok(
+				await until(() => blocked.output().includes('log-file-failed')),
+				'the failure was not logged'
+			);
 			assert.equal(blocked.output().split('\n').filter((line) => line.includes('log-file-failed')).length, 1);
-			assert.match(blocked.output(), / info  started /);
+			assert.ok(await until(() => / info  started /.test(blocked.output())), 'the started line was not written');
 		} finally {
 			await blocked.stop();
 		}
@@ -6099,13 +6350,13 @@ describe('an artist\'s releases by kind', () => {
 });
 
 describe('the folder view', () => {
-	const rail = async (client) => /href="\/folders"/.test((await client.page('/albums')).html);
+	const hubLink = async (client) => /href="\/folders"/.test((await client.page('/library')).html);
 
 	test('is there unless HEDDOHON_FOLDERS=false, which takes the page, its link and playing a folder away', async () => {
 		const on = new Client(app.url);
 		await on.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
 		assert.equal((await on.page('/folders')).response.status, 200);
-		assert.equal(await rail(on), true);
+		assert.equal(await hubLink(on), true);
 
 		const off = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_FOLDERS: 'false' } });
 		try {
@@ -6114,8 +6365,8 @@ describe('the folder view', () => {
 			assert.equal((await client.page('/folders')).response.status, 404);
 			assert.equal((await client.page('/folders/anything')).response.status, 404);
 			assert.equal((await client.json('/api/tracks', 'POST', { source: 'folder', id: 'anything' })).status, 404);
-			assert.equal(await rail(client), false, 'no link in the rail');
-			assert.ok(!/href="\/folders"/.test((await client.page('/library')).html), 'nor under Library');
+			assert.equal(await hubLink(client), false, 'no link under Library');
+			assert.ok(!/href="\/folders"/.test((await client.page('/albums')).html), 'not in the rail or an album trail');
 			// The rest of the library is as it was.
 			assert.equal((await client.page('/albums')).response.status, 200);
 			assert.equal((await client.json('/api/tracks', 'POST', { source: 'album', id: 'al1' })).status, 200);
@@ -7488,12 +7739,11 @@ describe('smart playlists', () => {
 		assert.doesNotMatch(fromFile, /Edit rules/);
 		assert.equal((await setRules(user, 'sm-file', valid())).status, 409);
 
-		// Groups in groups, a tag, another playlist, a sort on two fields, a limit in percent.
+		// Groups in groups, a tag, another playlist, a limit in percent.
 		const beyond = [
 			{ all: [{ any: [{ is: { loved: true } }, { gt: { rating: 3 } }] }] },
 			{ all: [{ contains: { mood: 'calm' } }] },
 			{ all: [{ inPlaylist: { id: 'pl1' } }] },
-			{ all: [{ gt: { year: 1990 } }], sort: '-year,title' },
 			{ all: [{ gt: { year: 1990 } }], limitPercent: 10 },
 			{ all: [{ is: { loved: true, genre: 'Rock' } }] }
 		];
@@ -7508,6 +7758,25 @@ describe('smart playlists', () => {
 		// As an `.nsp` file may write them: keys in any case, numbers as strings, no limit as 0.
 		held('sm-loose', { rules: { ALL: [{ GT: { PlayCount: '3' } }, { is: { loved: 'true' } }], Sort: 'Random', limit: 0 } });
 		assert.match((await user.page('/playlists/sm-loose')).html, /Play count is more than 3, and favourite is yes; in random order\./);
+
+		// Navidrome 0.66.0's signed and comma-separated sort strings are the editor's.
+		held('sm-signed', { rules: { all: [{ gt: { year: 1990 } }], sort: '-album,+title' } });
+		const signed = await words(user, '/playlists/sm-signed');
+		assert.match(signed, /Year is more than 1990; by album, descending, then by title, ascending\./);
+		assert.match(signed, /Edit rules/);
+		const saved = await setRules(user, 'sm-signed', {
+			match: 'all',
+			rules: [{ field: 'year', op: 'gt', value: 1990 }],
+			sort: 'album',
+			order: 'desc',
+			then: [{ field: 'title', order: 'asc' }],
+			limit: null
+		});
+		assert.equal(saved.status, 200, explain('the signed sort was not saved'));
+		assert.deepEqual(subsonic.state.smartWrites.at(-1).rules, {
+			all: [{ gt: { year: 1990 } }],
+			sort: '-album,title'
+		});
 	});
 
 	test('another user\'s public one is read only', async () => {
@@ -7631,6 +7900,45 @@ describe('smart playlists on Jellyfin', () => {
 		assert.equal((await client.request(`/api/playlists/${id}`, { method: 'DELETE' })).status, 200);
 		assert.equal(jellyfin.state.made.has(id), false);
 		assert.equal((await client.json(`/api/playlists/${id}/rules`, 'PUT', { rules: album('First') })).status, 404);
+	});
+
+	test('descending album order reverses discs and tracks inside an album', async () => {
+		jellyfin.state.multiDisc = true;
+		try {
+			const rules = {
+				match: 'all',
+				rules: [{ field: 'album', op: 'is', value: 'Discs' }],
+				sort: 'album',
+				order: 'desc',
+				limit: null
+			};
+			const made = await client.json('/api/playlists/smart', 'POST', { name: 'Discs backwards', rules });
+			assert.equal(made.status, 201, explain('the multi-disc smart playlist was not made'));
+			assert.deepEqual(entries((await made.json()).id), ['md4', 'md3', 'md2', 'md1']);
+		} finally {
+			jellyfin.state.multiDisc = false;
+		}
+	});
+
+	test('a title sort uses Jellyfin\'s SortName where it sends one', async () => {
+		jellyfin.state.sortNames.set('t1', 'zzz');
+		jellyfin.state.sortNames.set('t2', 'aaa');
+		try {
+			const made = await client.json('/api/playlists/smart', 'POST', {
+				name: 'By sort name',
+				rules: {
+					match: 'all',
+					rules: [{ field: 'album', op: 'is', value: 'Second' }],
+					sort: 'title',
+					order: 'asc',
+					limit: null
+				}
+			});
+			assert.equal(made.status, 201);
+			assert.deepEqual(entries((await made.json()).id), ['t2', 't3', 't1']);
+		} finally {
+			jellyfin.state.sortNames.clear();
+		}
 	});
 });
 

@@ -20,12 +20,16 @@
 	import { ALBUM_HERO_COVER_SIZE, formatLongDuration } from '#lib/client/format.ts';
 	import { ambience } from '#lib/client/ambience.svelte.ts';
 	import { addSongsToPlaylist } from '#lib/client/playlists.svelte.ts';
+	import { offline } from '#lib/client/offline.svelte.ts';
 	import { heroSweep, motion } from '#lib/client/motion.ts';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
 	const album = $derived(data.album);
+	const offlineId = $derived(`album:${album.id}`);
+	const offlineStatus = $derived(offline.statusFor(offlineId));
+	const offlineJob = $derived(offline.jobFor(offlineId));
 
 	/** Whether the album can be downloaded as a ZIP, streamed with the page (`downloads.ts`). */
 	let downloadable = $state(false);
@@ -171,10 +175,46 @@
 						</button>
 					{/if}
 					{#if downloadable}
-						<a class="share" href="/api/download/album/{encodeURIComponent(album.id)}" download aria-label="Download the album" title="Download">
-							<Icon name="download" size={18} />
-							<span class="share-label" aria-hidden="true">download</span>
+						<a
+							class="hh-button download-action"
+							href="/api/download/album/{encodeURIComponent(album.id)}"
+							download
+							aria-label="Download ZIP"
+							title="Download the album as a ZIP"
+						>
+							<Icon name="download" size={16} />
+							<span>Download ZIP</span>
 						</a>
+					{/if}
+					{#if offline.available}
+						<button
+							class="hh-button download-action"
+							disabled={offlineStatus === 'downloaded' || offlineStatus === 'downloading'}
+							onclick={() => offline.promptAlbum(album)}
+							aria-label={offlineStatus === 'downloaded'
+								? 'Downloaded for offline'
+								: offlineStatus === 'downloading'
+									? `Downloading for offline, ${offlineJob?.done ?? 0} of ${offlineJob?.total ?? 0} tracks`
+									: offlineStatus === 'error'
+										? 'Download for offline failed, try again'
+										: 'Download for offline'}
+							title={offlineStatus === 'downloaded'
+								? 'Downloaded for offline'
+								: offlineStatus === 'downloading'
+									? 'Downloading for offline'
+									: offlineStatus === 'error'
+										? 'Download failed, try again'
+										: 'Download for offline'}
+						>
+							<Icon name={offlineStatus === 'downloaded' ? 'check' : 'download'} size={16} />
+							<span>
+								{offlineStatus === 'downloading'
+									? `Downloading ${offlineJob?.done ?? 0}/${offlineJob?.total ?? 0}`
+									: offlineStatus === 'error'
+										? 'Retry offline'
+										: 'Offline'}
+							</span>
+						</button>
 					{/if}
 				</div>
 
@@ -475,25 +515,51 @@
 		transition: color var(--transition);
 	}
 
-	.share:hover {
+	.share:hover:not(:disabled) {
 		color: var(--text-default);
 		filter: var(--glow-icon);
+	}
+
+	.share:disabled {
+		opacity: 0.5;
+		cursor: default;
 	}
 
 	.share-label {
 		display: none;
 	}
 
-	/* The word between brackets, beside Favourite (see FavouriteButton). */
+	/* A phone keeps both download keys in the album's menu. */
+	.badge-row .download-action:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
+	/* In Terminal the download keys match the labelled heart and Share beside them. */
+	:global([data-theme='terminal']) .badge-row .download-action {
+		gap: 0.4rem;
+		padding: 0.5rem 0.8rem;
+		font-size: 0.8125rem;
+	}
+
+	/* A normal matte key beside Favourite in Terminal (see FavouriteButton). */
 	:global([data-theme='terminal']) .share {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
-		padding: 0.5rem 0.125rem;
-		border-radius: 0;
+		padding: 0.5rem 0.8rem;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--r-sm);
+		background: var(--bg-raised);
 		color: var(--text-strong);
-		font-size: 0.875rem;
+		font-size: 0.8125rem;
+		font-weight: 500;
+		text-transform: capitalize;
 		white-space: nowrap;
+		transition:
+			background-color var(--transition),
+			border-color var(--transition),
+			color var(--transition);
 	}
 
 	:global([data-theme='terminal']) .share-label {
@@ -502,27 +568,14 @@
 
 	:global([data-theme='terminal']) .share::before,
 	:global([data-theme='terminal']) .share::after {
-		color: var(--text-faint);
-		transition: color var(--transition);
-	}
-
-	:global([data-theme='terminal']) .share::before {
-		content: '[';
-		content: '[' / '';
-		margin-right: -0.35rem;
-	}
-
-	:global([data-theme='terminal']) .share::after {
-		content: ']';
-		content: ']' / '';
-		margin-left: -0.35rem;
+		content: none;
 	}
 
 	:global([data-theme='terminal']) .share:hover,
-	:global([data-theme='terminal']) .share:focus-visible,
-	:global([data-theme='terminal']) .share:hover::before,
-	:global([data-theme='terminal']) .share:hover::after {
-		color: var(--accent);
+	:global([data-theme='terminal']) .share:focus-visible {
+		border-color: var(--text-faint);
+		background: var(--bg-hover);
+		color: var(--text-strong);
 	}
 
 	.actions {
@@ -536,6 +589,18 @@
 	.actions .hh-button {
 		padding: 0.55rem 1.05rem;
 		border-radius: var(--r-md);
+	}
+
+	/*
+	 * The stars lift and scale under the pointer, and a transform makes them a
+	 * stacking context beside the actions. Glass buttons sample the page behind
+	 * them, and the stars' layer corrupted that backdrop, showing artefacts
+	 * behind the buttons' translucency. The buttons sit above them; MixButton
+	 * is a child component, so the selector is global.
+	 */
+	.hero :global(.hh-button) {
+		position: relative;
+		z-index: 1;
 	}
 
 	.actions .hh-button:disabled {
@@ -666,6 +731,25 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
+	/* The action row's keys keep the album page to one line at 1440px, even
+	   with the rail's labels shown. */
+	@media (min-width: 36.0625rem) {
+		:global([data-theme='terminal']) .actions {
+			gap: 0.25rem;
+		}
+
+		:global([data-theme='terminal']) .actions .hh-button,
+		:global([data-theme='terminal']) .actions :global(.mix) {
+			padding: 0.4rem 0.45rem;
+			font-size: 0.8125rem;
+		}
+
+		:global([data-theme='terminal']) .actions .hh-button--primary {
+			padding: 0.4rem 0.75rem;
+			margin-inline-end: 0;
+		}
+	}
+
 	/* The cover lies flat: no tilt under the pointer, and no light or shadow
 	   following it. */
 	:global([data-theme='terminal']) .holder,
@@ -678,40 +762,4 @@
 		display: none;
 	}
 
-	:global([data-theme='terminal']) .actions {
-		gap: var(--space-1) var(--space-3);
-	}
-
-	:global([data-theme='terminal']) .actions .hh-button {
-		padding: 0.5rem 0.125rem;
-	}
-
-	:global([data-theme='terminal']) .actions .hh-button--primary {
-		padding: 0.5rem 1rem;
-		margin-inline-end: var(--space-1);
-	}
-
-	/* On a phone the actions are glyphs alone, where brackets around each would
-	   be seven pairs in a row. */
-	@media (max-width: 36rem) {
-		:global([data-theme='terminal']) .actions {
-			gap: var(--space-2);
-		}
-
-		:global([data-theme='terminal']) .actions :global(.hh-button) {
-			padding: 0;
-			border: 1px solid var(--border-strong);
-		}
-
-		:global([data-theme='terminal']) .actions :global(.hh-button)::before,
-		:global([data-theme='terminal']) .actions :global(.hh-button)::after {
-			content: none;
-		}
-
-		:global([data-theme='terminal']) .actions .hh-button--primary {
-			margin-inline-end: 0;
-			border-color: transparent;
-			border-radius: var(--r-md);
-		}
-	}
 </style>

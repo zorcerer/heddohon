@@ -26,13 +26,26 @@ anyway**. A browser may also warn about the download.
 
 ## Updates
 
-The app does not update itself: each of those is a file you replace with the
-newer one. It asks GitHub once per start for the latest release. A newer one
-is said once in a dialog, with **Get it** opening its page, and stays listed
-in the menu (press Alt, then Heddohon). **Check for updates…** in the same
-menu asks at once, and says what it found: a newer release, with the way to
-it, or that this is the latest. `HEDDOHON_DESKTOP_NO_UPDATE_CHECK=1` in the
-app's environment stops it asking at the start.
+An installed Windows copy and an AppImage update themselves. The app asks
+GitHub once per start for the latest release, and for the update metadata the
+release carries: the version, the file for this system and architecture, and
+the SHA-512 it must hash to. **Download and install** in the dialog downloads
+that file, shows its progress in a window of its own, and can be cancelled.
+The file is checked against its SHA-512; one that does not match is deleted
+and never run. **Restart and install** replaces the AppImage or runs the
+installer, and a downloaded update otherwise installs when the app quits, so
+the next start is the newer one.
+
+A portable `.exe` is replaced by hand: it runs from where it is, so the dialog
+says so and opens the release page. A copy run from an unpacked folder is the
+same. The newer release stays in the menu (press Alt, then Heddohon), where
+**Download Heddohon X** starts it, or **Version X is available** opens its
+page.
+
+**Check for updates…** in the same menu asks at once, and says what it found:
+a newer release and what it can do with it, or that this is the latest.
+`HEDDOHON_DESKTOP_NO_UPDATE_CHECK=1` in the app's environment stops it asking
+at the start.
 
 ## Back and Forward
 
@@ -40,6 +53,69 @@ The window has no Back button of its own. **View, Back** (Alt+Left) and
 **View, Forward** (Alt+Right) step through the pages, as do a mouse's back
 and forward buttons, and the page shows a Back link at the top once there is
 a page to go back to. Each stays on the server and skips its sign-in page.
+
+## Downloads and the profile
+
+**View, Open in browser** opens the server page the window is on in the
+default browser. **Heddohon, Show config folder** opens the app's profile
+folder, with `config.json` and the saved headers.
+
+A download started from the saved server's page asks once where to save the
+file, in the computer's native Save As dialog. The folder chosen is kept in
+`config.json` for this computer; later downloads save there directly, with a
+numbered name beside a file already there.
+
+The rail's **Downloads** link and **View, Downloads…** open the Downloads tab
+in the main window, with the rail and player beside it. A download started by
+the saved server's page opens that tab without reloading the page. It lists
+the downloads from this run with their progress, bytes or percent, and a
+**Cancel** action while one runs. Failed and interrupted downloads are
+reported there. A completed download offers **Open**, **Show in folder** and
+**Save as…**; its path is kept only while the file exists. **Change folder…**
+chooses the saved folder for later downloads. The **View** menu also has
+**Open file**, **Show in folder** and **Save as…** for the last completed
+download. A page before sign-in opens the same list in a separate window.
+
+Downloads from other pages keep Electron's own handling, and the server's
+response headers and attachment handling are unchanged.
+
+## Offline music
+
+In the desktop app, an album or playlist page has **Download for offline**
+(and the right-click menu has it for albums and songs). It opens a small
+quality popup for that download: **Original file**, or **MP3**, **AAC** or
+**Opus** at 96, 128, 192, 256 or 320 kbps. The chosen quality belongs to that
+collection and does not change streaming playback. The app asks the saved
+server for the tracks at that quality and for the covers, stores them in the
+profile under `offline/<account>`, and lists them under **Downloaded music** in
+the Downloads tab with the quality shown. Album and playlist buttons show when
+the download is running, and a failed job is reported in the Downloads tab.
+Downloading a collection again at another quality replaces its tracks and
+removes the old ones when no other collection uses them.
+
+Downloaded music is grouped into **Albums**, **Playlists** and **Singles**
+tabs by the kind of download, so individual songs do not fill the album view.
+Running and failed jobs are listed above them. **Play** hands the collection
+to the app's player, which plays the stored files through the app's local
+media scheme: play/pause, previous/next, seeking and picking a track from a
+collection use the original player and queue, with audio processing on too.
+**Remove** deletes a collection and any audio and covers no other collection
+uses. The total size is shown in the tab; downloads are kept until removed,
+or until the account signs out, another account signs in or the saved server
+changes. A collection re-downloaded reuses tracks already stored. When the
+saved server stops answering, the tab opens itself and shows **Reconnect**;
+pressing it loads the server again.
+
+When the server cannot be reached and the active account has downloaded
+music, the main window opens the packaged offline Downloads page: the app's
+own layout, rail, Downloads tab and player, served from the Electron package
+at `heddohon-offline://ui`, with **Reconnect** to load the server again. With
+nothing downloaded, the usual offline page or address screen answers instead.
+Playback in the offline view is local: the player receives the downloaded
+collection, and requests to server endpoints reach the package's empty answers
+rather than the server. Downloads store the stream the account's server
+settings send, with the saved proxy headers, and leave the server's response
+headers and attachment handling unchanged.
 
 ## Running it from here
 
@@ -86,6 +162,15 @@ against the packaged app, after `npm run dist`. On Windows that is
   plays and returns nothing, the other reads and sets the switch below.
   And one that names the computer's audio output, for the player's "What
   you're hearing". Each is answered only from the saved server's page.
+- The file-download calls answer only the saved server's main frame or the
+  package's own `downloads.html`. Download handling itself applies only to
+  downloads started by the saved server's main frame.
+- Offline downloads are kept per account under the profile's `offline/`
+  folder and removed when that account signs out, another account signs in
+  or the saved server changes. The `heddohonOffline` and `heddohonDownloads`
+  calls answer only the saved server's main frame, and store only bounded
+  track metadata from it, never a credential or upstream address. Files and
+  covers use SHA-256 names, so no server-supplied string becomes a path.
 
 ## What you're hearing
 

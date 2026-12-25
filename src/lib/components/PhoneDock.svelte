@@ -7,10 +7,10 @@
 	 * left nothing of the player on screen once the sheet was closed. Here play
 	 * and pause, the next track and the way into the sheet are one tap away.
 	 *
-	 * Four destinations, not seven. Albums, artists, playlists and genres are
-	 * one tab, Library, which opens a page listing them, and Settings is
-	 * reached from there too. Four with their labels fit a 320px screen at 80px
-	 * each.
+	 * Four destinations, not seven. Albums, artists, playlists, genres, folders
+	 * and radio are one tab, Library, which opens a page listing them, and
+	 * Settings is reached from there too. Four with their labels fit a 320px
+	 * screen at 80px each.
 	 *
 	 * Wider than 60rem this is not shown, and the rail and the docked panel do
 	 * its job.
@@ -18,6 +18,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { player } from '#lib/client/player.svelte.ts';
+	import { sheetDrag } from '#lib/client/sheet.svelte.ts';
 	import { handOff } from '#lib/client/handoff.ts';
 	import { DUR, EASE_OUT_CSS, popGlyph } from '#lib/client/motion.ts';
 	import { prefersReducedMotion } from '#lib/client/sleeve-transition.svelte.ts';
@@ -32,7 +33,7 @@
 			label: 'Library',
 			icon: 'library' as const,
 			// Everything the Library page lists, and Settings, which it links to.
-			pattern: /^\/(library|albums|artists|genres|playlists|folders|history|stats|screen|settings|people)(\/|$)/
+			pattern: /^\/(library|albums|artists|genres|playlists|folders|radio|history|stats|screen|settings|people)(\/|$)/
 		},
 		{ href: '/favourites', label: 'Favourites', icon: 'heart' as const, pattern: /^\/favourites(\/|$)/ },
 		{ href: '/search', label: 'Search', icon: 'search' as const, pattern: /^\/search(\/|$)/ }
@@ -189,7 +190,7 @@
 	class="phone-dock hh-glass hh-glass--deep hh-tint-morph hh-float"
 	class:folded={folded && song}
 	class:playing={Boolean(song)}
-	class:covered={player.sheetLayout && player.panelOpen}
+	class:covered={player.sheetLayout && player.panelOpen && sheetDrag.offset === null}
 	inert={player.sheetLayout && player.panelOpen}
 >
 	{#if song}
@@ -211,7 +212,7 @@
 				aria-label="Show the player: {song.title}{song.artist ? `, ${song.artist}` : ''}"
 			>
 				<span class="art">
-					<Cover coverArt={song.coverArt} size={96} alt="" radius="var(--r-sm)" />
+					<Cover coverArt={song.coverArt} offlineSrc={song.offline?.cover ?? null} size={96} alt="" radius="var(--r-sm)" />
 				</span>
 				<span
 					class="text"
@@ -305,9 +306,6 @@
 			   docked panel's 66 percent a row of titles read through the tab
 			   labels. */
 			--glass-base: 88%;
-			transition:
-				opacity var(--dur-hover) var(--ease-out) var(--sheet-out-duration),
-				visibility 0s linear 0s;
 			/* A phone's width at most, centred: on a tablet held upright, four
 			   tabs across 800px put Home and Search a hand apart. */
 			max-width: 34rem;
@@ -315,23 +313,12 @@
 		}
 
 		/*
-		 * With a track, the sheet morphs into this and is gone at
-		 * `--dur-morph`. The dock waits for it, then fades in over
-		 * `--dur-hover`, and the flying cover stays over the dock's art until
-		 * that fade ends (`client/sheet-morph.svelte.ts`). Fading under the
-		 * sheet instead would animate a layer under its glass.
-		 */
-		.phone-dock.playing {
-			transition:
-				opacity var(--dur-hover) var(--ease-out) var(--dur-morph),
-				visibility 0s linear 0s;
-		}
-
-		/*
 		 * Under the open sheet, which is 92 percent opaque, the tab labels showed
-		 * through its tool row. Faded out as the sheet arrives, and back in after
-		 * it leaves. Opacity is on the glass element itself, which keeps its
-		 * blur.
+		 * through its tool row. Faded out as the sheet arrives, while hidden
+		 * behind it. Opacity is on the glass element itself, which keeps its
+		 * blur. When the sheet starts down, by a pull or a close, the dock is
+		 * opaque again at once so it is already in place, text and all, as the
+		 * sheet uncovers it.
 		 */
 		.phone-dock.covered {
 			opacity: 0;
@@ -584,47 +571,46 @@
 		}
 	}
 
-	/*
-	 * Phosphor: the title and the artist are a small display, as the panel's
-	 * are, with the control grid over them (`::after`), and the line of how far
-	 * into the track glows in the accent.
-	 */
-	:global([data-theme='phosphor']) .text {
-		position: relative;
-		padding: 0.3rem 0.55rem;
-		border-radius: var(--r-sm);
-		background: var(--vfd-glass);
-		box-shadow: var(--vfd-bezel);
-		overflow: hidden;
+	/* ── Terminal ────────────────────────────────────────────────────────────── */
+
+	/* Modern dock: the active tab takes semantic accent text on the quiet
+	   selected lens; the progress line remains an accent fill. */
+	:global([data-theme='terminal']) .tab {
+		color: var(--text-muted);
+		font-weight: 500;
+		letter-spacing: 0;
 	}
 
-	:global([data-theme='phosphor']) .text::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: var(--vfd-mesh);
-		pointer-events: none;
+	:global([data-theme='terminal']) .tab.active,
+	:global([data-theme='terminal']) .tab:active {
+		color: var(--accent-text-raised);
 	}
 
-	:global([data-theme='phosphor']) .title,
-	:global([data-theme='phosphor']) .artist {
-		font-family: var(--font-readout);
-		font-weight: 400;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+	:global([data-theme='terminal']) .lens {
+		background: var(--accent-selected);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
 	}
 
-	:global([data-theme='phosphor']) .title {
-		color: var(--accent);
-		text-shadow: var(--glow-text);
+	:global([data-theme='terminal']) .control:active {
+		scale: 0.96;
+		background: var(--bg-active);
+		color: var(--text-strong-raised);
 	}
 
-	:global([data-theme='phosphor']) .artist {
-		color: var(--led);
-		text-shadow: var(--glow-led);
+	:global([data-theme='terminal']) .tab:active :global(svg) {
+		scale: 0.96;
 	}
 
-	:global([data-theme='phosphor']) .progress {
-		box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent);
+	:global([data-theme='terminal']) .art {
+		box-shadow: var(--shadow-mid);
+	}
+
+	:global([data-theme='terminal']) .progress {
+		height: 3px;
+		background: var(--accent);
+	}
+
+	:global([data-theme='terminal']) .artist.failed {
+		color: var(--danger);
 	}
 </style>

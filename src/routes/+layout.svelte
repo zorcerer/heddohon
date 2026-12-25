@@ -2,9 +2,9 @@
 	import '#lib/styles/app.css';
 	import '#lib/styles/terminal.css';
 	import '#lib/styles/terminal-schemes.css';
-	import '#lib/styles/phosphor.css';
+	import '#lib/styles/glitch.css';
 	import '#lib/styles/bits.css';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, onNavigate, preloadCode, goto } from '$app/navigation';
 	import { navigating, page, updated } from '$app/state';
 	import { player } from '#lib/client/player.svelte.ts';
@@ -14,6 +14,8 @@
 	import { remote } from '#lib/client/remote.svelte.ts';
 	import { settleStarred } from '#lib/client/favourites.svelte.ts';
 	import { together } from '#lib/client/together.svelte.ts';
+	import { offline } from '#lib/client/offline.svelte.ts';
+	import { downloads } from '#lib/client/downloads.svelte.ts';
 	import { followCanvas, tintFrom } from '#lib/client/artwork.ts';
 	import { ambience } from '#lib/client/ambience.svelte.ts';
 	import {
@@ -26,22 +28,29 @@
 	import { glideEnd, glideFrom } from '#lib/client/glide.ts';
 	import { DUR } from '#lib/client/motion.ts';
 	import { sheetDrag } from '#lib/client/sheet.svelte.ts';
-	import { morphSheet, sheetMorph } from '#lib/client/sheet-morph.svelte.ts';
 	import { installPress } from '#lib/client/press.ts';
 	import Cover from '#lib/components/Cover.svelte';
+	import Busy from '#lib/components/Busy.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import NowPlayingPanel from '#lib/components/NowPlayingPanel.svelte';
 	import PhoneDock from '#lib/components/PhoneDock.svelte';
 	import SwipeToast from '#lib/components/bits/SwipeToast.svelte';
 	import Aurora from '#lib/components/Aurora.svelte';
+	import GlitchOverlay from '#lib/components/GlitchOverlay.svelte';
 	import DevicesDialog from '#lib/components/DevicesDialog.svelte';
 	import InstallCard from '#lib/components/InstallCard.svelte';
 	import ListeningNow from '#lib/components/ListeningNow.svelte';
 	import Reactions from '#lib/components/Reactions.svelte';
 	import TogetherDialog from '#lib/components/TogetherDialog.svelte';
 	import ContextMenu from '#lib/components/ContextMenu.svelte';
+	import CommandLine from '#lib/components/CommandLine.svelte';
+	import ShortcutsDialog from '#lib/components/ShortcutsDialog.svelte';
+	import { lyricsWindow } from '#lib/client/lyrics.svelte.ts';
+	import { quickOpen, shortcutSheet } from '#lib/client/quick-open.svelte.ts';
+	import { navigation } from '#lib/client/nav.svelte.ts';
 	import SelectionBar from '#lib/components/SelectionBar.svelte';
 	import PlaylistPicker from '#lib/components/PlaylistPicker.svelte';
+	import OfflineDownloadDialog from '#lib/components/OfflineDownloadDialog.svelte';
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
 	import BackLink from '#lib/components/BackLink.svelte';
 	import EdgeSwipe from '#lib/components/EdgeSwipe.svelte';
@@ -148,6 +157,31 @@
 		return () => together.stop();
 	});
 
+	// The desktop app's offline Downloads belong to the signed-in account.
+	$effect(() => {
+		const account = data.account;
+		void offline.identify(
+			account
+				? { id: account.id, backend: account.backend, username: account.username, label: data.serverLabel || null }
+				: null
+		);
+	});
+
+	// A download started by the server's page, or View, Downloads opens the tab without a page load, so the player keeps playing.
+	onMount(() => downloads.onOpen(() => void goto('/downloads')));
+
+	// The desktop Downloads tab watches the saved server so it can offer Reconnect when Heddohon is unreachable.
+	$effect(() => {
+		if (!signedIn || !offline.available) return;
+		untrack(() => offline.watch());
+	});
+
+	$effect(() => {
+		if (!signedIn || !offline.available || offline.reachable || offline.state.collections.length === 0) return;
+		if (page.url.pathname === '/downloads') return;
+		untrack(() => void goto('/downloads'));
+	});
+
 	// What this browser plays, for the others: the track, whether it is meant to
 	// be playing (`engaged`, which holds across a track change), and the volume.
 	// The position goes on its own timer.
@@ -185,7 +219,8 @@
 		'/stats/recap/story',
 		'/favourites',
 		'/search',
-		'/settings'
+		'/settings',
+		'/downloads'
 	];
 
 	/**
@@ -275,12 +310,13 @@
 		// never follow the page. A paused track takes the room only when the page
 		// offers nothing. `engaged`, not `playing`, which drops for about 17ms at
 		// every track change and sent the room to the page's cover and back.
-		const playing = player.engaged ? player.current?.coverArt : null;
+		const art = player.current?.offline?.cover ?? player.current?.coverArt ?? null;
+		const playing = player.engaged ? art : null;
 		// `incoming` outranks `page`: during a navigation the page being left is
 		// still mounted and offering its cover.
 		void tintFrom(
 			document.documentElement,
-			playing ?? ambience.incoming ?? ambience.page ?? player.current?.coverArt
+			playing ?? ambience.incoming ?? ambience.page ?? art
 		);
 	});
 
@@ -676,29 +712,6 @@
 		content?.scrollTo({ top: 0, behavior: 'instant' });
 	});
 
-	/*
-	 * On a phone the sheet turns into the dock as it closes and back out of it
-	 * as it opens (`client/sheet-morph.svelte.ts`), whatever opened or closed
-	 * it. Watched here, before the page is updated, so the wrapper is held for
-	 * the morph in the update that would otherwise start the CSS slide.
-	 *
-	 * Not the change `attach()` makes as it learns the width: on a phone that
-	 * closes the sheet the server rendered open, which nobody saw open.
-	 */
-	let wasOpen = untrack(() => player.panelOpen);
-	let wasKnown = untrack(() => player.viewportKnown);
-	$effect.pre(() => {
-		const open = player.panelOpen;
-		const known = player.viewportKnown;
-		const changed = open !== wasOpen && wasKnown;
-		wasOpen = open;
-		wasKnown = known;
-		if (!changed) return;
-		untrack(() => {
-			if (player.sheetLayout && player.current && !prefersReducedMotion()) morphSheet(open);
-		});
-	});
-
 	// Hearts pressed before this page loaded are in its data now; see
 	// `settleStarred`.
 	//
@@ -814,10 +827,12 @@
 
 	function onKeydown(event: KeyboardEvent) {
 		// The living-room screen takes these keys itself, with more of its own.
-		if (!signedIn || data.isScreenPage) return;
-		const target = event.target as HTMLElement | null;
-		// Never steal keys from a field the user is typing into.
-		if (target?.matches('input, textarea, select, [contenteditable="true"]')) return;
+		if (!signedIn || data.isScreenPage || event.defaultPrevented) return;
+		const target = event.target instanceof Element ? event.target : null;
+		// Never steal keys from a field or control that has its own use for them:
+		// Space on a button activates it and Space on the selection picks rows.
+		if (target?.closest('input, textarea, select, button, a, summary, [contenteditable="true"], [role="button"], [role="link"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="tab"], [role="combobox"], [role="dialog"], [role="listbox"]')) return;
+		if (!quickOpen.open && target?.closest('dialog[open]')) return;
 
 		if (event.code === 'Space') {
 			event.preventDefault();
@@ -828,6 +843,22 @@
 		} else if (event.key === 'ArrowLeft' && event.shiftKey) {
 			event.preventDefault();
 			void player.previous();
+		} else if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+			event.preventDefault();
+			shortcutSheet.show();
+		} else if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !shortcutSheet.open) {
+			const key = event.key.toLowerCase();
+			if (key === 'q') {
+				event.preventDefault();
+				player.toggleQueuePanel();
+			} else if (key === 'l') {
+				event.preventDefault();
+				if (player.queueOpen) player.toggleQueuePanel();
+				lyricsWindow.toggle(player.current);
+			} else if (key === 'm') {
+				event.preventDefault();
+				player.toggleMute();
+			}
 		}
 	}
 </script>
@@ -859,6 +890,7 @@
 {#if signedIn && data.account && !data.isScreenPage}
 	<div
 		class="app"
+		class:rail-expanded={navigation.expanded}
 		class:player-open={player.panelOpen}
 		class:panel-arriving={panelArriving}
 		class:panel-in={panelIn}
@@ -867,7 +899,7 @@
 	>
 		<!-- The room, and the aurora drifting in it when turned on; see `.aurora` in app.css. -->
 		<div class="hh-ambience" aria-hidden="true">
-			{#if data.settings?.aurora === 'moving' || data.settings?.aurora === 'still'}
+			{#if data.settings?.theme !== 'glitch' && (data.settings?.aurora === 'moving' || data.settings?.aurora === 'still')}
 				<div class="aurora" data-backdrop={data.settings.backdrop}><Aurora still={data.settings.aurora === 'still'} kind={data.settings.backdrop} /></div>
 			{/if}
 		</div>
@@ -880,6 +912,12 @@
 		<SwipeToast
 			open={player.notice !== null}
 			title={player.notice}
+			actionLabel={player.noticeAction?.label ?? ''}
+			onAction={() => {
+				const run = player.noticeAction?.run;
+				player.dismissNotice();
+				run?.();
+			}}
 			duration={0}
 			closeButton={false}
 			onClose={() => player.dismissNotice()}
@@ -896,7 +934,8 @@
 			model scrollable regions.
 		-->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-		<main class="content" class:rising tabindex="0" bind:this={content}>
+		<!-- Inert under the open phone sheet, which covers the page and holds the focus. -->
+		<main class="content" class:rising tabindex="0" inert={player.sheetLayout && player.panelOpen} bind:this={content}>
 			<PathStrip />
 			<BackLink />
 			<EdgeSwipe target={content} />
@@ -916,8 +955,6 @@
 			class="player"
 			data-sveltekit-replacestate={page.state.sheet ? '' : undefined}
 			class:dragging={sheetDrag.offset !== null}
-			class:morphing={sheetMorph.phase === 'morphing'}
-			class:parking={sheetMorph.phase === 'parking'}
 			style:translate={sheetDrag.offset !== null ? `0 ${sheetDrag.offset}px` : undefined}
 		>
 			<div class="dock">
@@ -926,30 +963,52 @@
 				</div>
 
 				<!--
-					The sliver's own face: the cover, the track and the way back. A raw
-					crop of the panel's first 44px would show half a title and a
-					sliced button.
+					The sliver's own face: the cover, the track and the way back, with
+					play/pause so the player can be controlled while it is closed.
 				-->
-				<button
+				<div
 					id="player-grip"
 					class="grip hh-glass hh-glass--deep hh-float"
-					type="button"
 					inert={player.panelOpen}
-					onclick={showPanel}
-					title="Show the player"
-					aria-label="Show the player"
 				>
-					<span class="grip-art">
-						<Cover coverArt={player.current?.coverArt} size={64} radius="var(--r-sm)" />
-					</span>
-					<span class="grip-title">{player.current?.title ?? 'Now playing'}</span>
-					<Icon name="chevron-left" size={18} />
-				</button>
+					<button
+						class="grip-open"
+						type="button"
+						onclick={showPanel}
+						title="Show the player"
+						aria-label="Show the player"
+					>
+						<span class="grip-art">
+							<Cover coverArt={player.current?.coverArt} offlineSrc={player.current?.offline?.cover ?? null} size={64} radius="var(--r-sm)" />
+						</span>
+						<span class="grip-title">{player.current?.title ?? 'Now playing'}</span>
+						<Icon name="chevron-left" size={18} />
+					</button>
+					<button
+						class="grip-play"
+						type="button"
+						onclick={() => void player.toggle()}
+						disabled={!player.current}
+						aria-label={player.running ? 'Pause' : 'Play'}
+						aria-busy={player.buffering}
+					>
+						{#if player.buffering}
+							<span class="spinner"><Busy cell={3} /></span>
+						{:else}
+							<Icon name={player.running ? 'pause' : 'play'} size={15} />
+						{/if}
+					</button>
+				</div>
 			</div>
 		</div>
 
 		<ContextMenu />
+		<CommandLine />
+		<ShortcutsDialog />
 		<PlaylistPicker />
+		{#if offline.available}
+			<OfflineDownloadDialog />
+		{/if}
 		<DevicesDialog />
 		{#if data.together}
 			<TogetherDialog />
@@ -997,6 +1056,10 @@
 	</div>
 {:else}
 	{@render children()}
+{/if}
+
+{#if data.settings?.theme === 'glitch'}
+	<GlitchOverlay />
 {/if}
 
 <style>
@@ -1234,6 +1297,10 @@
 	 * Closed, the column is the sliver, at once. The page is its new width
 	 * from the first frame, under the panel as it leaves.
 	 */
+	.app.rail-expanded {
+		--rail-width: 11rem;
+	}
+
 	.app:not(.player-open) {
 		grid-template-columns: var(--rail-width) minmax(0, 1fr) minmax(0, var(--player-sliver));
 	}
@@ -1378,9 +1445,53 @@
 	}
 
 	.grip:hover,
-	.grip:focus-visible {
+	.grip:focus-within {
 		color: var(--glow-color);
 		text-shadow: var(--glow-text);
+	}
+
+	.grip-open {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-3);
+		padding: 0;
+		color: inherit;
+		text-shadow: inherit;
+	}
+
+	.grip-play {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 2.25rem;
+		height: 2.25rem;
+		border-radius: var(--r-pill);
+		background: var(--control-face);
+		border: 1px solid var(--border-hairline);
+		color: var(--text-strong);
+	}
+
+	.grip-play:disabled {
+		opacity: 0.35;
+	}
+
+	.grip-play:active:not(:disabled) {
+		scale: 0.92;
+		background: var(--bg-hover);
+	}
+
+	.grip-open:focus-visible,
+	.grip-play:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	.grip .spinner {
+		display: grid;
+		place-items: center;
 	}
 
 	.grip-art {
@@ -1517,6 +1628,15 @@
 			background: rgb(38 30 22 / 0.72);
 		}
 
+		/* Terminal uses the scheme's own scrim, without a frosted layer. */
+		:global([data-theme='terminal']) .app::after {
+			background: var(--status-scrim);
+			background-image: none;
+			opacity: 1;
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+		}
+
 		/*
 		 * The content cell runs the length of the page here and passes behind
 		 * the dock, and a layer fading behind glass darkens it in Safari and
@@ -1542,19 +1662,18 @@
 		}
 
 		/*
-		 * The sheet covers the whole screen, the dock included, with the gap
-		 * every floating panel keeps. It slides up from below the screen and
-		 * back down with `translate`, which the compositor runs without a
-		 * layout, and rests at `none`, so an open sheet carries no transform.
-		 * The transform is on this wrapper and not on the glass inside it, and
-		 * a transform is not a backdrop root, so the panel keeps its blur.
+		 * The now-playing sheet fills the screen from under the status bar to
+		 * the foot, like a music app's. It slides up and down with `translate`,
+		 * which the compositor runs without a layout, and rests at `none`, so an
+		 * open sheet carries no transform. The transform is on this wrapper and
+		 * not on the glass inside it, so the panel keeps its blur.
 		 *
 		 * Closed, it is hidden once it has gone, which takes it out of
 		 * hit-testing. `inert` on the body keeps it out of the tab order.
 		 */
 		.player {
 			position: fixed;
-			inset: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
+			inset: var(--edge-top) 0 0 0;
 			/* A phone's width at most, centred, as the dock is. On a tablet held
 			   upright (820px) the full width made the artwork a crop about 800px
 			   tall. */
@@ -1570,11 +1689,14 @@
 
 		/*
 		 * The page around the open sheet, and under it as it is pulled down,
-		 * blurred by 6px. The blur comes in as the sheet rises and goes as it
-		 * falls, on the sheet's own timings, by its radius (0 to 6px). Its
-		 * opacity is never animated: a layer changing its opacity behind glass
-		 * goes dark in Safari and Firefox (see the veil above). Until 2026-11-27
-		 * it was not animated at all, and appeared once the sheet had opened.
+		 * blurred by 6px and dimmed by 28%. Both come in as the sheet rises and
+		 * go as it falls, on the sheet's own timings, by the filter alone
+		 * (`blur` 0 to 6px and `brightness` 1 to 0.72). A black background tint
+		 * stayed dark until the layer was hidden, then snapped away at the end
+		 * of a close. Its opacity is never animated: a layer changing its
+		 * opacity behind glass goes dark in Safari and Firefox (see the veil
+		 * above). Until 2026-11-27 it was not animated at all, and appeared once
+		 * the sheet had opened.
 		 */
 		.sheet-backdrop {
 			display: block;
@@ -1582,8 +1704,8 @@
 			inset: 0;
 			z-index: 44;
 			pointer-events: none;
-			-webkit-backdrop-filter: blur(0px);
-			backdrop-filter: blur(0px);
+			-webkit-backdrop-filter: blur(0px) brightness(1);
+			backdrop-filter: blur(0px) brightness(1);
 			visibility: hidden;
 			transition:
 				backdrop-filter var(--sheet-out),
@@ -1592,8 +1714,8 @@
 		}
 
 		.app.player-open.viewport-known .sheet-backdrop {
-			-webkit-backdrop-filter: blur(6px);
-			backdrop-filter: blur(6px);
+			-webkit-backdrop-filter: blur(6px) brightness(0.72);
+			backdrop-filter: blur(6px) brightness(0.72);
 			visibility: visible;
 			transition:
 				backdrop-filter var(--sheet-in),
@@ -1615,24 +1737,6 @@
 		 * with the class, so a release carries on from where the finger let go.
 		 */
 		.player.dragging {
-			transition: none;
-		}
-
-		/*
-		 * Turning into the dock or out of it (`client/sheet-morph.svelte.ts`):
-		 * held where the morph's transform can move it, whichever way
-		 * `player-open` says it is going. Then, for one frame after a close, the
-		 * closed state lands without its slide.
-		 */
-		.app .player.morphing,
-		.app:not(.player-open) .player.morphing {
-			translate: none;
-			visibility: visible;
-			transition: none;
-		}
-
-		.app .player.parking,
-		.app:not(.player-open) .player.parking {
 			transition: none;
 		}
 
@@ -1692,15 +1796,31 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
+	/* Reading sits on an opaque pane. The dot grid remains in the outer
+	   gutters, rather than showing through every row and card. */
+	:global([data-theme='terminal']) .content {
+		background-color: var(--bg-surface);
+		background-image: none;
+	}
+
+	/* Navigation dims the page with the scheme's neutral ground. No blur or
+	   atmospheric image is carried by either veil. */
+	:global([data-theme='terminal']) .app .page-veil,
+	:global([data-theme='terminal']) .app .wait-veil,
+	:global([data-theme='terminal']) .app .arrival {
+		background: var(--bg-base);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+
 	/*
 	 * The page is a third pane, between the rail and the player, with the path
-	 * strip (`PathStrip.svelte`) along its top. It stays see-through to the dot
-	 * grid: nothing is behind it but the room. The layers that cover it during a
+	 * strip (`PathStrip.svelte`) along its top. The layers that cover it during a
 	 * navigation take its corners.
 	 */
 	@media (min-width: 60.0625rem) {
 		:global([data-theme='terminal']) .content {
-			border: 1px solid var(--border-strong);
+			border: 1px solid var(--border-hairline);
 			border-radius: var(--r-xl);
 		}
 
@@ -1716,28 +1836,25 @@
 		animation: none;
 	}
 
-	/* ── Phosphor ────────────────────────────────────────────────────────────── */
-
-	/*
-	 * The page is a pane of the same metal as the rail and the player, with the
-	 * path strip along its top as a display. The layers that cover it during a
-	 * navigation take its corners.
-	 */
-	@media (min-width: 60.0625rem) {
-		:global([data-theme='phosphor']) .content {
-			border: 1px solid var(--border-hairline);
-			border-radius: var(--r-xl);
-			background:
-				linear-gradient(to bottom, rgb(255 255 255 / 0.03), transparent 10rem),
-				var(--bg-surface);
-			box-shadow:
-				inset 0 1px 0 var(--glass-sheen),
-				var(--float-shadow);
+	@media (max-width: 60rem) {
+		/* The open sheet dims the page by brightness and never blurs it in Terminal. */
+		:global([data-theme='terminal']) .sheet-backdrop {
+			-webkit-backdrop-filter: brightness(1);
+			backdrop-filter: brightness(1);
+			transition:
+				backdrop-filter var(--sheet-out),
+				-webkit-backdrop-filter var(--sheet-out),
+				visibility 0s linear var(--sheet-out-duration);
 		}
 
-		:global([data-theme='phosphor']) .app .page-veil,
-		:global([data-theme='phosphor']) .app .wait-veil {
-			border-radius: var(--r-xl);
+		:global([data-theme='terminal']) .app.player-open.viewport-known .sheet-backdrop {
+			-webkit-backdrop-filter: brightness(0.72);
+			backdrop-filter: brightness(0.72);
+			transition:
+				backdrop-filter var(--sheet-in),
+				-webkit-backdrop-filter var(--sheet-in),
+				visibility 0s;
 		}
 	}
+
 </style>

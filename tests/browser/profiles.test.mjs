@@ -150,3 +150,44 @@ test('an album is taken out of the ones listened to lately', async () => {
 	assert.deepEqual(await lately.evaluateAll((items) => items.map((item) => item.getAttribute('title'))), ['Album 7 · Artist Seven']);
 	assert.deepEqual(owner.problems, []);
 });
+
+test('People cards keep the shared card surface in Terminal', async () => {
+	const owner = await signedIn('testuser', 'testpass');
+	const other = await signedIn('seconduser', 'secondpass');
+	const original = await (await other.page.request.get(`${app.url}/api/settings`)).json();
+	try {
+		await owner.page.goto(`${app.url}/people`, { waitUntil: 'networkidle' });
+		await owner.page.getByRole('link', { name: 'Your profile' }).first().click();
+		await owner.page.getByRole('button', { name: 'Edit profile' }).click();
+		await owner.page.getByRole('checkbox', { name: /The other accounts on this server/ }).check();
+		await owner.page.getByRole('button', { name: 'Save', exact: true }).click();
+		await owner.page.getByRole('heading', { name: 'Edit your profile' }).waitFor({ state: 'hidden' });
+		await other.page.request.patch(`${app.url}/api/settings`, { data: { theme: 'terminal' }, headers: { origin: app.url } });
+
+		await other.page.goto(`${app.url}/people`, { waitUntil: 'networkidle' });
+		const card = other.page.locator('a.card.hh-card.hh-glass').first();
+		await card.waitFor();
+		const seen = await card.evaluate((el) => {
+			const probe = document.createElement('div');
+			probe.className = 'hh-card hh-glass';
+			el.parentElement.append(probe);
+			const actual = getComputedStyle(el);
+			const shared = getComputedStyle(probe);
+			const read = (style) => ({
+				background: style.backgroundColor,
+				shadow: style.boxShadow,
+				radius: style.borderRadius,
+				border: style.borderTopColor
+			});
+			const result = { card: read(actual), shared: read(shared) };
+			probe.remove();
+			return result;
+		});
+		assert.deepEqual(seen.card, seen.shared, 'the MediaCard rule changed a People card');
+	} finally {
+		await other.page.request.patch(`${app.url}/api/settings`, { data: { theme: original.theme }, headers: { origin: app.url } });
+		await owner.page.context().close();
+		await other.page.context().close();
+	}
+	assert.deepEqual([...owner.problems, ...other.problems], []);
+});

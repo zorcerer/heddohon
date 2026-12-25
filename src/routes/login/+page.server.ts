@@ -27,6 +27,19 @@ import {
 import { log, reason } from '#lib/server/log.ts';
 import { beginStep, currentStep, dropStep, finishStepWithCode, passkeysOffered, stepMethods } from '#lib/server/twofactor.ts';
 
+/**
+ * The answer to a refused password. The account sound analysis reads gets the
+ * same words, so the form does not tell anyone which account it is. On
+ * Subsonic, an account created by Navidrome's OIDC login plugin has a
+ * generated password, so the sentence says where to set one (issue #485).
+ */
+function refusedPassword(backend: string): string {
+	const base = 'That username and password were not accepted by the music server.';
+	return backend === 'subsonic'
+		? `${base} If this Navidrome account signs in through an SSO login, set a password on the account's page in Navidrome first.`
+		: base;
+}
+
 export const load: PageServerLoad = async (event) => {
 	const cfg = config();
 	// A sign-in waiting for its second factor in this browser: the page asks
@@ -153,7 +166,7 @@ export const actions: Actions = {
 		if (await isAnalysisAccount(backend, username)) {
 			await pruneLoginAttempts();
 			log.warn('sign-in-refused-analysis-account', { username, backend, address: event.getClientAddress() });
-			return fail(401, { username, backend, error: 'That username and password were not accepted by the music server.' });
+			return fail(401, { username, backend, error: refusedPassword(backend) });
 		}
 
 		let upstream: UpstreamSignIn;
@@ -180,7 +193,7 @@ export const actions: Actions = {
 				// in the log line above.
 				const message =
 					err.kind === 'auth'
-						? 'That username and password were not accepted by the music server.'
+						? refusedPassword(backend)
 						: 'The music server could not complete the sign-in. Try again shortly.';
 				return fail(err.kind === 'auth' ? 401 : 502, { username, backend, error: message });
 			}

@@ -11,9 +11,10 @@
 	let { data }: { data: PageData } = $props();
 
 	/*
-	 * The destinations the rail lists one by one on a wider screen. On a phone
-	 * the dock has room for four, and these four are one of them. The kinds of
-	 * thing in the library are tiles; the rest is a list under them.
+	 * The hub for everything in the library, on wide screens and phones alike:
+	 * the rail keeps one library destination and this page fans it out into
+	 * Albums, Artists, Playlists, Genres, Folders and Radio. The rest is a list
+	 * under them.
 	 */
 	const WAYS = $derived([
 		{ href: '/albums', label: 'Albums', icon: 'album' as const },

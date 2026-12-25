@@ -15,13 +15,16 @@ import { subsonic, jellyfin, app, browser, pick, shown, watchedPage, playable, s
 setUpSuite();
 
 describe('folders', () => {
-	test('are opened from the rail down to an album\'s folder, played, and left by the trail', async (t) => {
+	test('are opened from the Library hub down to an album\'s folder, played, and left by the trail', async (t) => {
 		playable(t);
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
-			await page.locator('nav.rail a[href="/folders"]').click();
+			await page.locator('nav.rail a[href="/library"]').click();
+			await page.waitForURL(/\/library$/);
+			await page.locator('main a[href="/folders"]').click();
 			await page.waitForURL(/\/folders$/);
+			assert.equal(await page.locator('nav.rail a[href="/library"]').getAttribute('aria-current'), 'page', 'Library is not selected under Folders');
 			await page.locator('ul.folders').getByRole('link', { name: 'Artist 0006' }).click();
 			await page.waitForURL(/\/folders\/d-ar6$/);
 			await page.locator('ul.folders').getByRole('link', { name: 'Album 6' }).click();
@@ -42,7 +45,117 @@ describe('folders', () => {
 	});
 });
 
+describe('searching', () => {
+	test('results have counts, kind filters and playback actions', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/search?q=Album%204', { waitUntil: 'networkidle' });
+			const results = page.locator('header.list-header');
+			assert.match((await results.textContent()).replace(/\s+/g, ' '), /Results.*results/);
+			for (const name of ['Play all', 'Shuffle']) {
+				assert.ok(await results.getByRole('button', { name, exact: true }).isVisible(), `${name} is missing`);
+			}
+			const filters = page.getByRole('group', { name: 'Result types' });
+			await filters.getByRole('button', { name: /^Albums/ }).click();
+			await page.getByRole('heading', { name: 'Albums', exact: true }).waitFor();
+			assert.equal(await page.getByRole('heading', { name: 'Tracks', exact: true }).count(), 0, 'the Tracks section stayed');
+			await filters.getByRole('button', { name: /^Tracks/ }).click();
+			await page.getByRole('heading', { name: 'Tracks', exact: true }).waitFor();
+			assert.equal(await page.getByRole('heading', { name: 'Albums', exact: true }).count(), 0, 'the Albums section stayed');
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('typing waits 280ms after the last key and sends the final query once; Enter sends at once', async () => {
+		// A context of its own: Playwright's clock belongs to the context, and
+		// pausing it would freeze every page the shared context opens next.
+		const searchContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		const problems = [];
+		let page;
+		try {
+			const signIn = await searchContext.request.post(`${app.url}/login`, {
+				form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+				headers: { origin: app.url, accept: 'text/html' },
+				maxRedirects: 0
+			});
+			assert.equal(signIn.status(), 303);
+			page = await searchContext.newPage();
+			page.on('console', (message) => {
+				if (message.type() === 'error') problems.push(`${page.url()}: ${message.text()}`);
+			});
+			page.on('pageerror', (err) => problems.push(`${page.url()}: ${err.message}`));
+			const searched = [];
+			page.on('request', (request) => {
+				const url = new URL(request.url());
+				if (url.pathname.startsWith('/search') && url.searchParams.has('q')) searched.push(url.searchParams.get('q'));
+			});
+
+			await page.clock.install();
+			await page.goto(app.url + '/search', { waitUntil: 'networkidle' });
+			// Freeze time so the debounce can only fire when the test steps it.
+			// The target is ahead of the read: the clock keeps moving between
+			// evaluating the time and pausing it on a loaded runner.
+			await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+			const field = page.getByRole('searchbox', { name: 'Search your library' });
+
+			// A whole word typed quickly sends one search, 280ms after its last key.
+			await field.pressSequentially('Artist 000');
+			await page.clock.runFor(200);
+			assert.equal(new URL(page.url()).searchParams.get('q'), null, 'a search went out before the debounce');
+			assert.deepEqual(searched, [], 'a request went out before the debounce');
+			await page.clock.runFor(81);
+			await page.waitForURL((url) => url.searchParams.get('q') === 'Artist 000', { timeout: 3000 });
+			assert.deepEqual(searched, ['Artist 000'], 'rapid typing sent more than one search');
+
+			// Enter sends the query at once and cancels the pending debounce.
+			await field.fill('Artist 0003');
+			await field.press('Enter');
+			await page.waitForURL((url) => url.searchParams.get('q') === 'Artist 0003', { timeout: 3000 });
+			await page.clock.runFor(500);
+			assert.deepEqual(searched, ['Artist 000', 'Artist 0003'], 'Enter left a duplicate search behind');
+		} finally {
+			await searchContext.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
 describe('star ratings', () => {
+	test('the album\'s glass actions sit above the stars as they lift', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/albums/al5', { waitUntil: 'networkidle' });
+			const star = page.locator('header.hero .stars').getByRole('radio', { name: '3 of 5' });
+			await star.hover();
+			await page.waitForFunction(() => {
+				const lift = document.querySelector('header.hero .stars [role="radio"] > span');
+				return lift && getComputedStyle(lift).transform !== 'none';
+			});
+			const actions = await page.evaluate(() =>
+				[...document.querySelectorAll('header.hero .actions .hh-button')]
+					.filter((el) => el.getClientRects().length > 0)
+					.map((el) => ({
+						name: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim(),
+						position: getComputedStyle(el).position,
+						zIndex: getComputedStyle(el).zIndex
+					}))
+			);
+			assert.ok(actions.length >= 5, `expected the action buttons, got ${actions.length}`);
+			for (const action of actions) {
+				assert.notEqual(action.position, 'static', `${action.name} is not positioned`);
+				assert.ok(
+					Number(action.zIndex) > 0,
+					`${action.name} sits behind the stars' lift layer (z-index ${action.zIndex})`
+				);
+			}
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('the album and the playing song are rated with a press, and the player\'s stars follow the song', async (t) => {
 		playable(t);
 		const { page, problems } = await watchedPage();
@@ -60,6 +173,7 @@ describe('star ratings', () => {
 
 			await page.getByRole('button', { name: 'Play Song 5a', exact: true }).click();
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 5a');
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
 			await page.getByRole('button', { name: 'Track details' }).click();
 			saved = rated();
 			await panel.getByRole('radio', { name: '5 of 5' }).click();
@@ -155,7 +269,9 @@ describe('Jellyfin favourites changed elsewhere', () => {
 		// In place, as the rail and the cards do: a full load would forget
 		// every press anyway.
 		const openAlbumInPlace = async () => {
-			await page.locator('nav.rail a[href="/albums"]').click();
+			await page.locator('nav.rail a[href="/library"]').click();
+			await page.waitForURL(/\/library$/);
+			await page.locator('main nav.ways a[href="/albums"]').click();
 			await page.waitForURL(/\/albums$/);
 			await page.locator('main a[href="/albums/b2"]').first().click();
 			await page.waitForURL(/\/albums\/b2$/);
@@ -478,6 +594,55 @@ describe('the volume slider', () => {
 		}
 		assert.deepEqual(problems, []);
 	});
+
+	test('is kept per device and not synced across browsers', async () => {
+		const first = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		const second = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+		try {
+			for (const device of [first, second]) {
+				const signIn = await device.request.post(`${app.url}/login`, {
+					form: { username: 'testuser', password: 'testpass', backend: 'subsonic', next: '/' },
+					headers: { origin: app.url, accept: 'text/html' },
+					maxRedirects: 0
+				});
+				assert.equal(signIn.status(), 303);
+			}
+			const left = await first.newPage();
+			const right = await second.newPage();
+			await left.goto(app.url + '/albums', { waitUntil: 'networkidle' });
+			await right.goto(app.url + '/albums', { waitUntil: 'networkidle' });
+			const level = async (page) =>
+				parseInt((await page.locator('[role="slider"][aria-label="Volume"]').getAttribute('aria-valuetext')) ?? '', 10);
+			const clickAt = async (page, fraction) => {
+				const box = await page.locator('[role="slider"][aria-label="Volume"]').boundingBox();
+				await page.mouse.click(box.x + box.width * fraction, box.y + box.height / 2);
+				await page.waitForFunction(() => localStorage.getItem('heddohon:volume') !== null);
+			};
+			assert.equal(await level(left), 85);
+			assert.equal(await level(right), 85);
+
+			await clickAt(left, 0.5);
+			const leftLevel = await level(left);
+			assert.ok(Math.abs(leftLevel - 50) < 10, `the slider landed at ${leftLevel}`);
+
+			// The other browser of the same account keeps its own level.
+			await right.reload({ waitUntil: 'networkidle' });
+			assert.equal(await level(right), 85);
+			await clickAt(right, 0.25);
+			const rightLevel = await level(right);
+			assert.ok(Math.abs(rightLevel - 25) < 10, `the slider landed at ${rightLevel}`);
+
+			await left.reload({ waitUntil: 'networkidle' });
+			assert.equal(await level(left), leftLevel);
+			await right.reload({ waitUntil: 'networkidle' });
+			assert.equal(await level(right), rightLevel);
+			await left.close();
+			await right.close();
+		} finally {
+			await second.close();
+			await first.close();
+		}
+	});
 });
 
 describe('a volume limit on the server', () => {
@@ -492,6 +657,7 @@ describe('a volume limit on the server', () => {
 		const limited = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_VOLUME_LIMIT: '50' } });
 		const view = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 		const visitor = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+		await view.addInitScript(() => localStorage.setItem('heddohon:volume', '1'));
 		subsonic.state.audio = { type: 'audio/wav', body: silentWav(6) };
 		try {
 			const signIn = await view.request.post(`${limited.url}/login`, {
@@ -501,7 +667,7 @@ describe('a volume limit on the server', () => {
 			});
 			assert.equal(signIn.status(), 303);
 			const saved = await view.request.patch(`${limited.url}/api/settings`, {
-				data: { volume: 1, transition: 'crossfade', crossfadeSeconds: 3, crossfadeWithinAlbum: true, installCardDismissed: true, aurora: 'off' },
+				data: { transition: 'crossfade', crossfadeSeconds: 3, crossfadeWithinAlbum: true, installCardDismissed: true, aurora: 'off' },
 				headers: { origin: limited.url }
 			});
 			assert.equal(saved.status(), 200);
@@ -723,6 +889,7 @@ describe('motion', () => {
 	test('the rail marker travels to the destination at the click, and lands under it', async () => {
 		const { page, problems } = await watchedPage();
 		try {
+			// The Albums view is under Library, so the marker starts under Library.
 			await page.goto(app.url + '/albums', { waitUntil: 'networkidle' });
 			const marker = page.locator('nav.rail .marker');
 			const centreOf = (locator) =>
@@ -731,17 +898,13 @@ describe('motion', () => {
 					return r.top + r.height / 2;
 				});
 			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('measured'));
-			const albums = await centreOf(page.locator('nav.rail a[href="/albums"]'));
-			assert.ok(Math.abs((await centreOf(marker)) - albums) < 1.5, 'the marker starts under Albums');
+			const library = await centreOf(page.locator('nav.rail a[href="/library"]'));
+			assert.ok(Math.abs((await centreOf(marker)) - library) < 1.5, 'the marker starts under Library');
 
-			// The playlists page held back, so the marker has to move on the click and
-			// not wait for the page it is pointing at. The mock's delay only holds an
-			// upstream call, and the listing may be served from the app's own cache,
-			// so the page's request is held here instead: this is the one that decides
-			// when the page arrives.
-			subsonic.state.delays.set('getPlaylists', 3000);
+			// The favourites page held back, so the marker has to move on the click
+			// and not wait for the page it is pointing at.
 			await page.route(/__data\.json/, async (route) => {
-				if (!route.request().url().includes('/playlists')) return route.continue();
+				if (!route.request().url().includes('/favourites')) return route.continue();
 				await new Promise((done) => setTimeout(done, 3000));
 				await route.continue();
 			});
@@ -763,18 +926,17 @@ describe('motion', () => {
 				};
 				requestAnimationFrame(sample);
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Playlists', exact: true }).click();
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites', exact: true }).click();
 			await page.waitForFunction(() => window.__markerDone, null, { timeout: 2900 });
 			const path = await page.evaluate(() => window.__marker);
-			assert.equal(new URL(page.url()).pathname, '/albums', 'the playlists page arrived before the marker was checked');
-			const playlists = await centreOf(page.locator('nav.rail a[href="/playlists"]'));
+			assert.equal(new URL(page.url()).pathname, '/albums', 'the favourites page arrived before the marker was checked');
+			const favourites = await centreOf(page.locator('nav.rail a[href="/favourites"]'));
 
-			assert.ok(Math.abs(path.at(-1) - playlists) < 1.5, `the marker ended at ${path.at(-1)}, not under Playlists at ${playlists}`);
-			const between = path.filter((y) => y > albums + 4 && y < playlists - 4);
+			assert.ok(Math.abs(path.at(-1) - favourites) < 1.5, `the marker ended at ${path.at(-1)}, not under Favourites at ${favourites}`);
+			const between = path.filter((y) => y > library + 4 && y < favourites - 4);
 			// A loaded runner renders two or three frames of a 480ms move.
 			assert.ok(between.length >= 1, `the marker jumped rather than travelled: ${path.map(Math.round).join(' ')}`);
 		} finally {
-			subsonic.state.delays.clear();
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
@@ -783,7 +945,7 @@ describe('motion', () => {
 	test('a page opened from the rail rises in, and its list with it', async () => {
 		const { page, problems } = await watchedPage();
 		try {
-			await page.goto(app.url + '/playlists', { waitUntil: 'networkidle' });
+			await page.goto(app.url + '/history', { waitUntil: 'networkidle' });
 			const onFirstPaint = await page.evaluate(() => ({
 				names: document.getAnimations().map((a) => a.animationName).filter((name) => /rise/.test(name ?? '')),
 				moved: [...document.querySelectorAll('.hh-rise')].filter((el) => el.style.transform !== '').length
@@ -807,13 +969,34 @@ describe('motion', () => {
 				};
 				requestAnimationFrame(look);
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Albums', exact: true }).click();
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites', exact: true }).click();
 			await page.waitForFunction(() => window.__rise !== null, null, { timeout: 5000 });
 			const rise = await page.evaluate(() => window.__rise);
 			assert.ok(rise.page, 'the page did not rise');
 			assert.match(rise.list, /translate/, 'the list did not rise');
 			// Nothing is left on it once it has landed, so the glass in it blurs.
 			await page.waitForFunction(() => [...document.querySelectorAll('.content .hh-rise')].every((el) => el.style.transform === '' && el.style.opacity === ''));
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('a cold page does not download GSAP or ScrollTrigger', async () => {
+		const { page, problems } = await watchedPage();
+		const scripts = [];
+		page.on('response', (response) => {
+			if (!response.url().endsWith('.js')) return;
+			scripts.push(response.text().catch(() => ''));
+		});
+		try {
+			await page.goto(app.url + '/playlists', { waitUntil: 'networkidle' });
+			const loaded = await Promise.all(scripts);
+			assert.equal(
+				loaded.some((body) => body.includes('autoSleep')),
+				false,
+				'the initial page downloaded GSAP before an entrance animation ran'
+			);
 		} finally {
 			await page.close();
 		}
@@ -850,7 +1033,7 @@ describe('moving between pages', () => {
 				};
 				requestAnimationFrame(watch);
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Playlists' }).click();
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites' }).click();
 			await page.waitForFunction(() => window.__veil.length >= 5, null, { timeout: 5000 });
 			const samples = await page.evaluate(() => window.__veil);
 
@@ -964,7 +1147,9 @@ describe('Back in a window without one', () => {
 		const { page: tab, problems: tabProblems } = await watchedPage();
 		try {
 			await tab.goto(app.url + '/', { waitUntil: 'networkidle' });
-			await tab.locator('nav.rail a[href="/albums"]').click();
+			await tab.locator('nav.rail a[href="/library"]').click();
+			await tab.waitForURL(/\/library$/);
+			await tab.locator('main a[href="/albums"]').click();
 			await tab.waitForURL(/\/albums$/);
 			await tab.locator('main a[href="/albums/al2"]').first().click();
 			await tab.waitForURL(/\/albums\/al2$/);
@@ -983,13 +1168,17 @@ describe('Back in a window without one', () => {
 		try {
 			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
 			assert.equal(await back(page).count(), 0, 'Back with nothing of this load behind');
-			await page.locator('nav.rail a[href="/albums"]').click();
-			await page.waitForURL(/\/albums$/);
+			await page.locator('nav.rail a[href="/library"]').click();
+			await page.waitForURL(/\/library$/);
 			await back(page).waitFor();
+			await page.locator('main a[href="/albums"]').click();
+			await page.waitForURL(/\/albums$/);
 			await page.locator('main a[href="/albums/al2"]').first().click();
 			await page.waitForURL(/\/albums\/al2$/);
 			await back(page).click();
 			await page.waitForURL(/\/albums$/);
+			await back(page).click();
+			await page.waitForURL(/\/library$/);
 			await back(page).click();
 			await page.waitForURL(new RegExp(`^${app.url}/$`));
 			// Back on the first page of the load, with nothing behind it.
@@ -1041,8 +1230,9 @@ describe('an album as a ZIP', () => {
 		try {
 			const page = await context.newPage();
 			await page.goto(app.url + '/albums/al5', { waitUntil: 'networkidle' });
-			const link = page.getByRole('link', { name: 'Download the album' });
+			const link = page.getByRole('link', { name: 'Download ZIP' });
 			await link.waitFor();
+			assert.equal((await link.textContent()).trim(), 'Download ZIP');
 			assert.equal(await link.getAttribute('href'), '/api/download/album/al5');
 			const arriving = page.waitForEvent('download');
 			await link.click();
@@ -1061,8 +1251,82 @@ describe('an album as a ZIP', () => {
 			const page = await context.newPage();
 			await page.goto(app.url + '/albums/al6', { waitUntil: 'networkidle' });
 			await page.locator('main h1').waitFor();
-			assert.equal(await page.getByRole('link', { name: 'Download the album' }).count(), 0);
+			assert.equal(await page.getByRole('link', { name: 'Download ZIP' }).count(), 0);
 		} finally {
+			await context.close();
+		}
+	});
+
+	test('the album ZIP and the desktop offline copy are distinct full buttons', async () => {
+		const context = await signedInAs('testuser', 'testpass', { width: 1440, height: 900 });
+		const origin = { origin: app.url };
+		const { theme } = await (await context.request.get(`${app.url}/api/settings`)).json();
+		try {
+			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { theme: 'dark' } });
+			const page = await context.newPage();
+			await page.addInitScript(() => {
+				const state = { account: null, collections: [], jobs: [], totalBytes: 0 };
+				window.heddohonOffline = {
+					onChange(callback) {
+						callback(state);
+					},
+					async identify() {
+						return state;
+					},
+					async state() {
+						return state;
+					},
+					async download() {
+						return { error: 'Not used' };
+					},
+					async remove() {
+						return { error: 'Not used' };
+					},
+					async cancel() {
+						return false;
+					},
+					async openLibrary() {
+						return false;
+					}
+				};
+			});
+			await page.goto(app.url + '/albums/al5', { waitUntil: 'networkidle' });
+			const zip = page.getByRole('link', { name: 'Download ZIP' });
+			const offline = page.getByRole('button', { name: 'Download for offline', exact: true });
+			await zip.waitFor();
+			await offline.waitFor();
+			assert.equal((await zip.textContent()).trim(), 'Download ZIP');
+			assert.equal((await offline.textContent()).trim(), 'Offline');
+			for (const control of [zip, offline]) {
+				assert.ok(await control.evaluate((element) => element.classList.contains('hh-button')));
+				assert.ok(await control.evaluate((element) => element.getBoundingClientRect().width > 50));
+			}
+
+			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { theme: 'terminal' } });
+			await page.reload({ waitUntil: 'networkidle' });
+			await zip.waitFor();
+			await offline.waitFor();
+			const heights = await page.evaluate(() => {
+				const row = document.querySelector('header.hero .badge-row');
+				const height = (selector) => row.querySelector(selector)?.getBoundingClientRect().height ?? 0;
+				return {
+					favourite: height('.fav.labelled'),
+					share: height('.share'),
+					zip: height('.download-action[download]'),
+					offline: height('.download-action:not([download])')
+				};
+			});
+			for (const [name, height] of Object.entries(heights)) {
+				assert.ok(height > 0, `the ${name} key is on the page`);
+			}
+			for (const name of ['favourite', 'share']) {
+				assert.ok(
+					Math.abs(heights.zip - heights[name]) < 1 && Math.abs(heights.offline - heights[name]) < 1,
+					`the download keys are ${heights.zip}px and ${heights.offline}px tall beside the ${heights[name]}px ${name} key`
+				);
+			}
+		} finally {
+			await context.request.patch(`${app.url}/api/settings`, { headers: origin, data: { theme: theme } });
 			await context.close();
 		}
 	});

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ListeningTabs from '#lib/components/ListeningTabs.svelte';
+	import ListHeader from '#lib/components/ListHeader.svelte';
 	import Pager from '#lib/components/Pager.svelte';
 	import TrackList from '#lib/components/TrackList.svelte';
 	import type { Song } from '#lib/types.ts';
@@ -37,17 +38,16 @@
 </svelte:head>
 
 <div class="page">
-	<header>
-		<h1 class="hh-display">Recently played</h1>
-		<p class="meta hh-numeric hh-muted">
-			{data.page.total.toLocaleString()} play{data.page.total === 1 ? '' : 's'}{data.historyDays === 365
-				? ' in the last year'
-				: data.historyDays === 90
-					? ' in the last 90 days'
-					: ''}
-		</p>
-		<ListeningTabs />
-	</header>
+	<ListHeader
+		title="Recently played"
+		subtitle={`${data.page.total.toLocaleString()} play${data.page.total === 1 ? '' : 's'}${
+			data.historyDays === 365 ? ' in the last year' : data.historyDays === 90 ? ' in the last 90 days' : ''
+		}`}
+	>
+		{#snippet toolbar()}
+			<ListeningTabs />
+		{/snippet}
+	</ListHeader>
 
 	{#each days as day (day.key)}
 		<section aria-label={day.label}>
@@ -75,23 +75,6 @@
 		display: grid;
 		gap: var(--space-5);
 		max-width: var(--grid-max);
-	}
-
-	header {
-		display: grid;
-		gap: 0.2rem;
-		padding-bottom: var(--space-4);
-		border-bottom: 1px solid var(--border-hairline);
-	}
-
-	h1 {
-		margin: 0.2rem 0 0;
-		font-size: clamp(2.25rem, 1.4rem + 2.6vw, 3.5rem);
-	}
-
-	.meta {
-		margin: var(--space-1) 0 0;
-		font-size: 0.8125rem;
 	}
 
 	.day {

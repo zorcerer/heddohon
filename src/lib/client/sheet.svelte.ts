@@ -27,15 +27,6 @@ const SLOP = 8;
 
 export const sheetDrag = $state<{ offset: number | null }>({ offset: null });
 
-/** Where the last pull let go, read once by the morph that follows it. */
-let releasedAt = 0;
-
-export function takeRelease(): number {
-	const offset = releasedAt;
-	releasedAt = 0;
-	return offset;
-}
-
 interface Gesture {
 	pointerId: number;
 	startY: number;
@@ -91,8 +82,6 @@ function end(event: PointerEvent) {
 	gesture = null;
 	if (!pulling) return;
 	swallowClick = true;
-	// For the morph into the dock, which starts from here rather than from the top.
-	releasedAt = offset;
 	// The class that turns the transition back on and the offset go together,
 	// so the sheet travels from where the finger left it: shut, or back up.
 	sheetDrag.offset = null;
@@ -107,6 +96,10 @@ function cancel() {
 function click(event: MouseEvent) {
 	if (!swallowClick) return;
 	swallowClick = false;
+	// The layout marks a pressed link pending in a capture listener on the
+	// document, before this one. A pull on the artwork that springs back must
+	// not leave the cover pulsing.
+	if (event.target instanceof Element) event.target.closest('a[href]')?.classList.remove('hh-pending');
 	event.preventDefault();
 	event.stopPropagation();
 }

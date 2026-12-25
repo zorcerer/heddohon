@@ -344,7 +344,8 @@ describe('playback on another browser', () => {
 			await desktop.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused), null, { timeout: 5000 });
 
 			await phone.goto(remoteApp.url + '/', { waitUntil: 'load' });
-			const devices = phone.getByRole('button', { name: /^Devices/ });
+			await phone.locator('aside.panel .tools button[aria-label="More"]').click();
+			const devices = phone.locator('aside.panel [role="group"][aria-label="More"]').getByRole('button', { name: /^Devices/ });
 			await devices.waitFor({ timeout: 5000 });
 			await devices.click();
 			const dialog = phone.locator('dialog.devices');
@@ -381,7 +382,8 @@ describe('playback on another browser', () => {
 			// An app that says a track started and nothing more. The browsers of
 			// the tests before this one are still open, and listed below it.
 			assert.equal((await report('playing', 0)).status, 200);
-			const devices = page.getByRole('button', { name: /^Devices/ });
+			await page.locator('aside.panel .tools button[aria-label="More"]').click();
+			const devices = page.locator('aside.panel [role="group"][aria-label="More"]').getByRole('button', { name: /^Devices/ });
 			await devices.waitFor({ timeout: 5000 });
 			await devices.click();
 			const app = page.locator('dialog.devices li.peer').filter({ hasText: 'another app' });
@@ -423,7 +425,8 @@ describe('playback on another browser', () => {
 			await titleIs(phone, 'Song 8a');
 
 			// Every other browser of the account is listed; this one is the newest.
-			await phone.getByRole('button', { name: /^Devices/ }).click();
+			await phone.locator('aside.panel .tools button[aria-label="More"]').click();
+			await phone.locator('aside.panel [role="group"][aria-label="More"]').getByRole('button', { name: /^Devices/ }).click();
 			const peer = phone.locator('dialog.devices li.peer').first();
 			await peer.getByRole('button', { name: 'Play this queue there' }).click();
 			await titleIs(desktop, 'Song 8a');
@@ -555,7 +558,8 @@ describe('playback on another browser', () => {
 			await hostPage.getByRole('button', { name: 'Play Song 17a', exact: true }).click();
 			await hostPage.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused), null, { timeout: 5000 });
 
-			await hostPage.getByRole('button', { name: 'Share a link to this song' }).click();
+			await hostPage.locator('aside.panel .tools button[aria-label="More"]').click();
+			await hostPage.locator('aside.panel .more').getByRole('button', { name: 'Share', exact: true }).click();
 			await hostPage.getByRole('button', { name: 'Listen together' }).click();
 			const field = hostPage.getByRole('textbox', { name: 'Listen-together link' });
 			await field.waitFor({ timeout: 5000 });
@@ -673,7 +677,8 @@ describe('playback on another browser', () => {
 			await hostPage.goto(remoteApp.url + '/albums/al17', { waitUntil: 'load' });
 			await hostPage.getByRole('button', { name: 'Play Song 17a', exact: true }).click();
 			await hostPage.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => !a.paused), null, { timeout: 5000 });
-			await hostPage.getByRole('button', { name: 'Share a link to this song' }).click();
+			await hostPage.locator('aside.panel .tools button[aria-label="More"]').click();
+			await hostPage.locator('aside.panel .more').getByRole('button', { name: 'Share', exact: true }).click();
 			await hostPage.getByRole('button', { name: 'Listen together' }).click();
 			const field = hostPage.getByRole('textbox', { name: 'Listen-together link' });
 			await field.waitFor({ timeout: 5000 });
@@ -681,7 +686,7 @@ describe('playback on another browser', () => {
 			// Nothing is added until the host lets the party add.
 			await hostPage.getByRole('radio', { name: /Listen and add tracks/ }).check();
 			await hostPage.locator('dialog.together').getByRole('button', { name: 'Close' }).click();
-			await hostPage.locator('aside.panel').getByRole('button', { name: 'Queue', exact: true }).click();
+			await hostPage.locator('aside.panel').getByRole('button', { name: /^Queue/ }).click();
 			await settles(hostQueue, ['Song 17a', 'Song 17b'], "the host's queue before anyone joins");
 
 			// The visitor sees the queue, and joins as a guest under a name.
@@ -914,15 +919,36 @@ describe('your listening', () => {
 			const busiest = page.locator('.figure', { hasText: 'Busiest day' }).locator('.value');
 			assert.notEqual((await busiest.textContent()).trim(), '–');
 			assert.equal(await page.locator('.months li').count(), 12);
+			assert.equal(await page.locator('.weekdays li').count(), 7);
+			for (const label of ['Favourite weekday', 'Part of day']) {
+				const value = page.locator('.figure', { hasText: label }).locator('.value');
+				assert.ok((await value.textContent()).trim().length > 0, `the ${label} figure is empty`);
+			}
+			const streak = page.locator('.figure', { hasText: 'Longest streak' }).locator('.value');
+			assert.ok(Number(await streak.textContent()) >= 1);
 
+			// The link is in the page for its click: some mobile browsers drop a detached link's download.
+			await page.evaluate(() => {
+				window.__downloadLink = null;
+				const click = HTMLAnchorElement.prototype.click;
+				HTMLAnchorElement.prototype.click = function () {
+					window.__downloadLink = { attached: this.isConnected, download: this.download };
+					click.call(this);
+				};
+			});
 			const download = page.waitForEvent('download');
 			await page.getByRole('button', { name: 'Save as a picture' }).click();
 			const file = await download;
 			assert.match(file.suggestedFilename(), /^heddohon-recap-\d{4}\.png$/);
+			const link = await page.evaluate(() => window.__downloadLink);
+			assert.equal(link?.attached, true, 'the download link was detached');
+			assert.equal(link?.download, file.suggestedFilename());
 			const bytes = await readFile(await file.path());
 			// A PNG, 1080 by 1350: the signature, then the width and height in IHDR.
 			assert.deepEqual([...bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
 			assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1080, 1350]);
+			// The card has the figures and lists in it, not just a filled ground.
+			assert.ok(bytes.length > 20_000, `the exported card is blank (${bytes.length} bytes)`);
 		} finally {
 			await page.close();
 		}
@@ -963,6 +989,20 @@ describe('your listening', () => {
 			// Space holds it rather than playing the queue.
 			await page.keyboard.press(' ');
 			assert.equal(await page.getByRole('button', { name: 'Go on' }).count(), 1);
+
+			// The three plays of one song are a back-to-back loop, on a slide of their own.
+			for (let i = 0; i < 20 && !(await page.locator('.slide', { hasText: 'In a row' }).count()); i++) {
+				const at = await now();
+				await page.keyboard.press('ArrowRight');
+				await page.waitForFunction(
+					(previous) => {
+						if (!document.querySelector('.story')) return true;
+						return [...document.querySelectorAll('.steps li')].findIndex((li) => li.getAttribute('aria-current') === 'step') !== previous;
+					},
+					at
+				);
+			}
+			await page.locator('.slide', { hasText: 'In a row' }).waitFor();
 
 			await page.keyboard.press('Escape');
 			await page.waitForURL(/\/stats\/recap\?year=\d{4}$/);

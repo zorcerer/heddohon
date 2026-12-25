@@ -5,7 +5,7 @@
  * once and discarded, and the token is sealed and stored. Quick Connect ends
  * at the same token without a password.
  */
-import { levelled } from '../analysis/results.ts';
+import { levelled, levelledMany } from '../analysis/results.ts';
 import { upstreamFor } from '../config';
 import {
 	UpstreamError,
@@ -199,6 +199,8 @@ async function post(
 interface JellyfinItem {
 	Id: string;
 	Name?: string;
+	/** Jellyfin's sort title, used by its own lists and smart playlist sorts. */
+	SortName?: string;
 	AlbumId?: string;
 	Album?: string;
 	AlbumArtist?: string;
@@ -288,13 +290,14 @@ function coverHandle(item: JellyfinItem): string | null {
 	return item.Id;
 }
 
-function toSong(item: JellyfinItem): Song {
+function toBaseSong(item: JellyfinItem): Song {
 	const artist = item.ArtistItems?.[0] ?? item.AlbumArtists?.[0];
 	const created = item.DateCreated ? Date.parse(item.DateCreated) : NaN;
 	const played = item.UserData?.LastPlayedDate ? Date.parse(item.UserData.LastPlayedDate) : NaN;
-	return levelled('jellyfin', {
+	return {
 		id: item.Id,
 		title: item.Name ?? 'Unknown title',
+		sortName: typeof item.SortName === 'string' && item.SortName ? item.SortName : null,
 		albumId: item.AlbumId ?? null,
 		album: item.Album ?? null,
 		artistId: artist?.Id ?? null,
@@ -321,7 +324,17 @@ function toSong(item: JellyfinItem): Song {
 			typeof item.NormalizationGain === 'number'
 				? { trackGain: item.NormalizationGain, albumGain: null, trackPeak: null, albumPeak: null }
 				: null
-	});
+	};
+}
+
+/** One song, levelled on its own. */
+function toSong(item: JellyfinItem): Song {
+	return levelled('jellyfin', toBaseSong(item));
+}
+
+/** A list of songs, with one batched loudness lookup. */
+function toSongs(items: JellyfinItem[]): Song[] {
+	return levelledMany('jellyfin', items.map(toBaseSong));
 }
 
 function toAlbum(item: JellyfinItem): Album {
@@ -462,7 +475,7 @@ async function folderContents(cred: StoredCredential, parentId: string): Promise
 			.filter((item) => item.IsFolder === true)
 			.map(toFolderRef)
 			.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
-		songs: items.filter((item) => item.IsFolder !== true && item.Type === 'Audio').map(toSong)
+		songs: toSongs(items.filter((item) => item.IsFolder !== true && item.Type === 'Audio'))
 	};
 }
 
@@ -800,7 +813,7 @@ export const jellyfinBackend: MediaBackend = {
 			SortBy: 'Random',
 			Limit: Math.min(limit, 500)
 		});
-		return (body.Items ?? []).map(toSong);
+		return toSongs(body.Items ?? []);
 	},
 
 	async getInstantMix(cred, kind, id, limit) {
@@ -822,7 +835,7 @@ export const jellyfinBackend: MediaBackend = {
 				: Promise.resolve(null)
 		]);
 		// Tracks only: the endpoint answers with items, and only a track can be queued.
-		const songs = (mix.Items ?? []).filter((item) => !item.Type || item.Type === 'Audio').map(toSong);
+		const songs = toSongs((mix.Items ?? []).filter((item) => !item.Type || item.Type === 'Audio'));
 		if (songs.length === 0) return [];
 		return seed ? [toSong(seed), ...songs.filter((song) => song.id !== seed.Id)] : songs;
 	},
@@ -839,7 +852,7 @@ export const jellyfinBackend: MediaBackend = {
 			SortBy: 'ParentIndexNumber,IndexNumber,SortName',
 			SortOrder: 'Ascending'
 		});
-		return { ...toAlbum(album), songs: (tracks.Items ?? []).map(toSong) };
+		return { ...toAlbum(album), songs: toSongs(tracks.Items ?? []) };
 	},
 
 	/**
@@ -920,7 +933,7 @@ export const jellyfinBackend: MediaBackend = {
 			...toArtist(artist),
 			albums: (albums.Items ?? []).map(toAlbum),
 			biography: artist.Overview?.trim() || null,
-			topSongs: (top.Items ?? []).map(toSong)
+			topSongs: toSongs(top.Items ?? [])
 		};
 	},
 
@@ -1062,7 +1075,7 @@ export const jellyfinBackend: MediaBackend = {
 			}),
 			playlistAccess(cred, id)
 		]);
-		return { ...toPlaylist(playlist, access), songs: (items.Items ?? []).map(toSong) };
+		return { ...toPlaylist(playlist, access), songs: toSongs(items.Items ?? []) };
 	},
 
 	async getSongs(cred, ids) {
@@ -1077,7 +1090,7 @@ export const jellyfinBackend: MediaBackend = {
 			Fields: SONG_FIELDS
 		});
 		const byId = new Map(
-			(body.Items ?? []).filter((item) => item.Type === 'Audio').map((item) => [item.Id, toSong(item)])
+			toSongs((body.Items ?? []).filter((item) => item.Type === 'Audio')).map((song) => [song.id, song])
 		);
 		// Preserve the caller's ordering — queue restoration depends on it.
 		return ids.map((id) => byId.get(id)).filter((song): song is Song => song !== undefined);
@@ -1093,7 +1106,7 @@ export const jellyfinBackend: MediaBackend = {
 			SortBy: 'Random',
 			Limit: limit
 		});
-		return (body.Items ?? []).map(toSong);
+		return toSongs(body.Items ?? []);
 	},
 
 	/**
@@ -1123,7 +1136,7 @@ export const jellyfinBackend: MediaBackend = {
 			fetchFavourites('MusicArtist', ITEM_FIELDS)
 		]);
 		return {
-			songs: (songs.Items ?? []).map(toSong),
+			songs: toSongs(songs.Items ?? []),
 			albums: (albums.Items ?? []).map(toAlbum),
 			artists: (artists.Items ?? []).map(toArtist)
 		};
@@ -1146,7 +1159,7 @@ export const jellyfinBackend: MediaBackend = {
 			search('MusicArtist', ITEM_FIELDS)
 		]);
 		return {
-			songs: (songs.Items ?? []).map(toSong),
+			songs: toSongs(songs.Items ?? []),
 			albums: (albums.Items ?? []).map(toAlbum),
 			artists: (artists.Items ?? []).map(toArtist)
 		};
@@ -1162,7 +1175,7 @@ export const jellyfinBackend: MediaBackend = {
 			Fields: SONG_FIELDS,
 			Limit: limit
 		});
-		return (body.Items ?? []).map(toSong);
+		return toSongs(body.Items ?? []);
 	},
 
 	async getPlaylistPaths(cred, id) {
@@ -1362,7 +1375,7 @@ export const jellyfinBackend: MediaBackend = {
 				Limit: PLAYED_PAGE
 			});
 			const items = body.Items ?? [];
-			onPage(items.filter((item) => item.Type === 'Audio').map(toSong));
+			onPage(toSongs(items.filter((item) => item.Type === 'Audio')));
 			if (items.length < PLAYED_PAGE) return;
 		}
 	},
@@ -1384,10 +1397,12 @@ export const jellyfinBackend: MediaBackend = {
 				Limit: PLAYED_PAGE
 			});
 			const items = body.Items ?? [];
+			const found: { item: JellyfinItem; at: number }[] = [];
 			for (const item of items) {
 				const at = Date.parse(item.UserData?.LastPlayedDate ?? '');
-				if (item.Type === 'Audio' && Number.isFinite(at)) played.push({ song: toSong(item), playedAt: at });
+				if (item.Type === 'Audio' && Number.isFinite(at)) found.push({ item, at });
 			}
+			toSongs(found.map((entry) => entry.item)).forEach((song, i) => played.push({ song, playedAt: found[i].at }));
 			if (items.length < PLAYED_PAGE) return played;
 		}
 	},

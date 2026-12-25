@@ -313,8 +313,15 @@ later, the first to sign the link token it sends through last.fm.
   of 1000 `getSong` calls. The ids are the account's own saved queue and the
   answer is read with the account's token; nothing from it is stored. A batch
   that fails, and a sign-in Navidrome refuses or limits, falls back to the
-  per-id Subsonic calls. The endpoint is Navidrome's interface API, not a
-  documented one, checked against 0.64.2 on 2026-11-04.
+  per-id Subsonic calls. The same lookup replaces a synthetic path in an M3U
+  export (`getPlaylistPaths` in `subsonic.ts`): with Navidrome 0.66.0's
+  `EnableReportRealPaths=false`, the Subsonic API sends non-admin accounts a
+  path built from the album and title, while `/api/song` still returns the
+  path relative to the library root. An entry the native answer leaves out,
+  or one without a path, is written by artist and title in the M3U file; the
+  `m3u-titles` export always does. The endpoint is Navidrome's interface API,
+  not a documented one, checked against 0.64.2 on 2026-11-04 and 0.66.0 on
+  2026-12-23.
 - **The Last.fm return is a GET that changes state upstream.** last.fm sends
   the browser to `/settings/lastfm` with its token, beside Navidrome's signed
   link token (`uid`, valid 5 minutes, naming the Navidrome user) and a `state`
@@ -831,8 +838,9 @@ a stored credential, every session for that account is destroyed.
 
 **A reused Jellyfin user name starts a new account.** Accounts are matched by
 name. When a Jellyfin sign-in returns a user id other than the one stored for
-that name, the earlier user's sessions, links, settings and queue are removed
-before the new credential is stored, and `account-user-replaced` is logged.
+that name, the earlier user's sessions, links, settings, queue, listening
+history, smart-playlist rules kept here and factor throttle are removed before
+the new credential is stored, and `account-user-replaced` is logged.
 
 **A changed Subsonic password ends the other sessions.** Subsonic reports no
 user id, so a name given to someone else and a password change look the same.
@@ -924,7 +932,8 @@ for the factor, which tells whoever typed it that the password is right.
 | --- | --- |
 | A held sign-in | 5 minutes; 5 factors sent, then it is dropped and the password is asked for again |
 | Held sign-ins per account | 10, the newest kept |
-| Wrong factors per account | 5 in 15 minutes, across every held sign-in and every proof (`2fa:<account>` in `login_attempts`); a right one clears it |
+| Wrong factors per account | 5 in 15 minutes, across every held sign-in, TOTP confirmation and every proof (`2fa:<account>` in `login_attempts`); a right one clears it |
+| Pending TOTP setup | 10 minutes; confirming it counts as a wrong factor before the code is looked at |
 | TOTP | HMAC-SHA1, 6 digits, 30 seconds, one step either side; a 160-bit secret sealed under its own key |
 | Replay | a code's step is stored as taken, by one conditional update, and a code at or before it is refused |
 | Recovery codes | 10, each 10 characters of 32 (50 bits), stored as HMACs and deleted as used |
@@ -1407,6 +1416,83 @@ The cover comes from the first of these that answers:
   from Cover Art Archive; nothing of this server is sent.
 - **The Heddohon icon**, from heddohon.app.
 
+## The desktop app's offline downloads
+
+Decided on 2026-12-16 for the desktop app (issue #408). The app can keep
+tracks and covers it downloads from the saved server's page in the profile's
+`offline/` folder. The Downloads tab in the main window plays downloaded
+collections through the app's player while the server answers; when the server
+is unreachable the main window opens the packaged offline Downloads page,
+built from the app's own layout and player and served from the package. The
+web app, PWA and Android app have no offline audio store.
+
+- **Only the saved server's main frame can add, remove or list them.**
+  `heddohonOffline` answers `identify`, `state`, `download`, `remove`,
+  `cancel` and `openLibrary` only from that frame; a sign-in page on another
+  origin gets null, an error or false. The packaged offline page
+  (`heddohon-offline://ui`) may call `identify`, `state`, `remove`, `cancel`
+  and `reconnect`, and `heddohonOutput` for the computer's audio output;
+  adding a collection stays with the saved server. The Downloads tab's file
+  controls (`heddohonDownloads`: state, cancel, open, reveal, saveAs,
+  chooseFolder) and the opening of the tab answer only from the saved server
+  or the package's own `downloads.html`. The Downloads window's library calls
+  answer only the package's own `downloads.html`.
+- **The offline page is the package's own bundle.** `heddohon-offline://ui`
+  serves only files under the packaged `offline-ui/` directory, built from the
+  same Svelte layout, player, downloads page and stylesheet as the served app.
+  Paths outside that directory answer 404. `/api/*` and
+  `/manifest.webmanifest` answer an empty JSON object with status 200 so the
+  layout's requests and player writes fail quietly; no account data is in the
+  bundle, and the account it displays comes from `offline:state`. The page
+  carries a Content-Security-Policy of `default-src 'none'` with `'self'` for
+  scripts, styles, fonts and connections, and `heddohon-media:` for covers and
+  audio.
+- **The page supplies bounded metadata only.** Track and collection ids,
+  titles, artists, album fields, durations, cover ids and one quality choice
+  are accepted; text is cut to 300 characters (256 for ids), at most 1,000
+  tracks are accepted for one collection, and the codec and bitrate must be
+  one of `mp3`, `opus`, `aac` and 96, 128, 192, 256 or 320 kbps. The main
+  process never takes a URL, file path or command from the page. It fetches
+  audio only from `<saved server>/api/offline/<id>` with those validated
+  quality parameters (or none for the original), and covers only from
+  `<saved server>/api/cover/<id>?size=256`, using the session's cookie and
+  the saved proxy headers. The route holds the same allowlist as the
+  Playback transcode settings and is independent of the account's streaming
+  transcode setting. A response must be `audio/*` or `image/*`; covers are
+  capped at 5 MB.
+- **Stored per account, with hashed file names.** `library.json` holds the
+  account label, each collection's quality and bounded track metadata, with
+  files named by a SHA-256 of the song id and quality (or of the cover id).
+  A song downloaded at another quality has its own file; replacing a
+  collection removes files no collection uses. No credential or upstream
+  address is stored. The manifest is written `0600`, beside and renamed,
+  like `config.json`.
+- **Removed with the account.** The profile remembers the active account's
+  id, backend, username and label in `offlineAccount`. Signing out, a
+  different account signing in or changing the saved server deletes that
+  account's `offline/` folder. While the server is unreachable the app shows
+  its offline page and can open the last account's library in the packaged
+  Downloads page; when a page from the server reports no account, the folder
+  is removed. Files are readable by the same operating-system user as the
+  rest of the profile.
+- **No automatic eviction.** The Downloads tab shows the total size and
+  removes a collection on request, deleting tracks and covers no other
+  collection uses. There is no size cap or age expiry in this first slice;
+  a disk write failure is reported on the download job.
+- **Playback stays local.** The `heddohon-media://` scheme serves only files
+  in the active account's manifest, with byte ranges and a sandboxed CSP. It
+  is CORS-enabled for the audio graph, and answers only the saved server's
+  origin and `heddohon-offline://ui` with `access-control-allow-origin` (other
+  origins get 403). The Downloads tab plays downloaded collections through
+  the app's player, which sends playback reports, saves the queue and reports
+  remote-control state to the server as it does for any track while the
+  server answers. When the server stops answering, the tab opens itself and
+  offers Reconnect; a start with no server and downloaded music loads the
+  packaged offline Downloads page, with the same layout and player. Its
+  requests to `/api/*` reach the package's empty answers, so it sends no
+  scrobbles or reports, and reconnecting does not replay them. Its library
+  calls and the Reconnect call use the same origin checks as the main frame.
+
 ## Listening together
 
 A signed-in browser can start a live session and hand out its link,
@@ -1741,8 +1827,11 @@ before the upstream is called.
   which is what a proxy on the same host or Docker network looks like. Counting
   there would put every visitor in one bucket. A line is logged when this happens.
 - Failures give the same response for an unknown user and a wrong password.
-- **Username keys are folded as Jellyfin folds them**, upper case then lower,
-  so letters it treats as one (σ, ς and Σ) share one counter.
+- **Username keys are folded as their music server compares names.** Jellyfin
+  folds upper case then lower, so letters it treats as one (σ, ς and Σ) share
+  one counter; Navidrome and other Subsonic servers fold ASCII case only, as
+  the account lookup does, so two distinct Navidrome names are never one
+  bucket.
 
 ## Proxied media
 
@@ -1894,11 +1983,56 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
   query parameter only makes the original and transcoded streams distinct URLs
   for the browser cache.
 
+## Administrator scheme files
+
+An account the music server lists as an administrator can edit Terminal schemes
+under Settings, Appearance. Every validation, read, export, save and delete asks
+the music server about that account with its own credential. A demotion therefore
+applies to the next request. An explicit `admin: false` receives 403, an unknown
+role or upstream failure receives 502, and an anonymous request or revoked
+credential receives 401. A revoked credential ends the account's sessions.
+Version 1 remains dark and its `base` and `polarity` fields are ignored. The
+editor's Terminal-only `base` check applies to version 2.
+
+The administrator's file-write boundary is one file at a time under
+`HEDDOHON_DATA_DIR/themes`. The id selects the file name and may not contain a
+path. Built-in ids are reserved. The document bounds are under [Input
+bounds](#input-bounds). Unknown keys are refused rather than copied, so a
+document cannot supply a path, stylesheet, layout or motion rule. Names are
+trimmed before the canonical JSON is stored or exported. The scheme engine
+derives a fixed set of colour declarations from the validated values. The editor
+puts those declarations and its selected-surface derivatives inline on its
+preview container only; it does not write them onto the application root.
+
+The store holds at most 64 scheme files and 1,048,576 bytes of canonical JSON in
+aggregate. Loading stops at either bound. A partial answer is not cached, so a
+later call retries after the limit or read failure is cleared. A save is refused
+when the existing scan or the resulting store exceeds either bound. Manually
+installed Liquid, Paper and Glitch files use the general store bound and may
+exceed the Terminal editor's 16 KiB cap. A general file read is capped at
+1,048,576 bytes, and the aggregate canonical bound applies while it is loaded.
+
+A save writes a mode-0600 temporary file in the same directory, syncs it and
+renames it over the target. The themes directory must be a real directory. An
+existing non-directory or symbolic link at that path receives 409. Unexpected
+local read and write failures in the scheme API receive a fixed 500 scheme-store
+error that does not include operating-system paths. Symbolic links and
+non-regular targets are refused on save, read, export and delete. Reads
+preflight with `lstat`, open with
+`O_NOFOLLOW` and `O_NONBLOCK`, then verify the opened file with `fstat` and read
+at most the applicable bound. Delete is an atomic unlink. Either successful
+change reloads the held scheme list immediately, without a restart. Export
+validates the saved file again and answers as a private, no-store JSON attachment
+whose filename comes from the safe id. The editor offers that direct same-origin
+GET only for a clean, valid, saved draft; a dirty or unsaved draft cannot export.
+
 ## Input bounds
 
 | Input | Cap |
 | --- | --- |
 | Request body | 512 KB (`BODY_SIZE_LIMIT`) |
+| Administrator Terminal scheme editor | 16 KB (16,384 bytes) on arrival and reads, and as canonical JSON; id 1 to 40 of `a-z 0-9 -`, starting with a letter or digit, excluding built-ins; trimmed name 1 to 40 characters; version 1 dark or version 2 Terminal with `dark` or `light` polarity; colours as `#rrggbb`; six named accents; unknown keys refused. Administrator checked on every request; see [Administrator scheme files](#administrator-scheme-files) |
+| Scheme file store | 64 scheme files and 1 MiB (1,048,576 bytes) of canonical JSON in aggregate. General Liquid, Paper and Glitch files may exceed the editor's 16 KiB cap within the store bound; each general file read is capped at 1,048,576 bytes |
 | Track ids per lookup | 1000, each under 256 characters |
 | Concurrent upstream calls per fan-out | 8 |
 | Songs per playlist write | 1000 |
@@ -1953,7 +2087,7 @@ Covers are cached under `$HEDDOHON_DATA_DIR/covers` (see
 | Daily mixes | 3 a day for an account, 40 songs each, made at most once a day from this server's history and kept in `daily_mixes` |
 | Listening history export | the account's own plays; `format` `csv` or `json`, `from` and `to` whole epoch milliseconds up to 8.64e15, `from` before `to`; read 2000 plays a query and written as read. A CSV field that starts with `=`, `+`, `-`, `@`, a tab or a carriage return takes a `'` in front, so a spreadsheet does not run a track name as a formula |
 | Playlist import | 1000 tracks a request, each with a title; title, artist and album cut to 300 characters; a length above 0 and under 86400 s or none. Each track is up to two searches of 20 songs on the music server, 8 tracks at a time, stopped when the browser goes. Nothing is written until the playlist is created through `/api/playlists` |
-| Playlist export | `format` one of `m3u`, `m3u-titles` and `csv`; a playlist the account can read. An M3U line holds no line break; CSV fields as in the history export |
+| Playlist export | `format` one of `m3u`, `m3u-titles` and `csv`; a playlist the account can read. An M3U line holds no line break. On Navidrome, a path withheld from the Subsonic API is replaced by the library-relative path from `/api/song`; where that is absent or empty, the entry is named by artist and title, as `m3u-titles` always names it. CSV fields as in the history export |
 | Now-playing link | one an account; a token of `hhnp_` and 43 characters, 64 at most before it is looked up |
 | Profile page | 4 albums, each an id of 1 to 255 characters read through the account's credential, once each; a bio of 280 characters (the request's 1120); 8 recent albums and 8 artists; 8 albums taken out of the recent ones a request, 100 kept |
 | Profile link | one an account; a token of `hhpr_` and 43 characters, 64 at most before it is looked up; a cover slot `f0` to `f3` or `r0` to `r7` |
@@ -2006,15 +2140,17 @@ that SvelteKit can nonce or hash its own inline bootstrap script:
 
 ```
 default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
-style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self';
-media-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self';
+style-src-attr 'unsafe-inline'; img-src 'self' heddohon-media:; font-src 'self';
+media-src 'self' heddohon-media:; connect-src 'self'; manifest-src 'self'; worker-src 'self';
 object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self';
 frame-ancestors 'self'
 ```
 
 Everything the app loads is served from its own origin: the bundles, the two
 bundled font families, covers from `/api/cover`, audio from `/api/stream`, and
-fetches to `/api/*`. The source carries no external origin, no `data:` or
+fetches to `/api/*`. `heddohon-media:` is the desktop app's local scheme for
+downloaded files, which serves only the active account's manifest; a browser
+has no handler for it. The source carries no external origin, no `data:` or
 `blob:` URL.
 
 The one worker is the service worker in `src/service-worker/index.ts`. It answers a

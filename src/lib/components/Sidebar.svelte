@@ -5,23 +5,26 @@
 	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
 	import Tip from './Tip.svelte';
+	import { offline } from '#lib/client/offline.svelte.ts';
+	import { navigation } from '#lib/client/nav.svelte.ts';
 
 	let { appName }: { appName: string } = $props();
 
+	$effect(() => {
+		navigation.read();
+	});
+
+	// The library's own views live on the Library hub page, so the rail keeps
+	// one destination for all of them and points at Library while any is open.
+	const LIBRARY = ['/library', '/albums', '/artists', '/genres', '/playlists', '/folders', '/radio'];
+
 	const LINKS = $derived([
-		{ href: '/', label: 'Home', icon: 'home' as const, exact: true },
-		{ href: '/albums', label: 'Albums', icon: 'album' as const, exact: false },
-		{ href: '/artists', label: 'Artists', icon: 'artist' as const, exact: false },
-		{ href: '/genres', label: 'Genres', icon: 'genre' as const, exact: false },
-		{ href: '/playlists', label: 'Playlists', icon: 'playlist' as const, exact: false },
-		// Unless the deployment has switched the folder view off (`HEDDOHON_FOLDERS`).
-		...(page.data.folders === false ? [] : [{ href: '/folders', label: 'Folders', icon: 'folder' as const, exact: false }]),
-		// Where the music server keeps stations; see `radio.ts`.
-		...(page.data.radio ? [{ href: '/radio', label: 'Radio', icon: 'radio' as const, exact: false }] : []),
-		{ href: '/history', label: 'History', icon: 'history' as const, exact: false, also: '/stats' },
-		{ href: '/favourites', label: 'Favourites', icon: 'heart' as const, exact: false },
-		...(page.data.profiles ? [{ href: '/people', label: 'People', icon: 'people' as const, exact: false }] : []),
-		{ href: '/search', label: 'Search', icon: 'search' as const, exact: false }
+		{ href: '/', label: 'Home', icon: 'home' as const, exact: true, group: 'top' },
+		{ href: '/library', label: 'Library', icon: 'library' as const, exact: false, also: LIBRARY, group: 'top' },
+		{ href: '/history', label: 'History', icon: 'history' as const, exact: false, also: '/stats', group: 'yours' },
+		{ href: '/favourites', label: 'Favourites', icon: 'heart' as const, exact: false, group: 'yours' },
+		...(page.data.profiles ? [{ href: '/people', label: 'People', icon: 'people' as const, exact: false, group: 'yours' }] : []),
+		{ href: '/search', label: 'Search', icon: 'search' as const, exact: false, group: 'yours' }
 	]);
 
 	/*
@@ -32,11 +35,12 @@
 	 */
 	const path = $derived(navigating.to?.url.pathname ?? page.url.pathname);
 
-	// `also` is a second page the entry stands for, and the pages under it:
+	// `also` names other pages the entry stands for, and the pages under them:
 	// History is Recently played, Your listening and the recap, which are tabs
-	// of one another.
-	function isActive(href: string, exact: boolean, also?: string): boolean {
-		if (also && (path === also || path.startsWith(`${also}/`))) return true;
+	// of one another; Library is every view it links to.
+	function isActive(href: string, exact: boolean, also?: string | readonly string[]): boolean {
+		const others = typeof also === 'string' ? [also] : (also ?? []);
+		if (others.some((other) => path === other || path.startsWith(`${other}/`))) return true;
 		return exact ? path === href : path === href || path.startsWith(`${href}/`);
 	}
 
@@ -89,18 +93,31 @@
 </script>
 
 <!--
-	Icons only. A column of labels beside them was 11rem of rail.
+	Labels by default, collapse to icons when the browser remembers that choice.
 
-	The labels stay in the markup, clipped and not `display: none`: a removed
-	label takes the accessible name with it, leaving the primary navigation as
-	unnamed links. `title` gives a pointer the same word on hover.
+	The labels stay in the markup, clipped and not `display: none` while
+	collapsed: a removed label takes the accessible name with it, leaving the
+	primary navigation as unnamed links. `title` gives a pointer the same word
+	on hover.
 -->
-<nav class="rail hh-glass hh-tint-morph hh-float" class:measured aria-label="Primary">
+<nav class="rail hh-glass hh-tint-morph hh-float" class:measured class:expanded={navigation.expanded} aria-label="Primary">
 	<Tip group>
-		<a class="brand" href="/" title={appName}>
-			<span class="mark" aria-hidden="true"><Logo size={19} /></span>
-			<span class="wordmark hh-visually-hidden">{appName}</span>
-		</a>
+		<div class="top">
+			<a class="brand" href="/" title={appName}>
+				<span class="mark" aria-hidden="true"><Logo size={19} /></span>
+				<span class="wordmark">{appName}</span>
+			</a>
+			<button
+				class="expand"
+				type="button"
+				aria-label={navigation.expanded ? 'Collapse navigation' : 'Expand navigation'}
+				aria-expanded={navigation.expanded}
+				title={navigation.expanded ? 'Collapse navigation' : 'Expand navigation'}
+				onclick={() => navigation.toggle()}
+			>
+				<Icon name="chevron-right" size={16} />
+			</button>
+		</div>
 
 		<ul class="links" bind:this={list}>
 			<li
@@ -112,8 +129,11 @@
 			></li>
 			{#each LINKS as link, index (link.href)}
 				{@const active = isActive(link.href, link.exact, link.also)}
+				{#if index > 0 && link.group !== LINKS[index - 1].group}
+					<li class="rule" aria-hidden="true"></li>
+				{/if}
 				<li>
-					<Tip label={link.label} side="right">
+					<Tip label={navigation.expanded ? undefined : link.label} side="right">
 						<a
 							class="link"
 							class:active
@@ -122,7 +142,7 @@
 							aria-current={active ? 'page' : undefined}
 						>
 							<Icon name={link.icon} size={19} />
-							<span class="hh-visually-hidden">{link.label}</span>
+							<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>{link.label}</span>
 						</a>
 					</Tip>
 				</li>
@@ -130,14 +150,31 @@
 		</ul>
 
 		<div class="foot">
-			<Tip label="Living-room screen" side="right">
-				<a class="link" href="/screen">
+			{#if offline.available}
+				<Tip label={navigation.expanded ? undefined : 'Downloads'} side="right">
+					<a
+						class="link downloads-link"
+						class:active={isActive('/downloads', false)}
+						href="/downloads"
+						aria-current={path === '/downloads' ? 'page' : undefined}
+						aria-label={offline.runningJobs > 0 ? `Downloads, ${offline.runningJobs} running` : 'Downloads'}
+						title="Downloads"
+					>
+						<Icon name="download" size={19} />
+						<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>Downloads</span>
+						{#if offline.runningJobs > 0}<span class="dot" aria-hidden="true"></span>{/if}
+					</a>
+				</Tip>
+			{/if}
+
+			<Tip label={navigation.expanded ? undefined : 'Living-room screen'} side="right">
+				<a class="link" href="/screen" aria-label="Living-room screen" title="Living-room screen">
 					<Icon name="screen" size={19} />
-					<span class="hh-visually-hidden">Living-room screen</span>
+					<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>Screen</span>
 				</a>
 			</Tip>
 
-			<Tip label="Settings" side="right">
+			<Tip label={navigation.expanded ? undefined : 'Settings'} side="right">
 				<a
 					class="link"
 					class:active={isActive('/settings', false)}
@@ -145,7 +182,7 @@
 					aria-current={isActive('/settings', false) ? 'page' : undefined}
 				>
 					<Icon name="settings" size={19} />
-					<span class="hh-visually-hidden">Settings{notices.features.length > 0 ? ', features to look at' : notices.analysisStopped ? ', sound analysis stopped' : ''}</span>
+					<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>Settings{notices.features.length > 0 ? ', features to look at' : notices.analysisStopped ? ', sound analysis stopped' : ''}</span>
 					{#if notices.any}<span class="dot" aria-hidden="true"></span>{/if}
 				</a>
 			</Tip>
@@ -153,10 +190,10 @@
 			<!-- Styled as one of the rail's links: it is in the same column, and gets
 			     their collapse-to-icon behaviour at narrow widths. -->
 			<form method="POST" action="/logout">
-				<Tip label="Sign out" side="right">
+				<Tip label={navigation.expanded ? undefined : 'Sign out'} side="right">
 					<button class="link signout" type="submit">
 						<Icon name="logout" size={19} />
-						<span class="hh-visually-hidden">Sign out</span>
+						<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>Sign out</span>
 					</button>
 				</Tip>
 			</form>
@@ -178,6 +215,18 @@
 		overflow-y: auto;
 	}
 
+	.top {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex-wrap: nowrap;
+	}
+
+	.rail:not(.expanded) .top {
+		flex-direction: column;
+		gap: var(--space-1);
+	}
+
 	.brand {
 		display: grid;
 		place-items: center;
@@ -185,6 +234,65 @@
 		/* The rail is three things: identity, where you can go, your account. The
 		   rule ends the first. */
 		border-bottom: 1px solid var(--border-hairline);
+		flex: 1;
+		min-width: 0;
+	}
+
+	.brand:has(.wordmark) {
+		gap: 0.5rem;
+	}
+
+	.expand {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 1.875rem;
+		height: 1.875rem;
+		margin-bottom: var(--space-4);
+		border-radius: var(--r-sm);
+		color: var(--text-muted);
+		transition: color var(--transition), background var(--transition);
+	}
+
+	.expand:hover {
+		color: var(--text-strong);
+		background: var(--bg-hover);
+	}
+
+	.expand :global(svg) {
+		transition: rotate var(--dur-state) var(--ease-out);
+	}
+
+	.expanded .expand :global(svg) {
+		rotate: 180deg;
+	}
+
+	.nav-label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		clip-path: inset(50%);
+		white-space: nowrap;
+		border: 0;
+	}
+
+	.expanded .nav-label {
+		position: static;
+		width: auto;
+		height: auto;
+		min-width: 0;
+		margin: 0;
+		overflow: hidden;
+		clip: auto;
+		clip-path: none;
+		font-size: 0.875rem;
+		font-weight: 500;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 
 	/* Glass with the crest in the accent, not a filled accent tile, so the mark
@@ -214,6 +322,25 @@
 		letter-spacing: 0.2em;
 		text-transform: uppercase;
 		color: var(--text-default);
+		display: none;
+	}
+
+	.expanded .wordmark {
+		display: inline;
+	}
+
+	.expanded .top {
+		align-items: flex-start;
+		border-bottom: 1px solid var(--border-hairline);
+		margin-bottom: var(--space-2);
+	}
+
+	.expanded .brand {
+		justify-content: start;
+		display: flex;
+		align-items: center;
+		padding-bottom: var(--space-3);
+		border-bottom: none;
 	}
 
 	.links {
@@ -334,12 +461,35 @@
 		border-top: 1px solid var(--border-hairline);
 	}
 
-	.signout {
+	.signout,
+	.downloads-link {
 		width: 100%;
 	}
 
 	.signout:hover {
 		color: var(--danger);
+	}
+
+	.expanded .link {
+		aspect-ratio: auto;
+		height: 2.25rem;
+		display: flex;
+		align-items: center;
+		justify-content: flex-start;
+		gap: var(--space-3);
+		padding: 0 var(--space-3);
+		width: 100%;
+	}
+
+	.expanded .marker {
+		aspect-ratio: auto;
+		height: 2.25rem;
+	}
+
+	.rule {
+		height: 1px;
+		margin: var(--space-2) var(--space-2);
+		background: var(--border-hairline);
 	}
 
 	/* On a phone the dock at the foot of the screen (`PhoneDock.svelte`) is the
@@ -353,64 +503,50 @@
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
 	/*
-	 * The destination stands in the square brackets the theme's buttons wear,
-	 * `[shuffle]`, around a glyph at full strength. They travel as a pair with
-	 * the marker. A block filled with the accent came first, then a step of
-	 * the ground with a 2px accent edge.
+	 * A modern sidebar: the active destination is a soft pill of the accent on
+	 * the rail, the crest is a small matte key, and hover is a neutral plate.
 	 */
 	:global([data-theme='terminal']) .mark {
-		background: none;
-		border-color: transparent;
+		background: var(--bg-raised);
+		border-color: var(--border-hairline);
+		color: var(--accent-text-raised);
+	}
+
+	:global([data-theme='terminal']) .link {
+		transition:
+			background-color var(--transition),
+			border-color var(--transition),
+			color var(--transition);
 	}
 
 	:global([data-theme='terminal']) .link:hover {
-		color: var(--text-strong);
+		color: var(--text-strong-raised);
+		background: var(--bg-hover);
+	}
+
+	:global([data-theme='terminal']) .link.active {
+		color: var(--accent-text-raised);
 	}
 
 	:global([data-theme='terminal']) .signout:hover {
-		color: var(--danger);
+		color: var(--danger-raised);
 	}
 
 	:global([data-theme='terminal']) .link:active {
-		background: var(--bg-hover);
+		background: var(--bg-active);
+		color: var(--accent-text-raised);
 	}
 
 	:global([data-theme='terminal']) .rail:not(.measured) .link.active,
 	:global([data-theme='terminal']) .foot .link.active,
 	:global([data-theme='terminal']) .marker {
-		background: none;
-		box-shadow: none;
+		background: var(--accent-selected);
+		box-shadow: inset 0 0 0 1px var(--border-hairline);
 	}
 
-	:global([data-theme='terminal']) .rail:not(.measured) .link.active::before,
-	:global([data-theme='terminal']) .rail:not(.measured) .link.active::after,
-	:global([data-theme='terminal']) .foot .link.active::before,
-	:global([data-theme='terminal']) .foot .link.active::after,
-	:global([data-theme='terminal']) .marker::before,
-	:global([data-theme='terminal']) .marker::after {
-		position: absolute;
-		top: 50%;
-		translate: 0 -50%;
-		font-family: var(--font-mono);
-		font-size: 1.125rem;
-		line-height: 1;
-		color: var(--accent);
-	}
-
-	:global([data-theme='terminal']) .rail:not(.measured) .link.active::before,
-	:global([data-theme='terminal']) .foot .link.active::before,
-	:global([data-theme='terminal']) .marker::before {
-		content: '[';
-		content: '[' / '';
-		left: 0.25rem;
-	}
-
-	:global([data-theme='terminal']) .rail:not(.measured) .link.active::after,
-	:global([data-theme='terminal']) .foot .link.active::after,
-	:global([data-theme='terminal']) .marker::after {
-		content: ']';
-		content: ']' / '';
-		right: 0.25rem;
+	:global([data-theme='terminal']) .rail:not(.measured) .link.active,
+	:global([data-theme='terminal']) .foot .link.active {
+		color: var(--accent-text-raised);
 	}
 
 	:global([data-theme='terminal']) .marker.settled {

@@ -27,7 +27,7 @@ still lands on it. Each one opens that section in the wiki.
 
 ## [Colour schemes from files](https://github.com/zorcerer/heddohon/wiki/Configuration#colour-schemes-from-files)
 
-### [Colouring Liquid, Paper or Phosphor](https://github.com/zorcerer/heddohon/wiki/Configuration#colouring-liquid-paper-or-phosphor)
+### [Colouring Liquid, Paper or Glitch](https://github.com/zorcerer/heddohon/wiki/Configuration#colouring-liquid-paper-or-glitch)
 
 ## [Discord and ListenBrainz](https://github.com/zorcerer/heddohon/wiki/Configuration#discord-and-listenbrainz)
 
@@ -36,6 +36,8 @@ still lands on it. Each one opens that section in the wiki.
 ### [ListenBrainz](https://github.com/zorcerer/heddohon/wiki/Configuration#listenbrainz)
 
 ## [The Navidrome plugin](https://github.com/zorcerer/heddohon/wiki/Configuration#the-navidrome-plugin)
+
+## [Playlist export on Navidrome](https://github.com/zorcerer/heddohon/wiki/Configuration#playlist-export-on-navidrome)
 
 ## [AI assistants (MCP)](https://github.com/zorcerer/heddohon/wiki/Configuration#ai-assistants-mcp)
 

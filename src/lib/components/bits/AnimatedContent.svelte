@@ -14,10 +14,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { Snippet } from 'svelte';
-	import { gsap } from 'gsap';
-	import { ScrollTrigger } from 'gsap/ScrollTrigger';
-
-	gsap.registerPlugin(ScrollTrigger);
 
 	type Props = {
 		children: Snippet;
@@ -64,65 +60,84 @@
 	let el: HTMLDivElement;
 
 	onMount(() => {
-		let scrollerTarget: Element | string | null =
-			container || document.getElementById('snap-main-container') || null;
-		if (typeof scrollerTarget === 'string') {
-			scrollerTarget = document.querySelector(scrollerTarget);
-		}
-
-		const axis = direction === 'horizontal' ? 'x' : 'y';
-		const offset = reverse ? -distance : distance;
-		const startPct = (1 - threshold) * 100;
-
-		gsap.set(el, {
-			[axis]: offset,
-			scale,
-			opacity: animateOpacity ? initialOpacity : 1,
-			visibility: 'visible'
-		});
-
-		const tl = gsap.timeline({
-			paused: true,
-			delay,
-			onComplete: () => {
-				onComplete?.();
-				if (disappearAfter > 0) {
-					gsap.to(el, {
-						[axis]: reverse ? distance : -distance,
-						scale: 0.8,
-						opacity: animateOpacity ? initialOpacity : 0,
-						delay: disappearAfter,
-						duration: disappearDuration,
-						ease: disappearEase,
-						onComplete: () => onDisappearanceComplete?.()
-					});
+		let cancelled = false;
+		let dispose: (() => void) | undefined;
+		// Heddohon: GSAP and ScrollTrigger load only when the entrance mounts.
+		// Static imports put both in the layout's initial chunk graph, where
+		// Rise uses them only after an in-app navigation.
+		void Promise.all([import('gsap'), import('gsap/ScrollTrigger')]).then(
+			([{ gsap }, { ScrollTrigger }]) => {
+				if (cancelled) return;
+				gsap.registerPlugin(ScrollTrigger);
+				let scrollerTarget: Element | string | null =
+					container || document.getElementById('snap-main-container') || null;
+				if (typeof scrollerTarget === 'string') {
+					scrollerTarget = document.querySelector(scrollerTarget);
 				}
+
+				const axis = direction === 'horizontal' ? 'x' : 'y';
+				const offset = reverse ? -distance : distance;
+				const startPct = (1 - threshold) * 100;
+
+				gsap.set(el, {
+					[axis]: offset,
+					scale,
+					opacity: animateOpacity ? initialOpacity : 1,
+					visibility: 'visible'
+				});
+
+				const tl = gsap.timeline({
+					paused: true,
+					delay,
+					onComplete: () => {
+						onComplete?.();
+						if (disappearAfter > 0) {
+							gsap.to(el, {
+								[axis]: reverse ? distance : -distance,
+								scale: 0.8,
+								opacity: animateOpacity ? initialOpacity : 0,
+								delay: disappearAfter,
+								duration: disappearDuration,
+								ease: disappearEase,
+								onComplete: () => onDisappearanceComplete?.()
+							});
+						}
+					}
+				});
+
+				tl.to(el, {
+					[axis]: 0,
+					scale: 1,
+					opacity: 1,
+					duration,
+					ease,
+					// Heddohon: nothing left on the element once it has landed. A transform
+					// or an opacity kept there makes it a backdrop root, and the glass
+					// inside it would blur nothing.
+					clearProps: 'transform,opacity'
+				});
+
+				const st = ScrollTrigger.create({
+					trigger: el,
+					scroller: (scrollerTarget as Element) || window,
+					start: `top ${startPct}%`,
+					once: true,
+					onEnter: () => tl.play()
+				});
+
+				dispose = () => {
+					st.kill();
+					tl.kill();
+				};
+			},
+			() => {
+				// The module did not load: show the content without its entrance.
+				if (!cancelled) el.style.visibility = 'visible';
 			}
-		});
-
-		tl.to(el, {
-			[axis]: 0,
-			scale: 1,
-			opacity: 1,
-			duration,
-			ease,
-			// Heddohon: nothing left on the element once it has landed. A transform
-			// or an opacity kept there makes it a backdrop root, and the glass
-			// inside it would blur nothing.
-			clearProps: 'transform,opacity'
-		});
-
-		const st = ScrollTrigger.create({
-			trigger: el,
-			scroller: (scrollerTarget as Element) || window,
-			start: `top ${startPct}%`,
-			once: true,
-			onEnter: () => tl.play()
-		});
-
+		);
 		return () => {
-			st.kill();
-			tl.kill();
+			cancelled = true;
+			dispose?.();
 		};
 	});
 </script>
