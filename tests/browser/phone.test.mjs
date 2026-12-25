@@ -331,21 +331,21 @@ describe('on a phone', () => {
 				assert.deepEqual(heart, add);
 				assert.deepEqual(add, [44, 44]);
 			} finally {
-				const restore = { terminal: 'terminal', phosphor: 'phosphor', paper: 'light' }[process.env.HH_SUITE_THEME ?? ''] ?? 'dark';
+				const restore = { terminal: 'terminal', glitch: 'glitch', paper: 'light' }[process.env.HH_SUITE_THEME ?? ''] ?? 'dark';
 				await theme(restore);
 				await page.close();
 			}
 			assert.deepEqual(problems, []);
 		});
 
-		test('a long title keeps compact type and reachable controls in Terminal and Phosphor at 393x641', async () => {
+		test('a long title keeps compact type and reachable controls in Terminal and Glitch at 393x641', async () => {
 			const original = await (await phone.request.get(`${app.url}/api/settings`)).json();
 			const longTitle =
 				'A considerably long track title with a featured artist, a remastered edition and enough words to wrap across the sheet';
 			try {
 				for (const [theme, album] of [
 					['terminal', 19],
-					['phosphor', 24]
+					['glitch', 24]
 				]) {
 					await phone.request.patch(`${app.url}/api/settings`, {
 						data: { theme, uiScale: '100' },
@@ -458,7 +458,7 @@ describe('on a phone', () => {
 				['terminal', 'Terminal', 23],
 				['dark', 'Liquid', 25],
 				['light', 'Paper', 26],
-				['phosphor', 'Phosphor', 27]
+				['glitch', 'Glitch', 27]
 			];
 			try {
 				for (const [theme, label, album] of cases) {

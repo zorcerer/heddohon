@@ -1,0 +1,1237 @@
+/*
+ * Glitch: a CRT terminal after midnight.
+ *
+ * A monospace, ASCII-edged interface on a plain terminal ground.
+ * Panes are dark translucent glass with square edges and hairline borders;
+ * the accent is the artwork's hue or one of six fixed colours from Settings.
+ * The player's art is a dithered frame (DitherVeil), the volume control is a
+ * waveform (WakeSlider), and album art outside the player is a monochrome
+ * halftone print (HalftoneReveal).
+ *
+ * Every rule is under `[data-theme='glitch']` so the other themes stand on
+ * Liquid and Paper untouched. Tokens are set two selectors deep, as
+ * Terminal's are, so they win over `:root` in `app.css`.
+ */
+
+:root[data-theme='glitch'] {
+	--bg-base: #05060a;
+	--bg-sunken: #020306;
+	--bg-surface: #070a10;
+	--bg-raised: #0b1019;
+	--bg-hover: #111827;
+	--bg-active: #19243a;
+
+	--text-strong: #f1f5ff;
+	--text-default: #c6d0e4;
+	--text-muted: #98a5bd;
+	--text-faint: #8795af;
+	--text-strong-raised: #f1f5ff;
+	--text-default-raised: #c6d0e4;
+	--text-muted-raised: #a4b0c8;
+	--text-faint-raised: #a4b0c8;
+
+	--border-hairline: #1d2940;
+	--border-strong: #3a4f73;
+
+	--accent: hsl(var(--art-h) min(calc(var(--art-s) + 55%), 100%) 78%);
+	--accent-strong: hsl(var(--art-h) min(calc(var(--art-s) + 55%), 100%) 87%);
+	--accent-quiet: hsl(var(--art-h) min(calc(var(--art-s) + 30%), 70%) 20%);
+	--accent-text: var(--accent);
+	--accent-text-raised: var(--accent);
+	--accent-contrast: #05070b;
+	--accent-wash: color-mix(in srgb, var(--accent) 8%, var(--bg-surface));
+	--accent-selected: color-mix(in srgb, var(--accent) 18%, var(--bg-raised));
+	--led: #7beaff;
+
+	--positive: #8ff0a4;
+	--danger: #ff8b8b;
+	--positive-raised: #8ff0a4;
+	--danger-raised: #ff8b8b;
+	--favourite: var(--accent);
+	--favourite-raised: var(--accent);
+	--live: var(--positive);
+	--live-raised: var(--positive);
+	--highres: var(--accent-strong);
+	--status-scrim: var(--bg-base);
+
+	--glitch-cyan: #4be7ff;
+	--glitch-magenta: #ff3ca6;
+	--glitch-amber: #ffcf6b;
+	--tui-line: var(--border-strong);
+	--tui-dim: var(--text-faint);
+	--tui-panel: #060910;
+
+	--shadow-mid: none;
+	--shadow-high: none;
+	--float-shadow: none;
+
+	--glass-base: 100%;
+	--glass-tint: 0%;
+	--glass-blur: none;
+	--glass-blur-deep: none;
+	--glass-base-deep: 100%;
+	--glass-edge: var(--border-hairline);
+	--glass-sheen: transparent;
+	--control-face: var(--bg-raised);
+	--control-blur: none;
+	--field-face: var(--bg-sunken);
+	--field-face-focus: var(--bg-base);
+	--field-blur: none;
+	--field-edge: var(--border-strong);
+	--text-muted-through: var(--text-muted);
+	--text-faint-through: var(--text-faint);
+	--ambience-strength: 0%;
+
+	--text-shade: none;
+	--glow-color: var(--accent);
+	--glow-text: 0 0 8px color-mix(in srgb, var(--accent) 45%, transparent);
+	--glow-icon: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 65%, transparent));
+
+	--display-weight: 600;
+	--display-tracking: 0.01em;
+	--font-mono: 'Heddohon Terminal', 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
+
+	--r-xl: 0.125rem;
+	--r-lg: 0.125rem;
+	--r-md: 0.0625rem;
+	--r-sm: 0.0625rem;
+	--r-pill: 999px;
+
+	--dur-hover: 140ms;
+	--ease-spring: var(--ease-out);
+
+	color-scheme: dark;
+}
+
+/*
+ * The fixed accents, as light phosphors. Each sets the accent tokens outright
+ * and overrides the artwork hue with `!important` because `artwork.ts` writes
+ * `--art-*` as inline styles.
+ */
+:root[data-theme='glitch'][data-accent='green'] {
+	--accent: #b4ff8a;
+	--accent-strong: #d4ffbe;
+	--accent-quiet: #1f4a14;
+	--accent-text: #b4ff8a;
+	--accent-text-raised: #b4ff8a;
+	--art-h: 98 !important;
+	--art-s: 40% !important;
+	--art-l: 52% !important;
+}
+
+:root[data-theme='glitch'][data-accent='amber'] {
+	--accent: #ffc46b;
+	--accent-strong: #ffdca3;
+	--accent-quiet: #5a3a10;
+	--accent-text: #ffc46b;
+	--accent-text-raised: #ffc46b;
+	--art-h: 36 !important;
+	--art-s: 40% !important;
+	--art-l: 52% !important;
+}
+
+:root[data-theme='glitch'][data-accent='cyan'] {
+	--accent: #8ff5dc;
+	--accent-strong: #c2fff0;
+	--accent-quiet: #0f4a40;
+	--accent-text: #8ff5dc;
+	--accent-text-raised: #8ff5dc;
+	--art-h: 165 !important;
+	--art-s: 40% !important;
+	--art-l: 52% !important;
+}
+
+:root[data-theme='glitch'][data-accent='violet'] {
+	--accent: #c9b0ff;
+	--accent-strong: #e0d2ff;
+	--accent-quiet: #3a2c66;
+	--accent-text: #c9b0ff;
+	--accent-text-raised: #c9b0ff;
+	--art-h: 258 !important;
+	--art-s: 40% !important;
+	--art-l: 52% !important;
+}
+
+:root[data-theme='glitch'][data-accent='rose'] {
+	--accent: #ffa3bd;
+	--accent-strong: #ffc8d6;
+	--accent-quiet: #5c2434;
+	--accent-text: #ffa3bd;
+	--accent-text-raised: #ffa3bd;
+	--art-h: 345 !important;
+	--art-s: 40% !important;
+	--art-l: 52% !important;
+}
+
+:root[data-theme='glitch'][data-accent='white'] {
+	--accent: #e9f2f0;
+	--accent-strong: #ffffff;
+	--accent-quiet: #3a3e44;
+	--accent-text: #e9f2f0;
+	--accent-text-raised: #e9f2f0;
+	--art-h: 165 !important;
+	--art-s: 0% !important;
+	--art-l: 60% !important;
+}
+
+/* The theme's default face is its monospace readout, wherever Manrope is chosen. */
+[data-theme='glitch'][data-font='manrope'],
+[data-theme='glitch'] [data-font='manrope'] {
+	--font-display: var(--font-mono);
+	--font-ui: var(--font-mono);
+}
+
+/* ── The page ────────────────────────────────────────────────────────────── */
+
+[data-theme='glitch'] {
+	background-color: var(--bg-base);
+}
+
+[data-theme='glitch'] body {
+	line-height: 1.5;
+}
+
+[data-theme='glitch'] h1,
+[data-theme='glitch'] h2,
+[data-theme='glitch'] h3,
+[data-theme='glitch'] h4,
+[data-theme='glitch'] .hh-display {
+	font-family: var(--font-display);
+	letter-spacing: var(--display-tracking);
+}
+
+[data-theme='glitch'] h1,
+[data-theme='glitch'] h2,
+[data-theme='glitch'] h3,
+[data-theme='glitch'] .hh-display {
+	text-transform: uppercase;
+	text-shadow:
+		1px 0 var(--glitch-magenta),
+		-1px 0 var(--glitch-cyan);
+}
+
+[data-theme='glitch'] ::selection {
+	background: var(--accent);
+	color: var(--accent-contrast);
+}
+
+[data-theme='glitch'] .hh-ambience {
+	background: linear-gradient(var(--bg-base), var(--bg-base));
+	overflow: hidden;
+}
+
+[data-theme='glitch'] .aurora {
+	display: none;
+}
+
+[data-theme='glitch'] .content {
+	background-color: var(--bg-surface);
+	background-image: none;
+}
+
+@media (min-width: 60.0625rem) {
+	[data-theme='glitch'] .content {
+		border: 1px solid var(--border-hairline);
+		border-radius: 0;
+	}
+
+	[data-theme='glitch'] .app .page-veil,
+	[data-theme='glitch'] .app .wait-veil {
+		border-radius: var(--r-xl);
+	}
+}
+
+[data-theme='glitch'] .app .page-veil,
+[data-theme='glitch'] .app .wait-veil,
+[data-theme='glitch'] .app .arrival {
+	background: var(--bg-base);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+/* ── Panes ───────────────────────────────────────────────────────────────── */
+
+[data-theme='glitch'] .hh-glass {
+	background-color: var(--bg-surface);
+	background-image: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+[data-theme='glitch'] .hh-tint-morph {
+	background-color: var(--bg-surface);
+	background-image: none;
+	transition: none;
+}
+
+[data-theme='glitch'] .hh-tint-morph::before,
+[data-theme='glitch'] .hh-tint-morph::after {
+	display: none;
+}
+
+[data-theme='glitch'] .hh-float {
+	border-color: var(--border-strong);
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .hh-card {
+	border-color: var(--border-hairline);
+	box-shadow: none;
+}
+
+:root[data-theme='glitch'] a.hh-media-card {
+	background-color: var(--tui-panel);
+	box-shadow: none;
+}
+
+:root[data-theme='glitch'] a.hh-media-card .title {
+	color: var(--text-strong);
+}
+
+:root[data-theme='glitch'] a.hh-media-card .subtitle {
+	color: var(--text-muted-raised);
+}
+
+:root[data-theme='glitch'] a.hh-media-card:hover .title,
+:root[data-theme='glitch'] a.hh-media-card:focus-visible .title {
+	color: var(--accent);
+}
+
+/* ── Controls ────────────────────────────────────────────────────────────── */
+
+[data-theme='glitch'] .hh-button {
+	border: 1px solid var(--border-strong);
+	border-radius: 0;
+	background: var(--bg-sunken);
+	color: var(--text-default);
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	font-weight: 500;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow: none;
+	gap: 0.35rem;
+	transition:
+		background-color var(--transition),
+		border-color var(--transition),
+		color var(--transition);
+}
+
+[data-theme='glitch'] .hh-button::before,
+[data-theme='glitch'] .hh-button::after {
+	position: static;
+	inset: auto;
+	border-radius: 0;
+	background: none;
+	pointer-events: none;
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .hh-button::before {
+	content: '[' / '';
+}
+
+[data-theme='glitch'] .hh-button::after {
+	content: ']' / '';
+}
+
+[data-theme='glitch'] .hh-button:hover {
+	border-color: var(--accent);
+	background: var(--bg-hover);
+	color: var(--accent);
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .hh-button:hover::before,
+[data-theme='glitch'] .hh-button:hover::after {
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .hh-button:focus-visible {
+	border-color: var(--accent);
+	outline: 1px solid var(--accent);
+	outline-offset: 2px;
+}
+
+[data-theme='glitch'] .hh-button:active {
+	border-color: var(--border-strong);
+	background: var(--bg-active);
+}
+
+[data-theme='glitch'] .hh-button.pressed {
+	animation: none;
+}
+
+[data-theme='glitch'] .hh-button > *,
+[data-theme='glitch'] .hh-button:active:not(:disabled) > * {
+	scale: none;
+	transition: none;
+}
+
+[data-theme='glitch'] .hh-button--primary,
+[data-theme='glitch'] .hh-button--primary:hover,
+[data-theme='glitch'] .hh-button--primary:focus-visible,
+[data-theme='glitch'] .hh-button--primary:active {
+	border-color: var(--accent);
+	background: var(--accent);
+	color: var(--accent-contrast);
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .hh-button--primary::before,
+[data-theme='glitch'] .hh-button--primary::after,
+[data-theme='glitch'] .hh-button--primary:hover::before,
+[data-theme='glitch'] .hh-button--primary:hover::after {
+	color: var(--accent-contrast);
+}
+
+[data-theme='glitch'] .hh-button--primary:hover,
+[data-theme='glitch'] .hh-button--primary:focus-visible {
+	border-color: var(--accent-strong);
+	background: var(--accent-strong);
+}
+
+[data-theme='glitch'] .hh-button--ghost,
+[data-theme='glitch'] .hh-button--ghost:hover {
+	border-color: transparent;
+	background: transparent;
+}
+
+[data-theme='glitch'] .hh-button--ghost:hover {
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .hh-input {
+	border-color: var(--border-strong);
+	border-radius: var(--r-sm);
+	background: var(--bg-sunken);
+	color: var(--text-strong);
+	font-family: var(--font-mono);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+[data-theme='glitch'] .hh-input:focus {
+	border-color: var(--accent);
+	background: var(--bg-base);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+
+[data-theme='glitch'] .hh-input::placeholder {
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .hh-eyebrow {
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+}
+
+[data-theme='glitch'] .hh-numeric {
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme='glitch'] dialog::backdrop {
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	background: rgb(0 0 0 / 0.68);
+}
+
+/* ── Path strip ──────────────────────────────────────────────────────────── */
+
+[data-theme='glitch'] .strip {
+	position: sticky;
+	top: calc(var(--space-5) * -1);
+	z-index: 4;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-4);
+	margin: calc(var(--space-5) * -1) calc(var(--space-5) * -1) var(--space-5);
+	padding: 0.5rem var(--space-4);
+	border-bottom: 1px solid var(--border-hairline);
+	border-radius: var(--r-xl) var(--r-xl) 0 0;
+	background: color-mix(in srgb, var(--bg-surface) 86%, transparent);
+	color: var(--text-muted);
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	letter-spacing: 0.03em;
+}
+
+[data-theme='glitch'] .strip .here {
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .strip .path a:hover {
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .strip .command-open {
+	border-color: var(--border-strong);
+	background: var(--bg-raised);
+	font-family: var(--font-mono);
+}
+
+[data-theme='glitch'] .strip .command-open .mark {
+	color: var(--glitch-magenta);
+}
+
+@media (max-width: 60rem) {
+	[data-theme='glitch'] .strip {
+		display: none;
+	}
+}
+
+/* ── Player ──────────────────────────────────────────────────────────────── */
+
+[data-theme='glitch'] .panel .title {
+	font-family: var(--font-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.01em;
+	color: var(--accent);
+	text-shadow:
+		1px 0 var(--glitch-magenta),
+		-1px 0 var(--glitch-cyan);
+}
+
+[data-theme='glitch'] .panel .artist,
+[data-theme='glitch'] .panel .artist a {
+	font-family: var(--font-mono);
+	color: var(--led);
+}
+
+[data-theme='glitch'] .panel .album {
+	font-family: var(--font-mono);
+	color: var(--text-muted);
+}
+
+[data-theme='glitch'] .panel .text {
+	border-left: 1px solid var(--accent);
+	padding-left: 0.7rem;
+}
+
+[data-theme='glitch'] .panel .rounds {
+	flex-direction: column;
+}
+
+[data-theme='glitch'] .panel .round,
+[data-theme='glitch'] .panel .round button {
+	border: 1px solid var(--border-strong);
+	border-radius: var(--r-sm);
+	background: var(--bg-raised);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow: none;
+	color: var(--text-strong);
+}
+
+[data-theme='glitch'] .panel .round:has(button) {
+	border: none;
+	background: none;
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .panel .round:hover,
+[data-theme='glitch'] .panel .round button:hover {
+	border-color: var(--accent);
+	color: var(--accent);
+	filter: none;
+}
+
+[data-theme='glitch'] .panel .times {
+	font-family: var(--font-mono);
+}
+
+[data-theme='glitch'] .panel .times > :first-child {
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .panel .edge,
+[data-theme='glitch'] .panel .step {
+	border: 1px solid var(--border-hairline);
+	border-radius: var(--r-sm);
+	color: var(--text-muted);
+}
+
+[data-theme='glitch'] .panel .edge:hover:not(:disabled),
+[data-theme='glitch'] .panel .step:hover:not(:disabled) {
+	border-color: var(--accent);
+	background: var(--bg-hover);
+	color: var(--accent);
+	filter: none;
+}
+
+[data-theme='glitch'] .panel .play {
+	border: 1px solid var(--accent);
+	border-radius: var(--r-sm);
+	background: var(--accent);
+	color: var(--accent-contrast);
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .panel .play:hover {
+	background: var(--accent-strong);
+	color: var(--accent-contrast);
+	filter: none;
+}
+
+[data-theme='glitch'] .panel .edge.on {
+	border-color: var(--accent);
+	background: var(--accent-selected);
+	color: var(--accent);
+	filter: none;
+}
+
+[data-theme='glitch'] .panel .row.current {
+	border-radius: 0;
+	background: var(--accent-selected);
+	box-shadow: inset 1px 0 0 var(--accent);
+}
+
+[data-theme='glitch'] .panel .row.current .row-title {
+	color: var(--accent);
+	font-weight: 600;
+}
+
+[data-theme='glitch'] .panel .tools {
+	border-top: 1px solid var(--border-hairline);
+}
+
+[data-theme='glitch'] .panel .chip {
+	border-radius: var(--r-sm);
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+}
+
+[data-theme='glitch'] .panel .chip:hover {
+	color: var(--accent);
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .panel .chip.active,
+[data-theme='glitch'] .panel .chip.active:hover {
+	border-color: var(--accent);
+	background: var(--accent-selected);
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .panel .tool:hover:not(.on) {
+	color: var(--accent);
+	filter: none;
+}
+
+[data-theme='glitch'] .panel .tool.on,
+[data-theme='glitch'] .panel .tool.on:hover {
+	background: var(--accent-selected);
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .panel .count {
+	border-radius: var(--r-sm);
+	font-family: var(--font-mono);
+}
+
+/* ── Scrubber: a run of character cells ──────────────────────────────────── */
+
+[data-theme='glitch'] .seek .slider-track-wrapper {
+	height: 4px !important;
+	margin: 0 !important;
+	transform: none !important;
+}
+
+[data-theme='glitch'] .seek .slider-track {
+	overflow: hidden;
+	border-radius: 0;
+	background: repeating-linear-gradient(
+		to right,
+		var(--border-strong) 0 4px,
+		transparent 4px 6px
+	);
+}
+
+[data-theme='glitch'] .seek .slider-buffered,
+[data-theme='glitch'] .seek .slider-range {
+	border-radius: 0;
+	background: none;
+	background-size: 100vw 100%;
+}
+
+[data-theme='glitch'] .seek .slider-buffered {
+	background-image: repeating-linear-gradient(
+		to right,
+		var(--text-faint) 0 4px,
+		transparent 4px 6px
+	);
+}
+
+[data-theme='glitch'] .seek .slider-range {
+	background-image: repeating-linear-gradient(
+		to right,
+		var(--accent) 0 4px,
+		transparent 4px 6px
+	);
+	filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 65%, transparent));
+}
+
+/* ── Phone dock ──────────────────────────────────────────────────────────── */
+
+[data-theme='glitch'] .phone-dock .text {
+	border-left: 2px solid var(--accent);
+	padding-left: 0.55rem;
+}
+
+[data-theme='glitch'] .phone-dock .title {
+	font-family: var(--font-mono);
+	text-transform: uppercase;
+	color: var(--text-strong);
+}
+
+[data-theme='glitch'] .phone-dock .artist {
+	font-family: var(--font-mono);
+	color: var(--led);
+}
+
+[data-theme='glitch'] .phone-dock .progress {
+	background: var(--accent);
+	box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+[data-theme='glitch'] .phone-dock .lens {
+	border-radius: 0;
+	background: var(--accent-selected);
+	box-shadow: none;
+}
+
+/* ── Cards and media ─────────────────────────────────────────────────────── */
+
+[data-theme='glitch'] .card:hover .art {
+	transform: none;
+	scale: 1;
+}
+
+[data-theme='glitch'] .card .art::before {
+	display: none;
+}
+
+[data-theme='glitch'] .card:hover .art .halftone-art {
+	box-shadow: 0 0 0 1px var(--accent);
+}
+
+[data-theme='glitch'] .play {
+	border-radius: var(--r-sm);
+	background: var(--accent);
+	color: var(--accent-contrast);
+}
+
+[data-theme='glitch'] .sleeve .art {
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .sleeve .halftone-art {
+	position: absolute;
+	inset: 0;
+}
+
+/* ── Visualiser and misc ─────────────────────────────────────────────────── */
+
+[data-theme='glitch'] .visualiser {
+	color: var(--accent);
+	text-decoration-color: var(--glitch-magenta);
+	caret-color: var(--bg-active);
+}
+
+[data-theme='glitch'] .queue-title {
+	font-family: var(--font-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+}
+
+[data-theme='glitch'] .hh-tint-morph {
+	--tint-a-h: var(--art-h);
+	--tint-a-s: var(--art-s);
+	--tint-a-l: var(--art-l);
+}
+
+/* ── TUI chrome ──────────────────────────────────────────────────────────── */
+
+/* Panels are terminal windows: square, one thin hairline, no float shadow. */
+[data-theme='glitch'] .hh-float,
+[data-theme='glitch'] dialog {
+	border: 1px solid var(--border-strong);
+	border-radius: 0;
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .hh-card {
+	border: 1px solid var(--border-hairline);
+	border-radius: 0;
+	background-color: var(--tui-panel);
+	box-shadow: none;
+}
+
+/* A prompt before every page or section heading. */
+[data-theme='glitch'] h1::before,
+[data-theme='glitch'] h2::before {
+	content: '> ' / '';
+	color: var(--accent);
+	font-weight: 400;
+}
+
+[data-theme='glitch'] .hh-eyebrow::before {
+	content: '[ ' / '';
+}
+
+[data-theme='glitch'] .hh-eyebrow::after {
+	content: ' ]' / '';
+}
+
+/* ASIDE-style counters and section rules. */
+[data-theme='glitch'] .section-header .rule {
+	height: 1px;
+	background: repeating-linear-gradient(
+		to right,
+		var(--border-strong) 0 8px,
+		transparent 8px 12px
+	);
+}
+
+[data-theme='glitch'] .section-header .count::before {
+	content: '[' / '';
+}
+
+[data-theme='glitch'] .section-header .count::after {
+	content: ']' / '';
+}
+
+[data-theme='glitch'] .section-header .count {
+	display: inline-flex;
+	gap: 0.25rem;
+	font-family: var(--font-mono);
+}
+
+/* The path line is a terminal prompt. */
+[data-theme='glitch'] .strip {
+	border: 1px solid var(--border-strong);
+	border-bottom: 1px dashed var(--border-strong);
+	border-radius: 0;
+	background: var(--bg-sunken);
+	font-family: var(--font-mono);
+	letter-spacing: 0;
+	text-transform: none;
+}
+
+[data-theme='glitch'] .strip .path::before {
+	content: '> ' / '';
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .strip .command-open {
+	border-color: var(--border-strong);
+	border-radius: 0;
+	background: transparent;
+	font-family: var(--font-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+[data-theme='glitch'] .strip .command-open::before {
+	content: '[' / '';
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .strip .command-open::after {
+	content: ']' / '';
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .strip .command-open:hover {
+	border-color: var(--accent);
+	background: var(--bg-hover);
+}
+
+/* Menus and chips are bracketed terminal entries. */
+[data-theme='glitch'] .chip {
+	border-radius: 0;
+	font-family: var(--font-mono);
+}
+
+[data-theme='glitch'] .chip.active {
+	border-color: var(--accent);
+	background: var(--accent-selected);
+	color: var(--accent);
+}
+
+/* Sidebar: a terminal menu with a moving prompt. */
+[data-theme='glitch'] .rail .brand {
+	border-bottom: 1px dashed var(--border-strong);
+}
+
+[data-theme='glitch'] .rail .mark {
+	border-radius: 0;
+	background: var(--bg-sunken);
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .rail .wordmark {
+	letter-spacing: 0.16em;
+}
+
+[data-theme='glitch'] .rail .link {
+	border-radius: 0;
+	font-family: var(--font-mono);
+}
+
+[data-theme='glitch'] .rail .link:hover {
+	background: var(--bg-hover);
+	color: var(--accent);
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .rail .link:hover svg {
+	filter: none;
+}
+
+[data-theme='glitch'] .rail .link.active {
+	color: var(--accent);
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .rail .link.active::before {
+	content: '>' / '';
+	position: absolute;
+	left: 0.15rem;
+	top: 50%;
+	translate: 0 -50%;
+	color: var(--accent);
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	line-height: 1;
+	pointer-events: none;
+}
+
+[data-theme='glitch'] .rail .marker,
+[data-theme='glitch'] .rail:not(.measured) .link.active,
+[data-theme='glitch'] .rail .foot .link.active {
+	border-radius: 0;
+	background: var(--accent-selected);
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .rail .foot {
+	border-top: 1px dashed var(--border-strong);
+}
+
+[data-theme='glitch'] .rail .rule {
+	margin: var(--space-2) var(--space-1);
+	background: repeating-linear-gradient(
+		to right,
+		var(--border-strong) 0 6px,
+		transparent 6px 10px
+	);
+}
+
+[data-theme='glitch'] .rail .dot {
+	border-radius: 0;
+	background: var(--glitch-magenta);
+}
+
+/* Track lists read as terminal rows with a playing prompt. */
+[data-theme='glitch'] .track {
+	border-top: 1px dashed var(--border-hairline);
+}
+
+[data-theme='glitch'] .track:hover,
+[data-theme='glitch'] .track:focus-visible {
+	color: var(--accent);
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .track.current {
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .track.current::before,
+[data-theme='glitch'] .track.current:hover::before {
+	content: '';
+}
+
+[data-theme='glitch'] .track.current .title {
+	color: var(--accent);
+}
+
+/* Settings rows as a terminal menu. */
+[data-theme='glitch'] .tabs {
+	border-bottom: 1px dashed var(--border-strong);
+}
+
+[data-theme='glitch'] .tabs .tab {
+	border-radius: 0;
+	font-family: var(--font-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+[data-theme='glitch'] .tabs .tab::before {
+	content: '[' / '';
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .tabs .tab::after {
+	content: ']' / '';
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .tabs .tab.active {
+	color: var(--accent);
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .tabs .tab.active::before,
+[data-theme='glitch'] .tabs .tab.active::after {
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .tabs .marker {
+	border-radius: 0;
+	background: var(--accent-selected);
+}
+
+[data-theme='glitch'] .tab .dot {
+	border-radius: 0;
+	background: var(--glitch-magenta);
+}
+
+[data-theme='glitch'] .group-head {
+	border-bottom: 1px dashed var(--border-strong);
+}
+
+[data-theme='glitch'] .group-head h2 {
+	font-size: 0.9375rem;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+[data-theme='glitch'] .row .label {
+	display: block;
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
+[data-theme='glitch'] .row .label::before {
+	content: '> ' / '';
+	color: var(--accent);
+	font-weight: 400;
+}
+
+[data-theme='glitch'] .row .label .hint {
+	display: block;
+}
+
+[data-theme='glitch'] .subhead {
+	font-family: var(--font-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+/* Phone dock: square terminal tray. */
+[data-theme='glitch'] .phone-dock {
+	border-radius: 0;
+}
+
+[data-theme='glitch'] .phone-dock .tab {
+	border-radius: 0;
+	font-family: var(--font-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+[data-theme='glitch'] .phone-dock .tab.active .label::before {
+	content: '[' / '';
+}
+
+[data-theme='glitch'] .phone-dock .tab.active .label::after {
+	content: ']' / '';
+}
+
+[data-theme='glitch'] .phone-dock .tabs {
+	border-top: 1px dashed var(--border-strong);
+}
+
+[data-theme='glitch'] .phone-dock .progress {
+	height: 2px;
+	border-radius: 0;
+}
+
+/* Player: a terminal readout. */
+[data-theme='glitch'] .panel .text {
+	border-left: 2px solid var(--accent);
+}
+
+[data-theme='glitch'] .panel .title {
+	text-shadow:
+		1px 0 var(--glitch-magenta),
+		-1px 0 var(--glitch-cyan);
+}
+
+[data-theme='glitch'] .panel .round,
+[data-theme='glitch'] .panel .round button {
+	border-radius: 0;
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .panel .edge,
+[data-theme='glitch'] .panel .step {
+	border-radius: 0;
+	border-color: var(--border-strong);
+	background: var(--bg-sunken);
+}
+
+[data-theme='glitch'] .panel .play {
+	border-radius: 0;
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .panel .tool.on,
+[data-theme='glitch'] .panel .tool.on:hover {
+	background: var(--accent-selected);
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .panel .chip {
+	border-radius: 0;
+}
+
+[data-theme='glitch'] .panel .chip::before {
+	content: '[' / '';
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .panel .chip::after {
+	content: ']' / '';
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .panel .chip.active::before,
+[data-theme='glitch'] .panel .chip.active::after {
+	color: var(--accent);
+}
+
+/* Cards: terminal tiles with a square frame. */
+[data-theme='glitch'] a.hh-media-card {
+	border: 1px solid var(--border-hairline);
+	border-radius: 0;
+	background: var(--tui-panel);
+	box-shadow: none;
+}
+
+[data-theme='glitch'] a.hh-media-card:hover,
+[data-theme='glitch'] a.hh-media-card:focus-visible {
+	border-color: var(--accent);
+}
+
+[data-theme='glitch'] a.hh-media-card .title {
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+}
+
+[data-theme='glitch'] a.hh-media-card .subtitle {
+	font-family: var(--font-mono);
+}
+
+[data-theme='glitch'] .sleeve .art {
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .sleeve .art .halftone-art {
+	border: 1px solid var(--border-strong);
+	box-shadow: none;
+}
+
+[data-theme='glitch'] .sleeve:hover .halftone-art {
+	border-color: var(--accent);
+}
+
+/* Figures and labels use the terminal face everywhere. */
+[data-theme='glitch'] .hh-numeric,
+[data-theme='glitch'] .hh-eyebrow,
+[data-theme='glitch'] .strip,
+[data-theme='glitch'] .panel,
+[data-theme='glitch'] .phone-dock {
+	font-family: var(--font-mono);
+}
+
+/* No smooth rounded glass focus rings. */
+[data-theme='glitch'] :focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: 2px;
+	border-radius: 0;
+}
+
+[data-theme='glitch'] .sorts .chip,
+[data-theme='glitch'] .chips .chip {
+	border-radius: 0;
+	border-color: var(--border-strong);
+	background: var(--bg-sunken);
+	color: var(--text-muted);
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	font-weight: 500;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+[data-theme='glitch'] .sorts .chip::before,
+[data-theme='glitch'] .chips .chip::before {
+	content: '[' / '';
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .sorts .chip::after,
+[data-theme='glitch'] .chips .chip::after {
+	content: ']' / '';
+	color: var(--text-faint);
+}
+
+[data-theme='glitch'] .sorts .chip:hover,
+[data-theme='glitch'] .chips .chip:hover {
+	border-color: var(--accent);
+	background: var(--bg-hover);
+	color: var(--accent);
+	text-shadow: none;
+}
+
+[data-theme='glitch'] .sorts .chip.active,
+[data-theme='glitch'] .sorts .chip.active:hover,
+[data-theme='glitch'] .chips .chip.active,
+[data-theme='glitch'] .chips .chip.active:hover {
+	border-color: var(--accent);
+	background: var(--accent-selected);
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .sorts .chip.active::before,
+[data-theme='glitch'] .sorts .chip.active::after,
+[data-theme='glitch'] .chips .chip.active::before,
+[data-theme='glitch'] .chips .chip.active::after {
+	color: var(--accent);
+}
+
+[data-theme='glitch'] .menu-label {
+	font-family: var(--font-mono);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+[data-theme='glitch'] .menu-label::after {
+	content: ':' / '';
+}

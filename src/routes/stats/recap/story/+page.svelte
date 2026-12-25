@@ -28,6 +28,8 @@
 	const SLIDE_MS = 8000;
 	/** Where in a song its slide starts it: past the intro, before the end. */
 	const INTO_SONG = 0.35;
+	/** Quarter-days, in the order `Math.floor(hour / 6)` numbers them. */
+	const PARTS = ['Night', 'Morning', 'Afternoon', 'Evening'];
 
 	const stats = $derived(data.stats);
 	const back = $derived(`/stats/recap${data.query}`);
@@ -44,6 +46,7 @@
 	const dayText = (day: number, utc = false) =>
 		new Date(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', ...(utc ? { timeZone: 'UTC' } : {}) });
 	const hourText = (hour: number) => new Date(2024, 0, 1, hour).toLocaleTimeString(undefined, { hour: 'numeric' });
+	const weekdayName = (day: number) => new Date(2024, 0, 7 + day).toLocaleDateString(undefined, { weekday: 'long' });
 	const lengthText = (seconds: number) => {
 		const hours = Math.floor(seconds / 3600);
 		const minutes = Math.round((seconds % 3600) / 60);
@@ -51,18 +54,23 @@
 	};
 
 	/*
-	 * When, in this browser's time zone, as on the recap page: the busiest hour
-	 * and day, and the longest run of days with music. Worked out once the page
-	 * has mounted.
+	 * When, in this browser's time zone, as on the recap page: the busiest hour,
+	 * day and weekday, the part of the day, and the longest run of days with
+	 * music. Worked out once the page has mounted.
 	 */
 	let local = $state(false);
 	const when = $derived.by(() => {
 		if (!local) return null;
 		const hourOfDay = Array<number>(24).fill(0);
+		const dayOfWeek = Array<number>(7).fill(0);
+		const parts = Array<number>(4).fill(0);
 		const days = new Map<number, number>();
 		for (const [hour, plays, seconds] of stats.hours) {
 			const at = new Date(hour * HOUR_MS);
-			hourOfDay[at.getHours()] += plays;
+			const clock = at.getHours();
+			hourOfDay[clock] += plays;
+			dayOfWeek[at.getDay()] += plays;
+			parts[Math.floor(clock / 6)] += plays;
 			const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 			days.set(day, (days.get(day) ?? 0) + (seconds || plays * 180));
 		}
@@ -82,15 +90,19 @@
 			busiestDay,
 			busiestDaySeconds: busiestDay === null ? 0 : (days.get(busiestDay) ?? 0),
 			busiestHour: hourOfDay.reduce((best, value, i) => (value > hourOfDay[best] ? i : best), 0),
+			busiestWeekday: dayOfWeek.reduce((best, value, i) => (value > dayOfWeek[best] ? i : best), 0),
+			busiestPart: parts.reduce((best, value, i) => (value > parts[best] ? i : best), 0),
+			parts,
 			daysListened: days.size,
 			streak
 		};
 	});
 
+	const asSong = (song: StorySong | null | undefined): StorySong | null =>
+		song ? { id: song.id, title: song.title, artist: song.artist, albumId: song.albumId, coverArt: song.coverArt } : null;
 	const songOfArtist = (artist: { id: string | null; name: string } | undefined): StorySong | null =>
 		artist ? (data.songs[artist.id ?? artist.name] ?? null) : null;
-	const trackSong = (track: (typeof stats.topTracks)[number] | undefined): StorySong | null =>
-		track ? { id: track.id, title: track.title, artist: track.artist, albumId: track.albumId, coverArt: track.coverArt } : null;
+	const trackSong = (track: (typeof stats.topTracks)[number] | undefined): StorySong | null => asSong(track);
 
 	type Slide = { kind: string; song: StorySong | null; cover: string | null };
 
@@ -111,13 +123,24 @@
 			if (stats.topTracks.length > 1) list.push({ kind: 'tracks', song: trackSong(topTrack), cover: topTrack.coverArt });
 		}
 		if (topAlbum) list.push({ kind: 'albums', song: trackSong(stats.topTracks.find((track) => track.albumId === topAlbum.id)), cover: topAlbum.coverArt });
+		if (data.album) {
+			list.push({
+				kind: 'album',
+				song: trackSong(stats.topTracks.find((track) => track.albumId === data.album?.id)),
+				cover: data.album.coverArt
+			});
+		}
 		if (stats.newArtists.length > 0) list.push({ kind: 'new', song: songOfArtist(stats.newArtists[0]), cover: stats.newArtists[0].coverArt });
 		if (data.comebacks.length > 0) list.push({ kind: 'back', song: data.songs[data.comebacks[0].key] ?? null, cover: data.comebacks[0].coverArt });
 		if (data.session) {
 			const song = data.session.artistKey ? (data.songs[data.session.artistKey] ?? null) : null;
 			list.push({ kind: 'session', song, cover: song?.coverArt ?? null });
 		}
+		if (data.loop) list.push({ kind: 'loop', song: asSong(data.loop), cover: data.loop.coverArt });
 		if (data.repeat) list.push({ kind: 'repeat', song: data.repeat, cover: data.repeat.coverArt });
+		if (data.opening && data.closing && stats.plays > 1) {
+			list.push({ kind: 'bookends', song: asSong(data.opening), cover: data.opening.coverArt ?? data.closing.coverArt });
+		}
 		list.push({ kind: 'when', song: null, cover: null });
 		list.push({ kind: 'end', song: null, cover: opening?.coverArt ?? null });
 		// A slide with no song of its own keeps the one before it.
@@ -290,6 +313,13 @@
 				{@render ranked('Your top songs', stats.topTracks.slice(0, 5).map((t) => ({ key: t.id, name: t.title, sub: `${t.artist ?? ''}${t.artist ? ' · ' : ''}${plural(t.plays, 'play')}`, cover: t.coverArt })))}
 			{:else if slide.kind === 'albums'}
 				{@render ranked('Your top albums', stats.topAlbums.slice(0, 5).map((a) => ({ key: a.id, name: a.name, sub: `${a.artist ?? ''}${a.artist ? ' · ' : ''}${plural(a.plays, 'play')}`, cover: a.coverArt })))}
+			{:else if slide.kind === 'album' && data.album}
+				<AnimatedContent distance={40} duration={0.8} threshold={0} scale={0.94}>
+					<p class="eyebrow">Album deep dive</p>
+					<div class="hero-art"><Cover coverArt={data.album.coverArt} size={480} hidpi alt="" radius="var(--r-lg)" /></div>
+					<h1>{data.album.name}</h1>
+					<p class="line">{data.album.artist ? `${data.album.artist} · ` : ''}{plural(data.album.tracks, 'song')}</p>
+				</AnimatedContent>
 			{:else if slide.kind === 'new'}
 				{@render ranked('First heard', stats.newArtists.slice(0, 5).map((a) => ({ key: a.id ?? a.name, name: a.name, sub: plural(a.plays, 'play'), cover: a.coverArt })))}
 			{:else if slide.kind === 'back'}
@@ -300,6 +330,17 @@
 					<p class="huge">{lengthText(data.session.seconds)}</p>
 					<p class="line">{plural(data.session.plays, 'song')} on {dayText(data.session.from)}</p>
 					{#if data.session.artist}<p class="line quiet">Mostly {data.session.artist}</p>{/if}
+					{#if data.sessionCount > 1}
+						<p class="line quiet">{plural(data.sessionCount, 'session')}, averaging {lengthText(data.sessionAverageSeconds)}</p>
+					{/if}
+				</AnimatedContent>
+			{:else if slide.kind === 'loop' && data.loop}
+				<AnimatedContent distance={40} duration={0.8} threshold={0} scale={0.94}>
+					<p class="eyebrow">In a row</p>
+					<div class="hero-art"><Cover coverArt={data.loop.coverArt} size={480} hidpi alt="" radius="var(--r-lg)" /></div>
+					<h1>{data.loop.title}</h1>
+					<p class="line">{plural(data.loop.plays, 'play')} back to back</p>
+					<p class="line quiet">{dayText(data.loop.from)}{data.loop.artist ? ` · ${data.loop.artist}` : ''}</p>
 				</AnimatedContent>
 			{:else if slide.kind === 'repeat' && data.repeat}
 				<AnimatedContent distance={40} duration={0.8} threshold={0} scale={0.94}>
@@ -308,12 +349,38 @@
 					<h1>{data.repeat.title}</h1>
 					<p class="line">{plural(data.repeat.plays, 'play')} on {dayText(data.repeat.day, true)}</p>
 				</AnimatedContent>
+			{:else if slide.kind === 'bookends' && data.opening && data.closing}
+				<AnimatedContent distance={30} duration={0.7} threshold={0}>
+					<p class="eyebrow">First and last</p>
+					<ol class="bookends">
+						<li>
+							<Cover coverArt={data.opening.coverArt} size={160} alt="" radius="var(--r-sm)" />
+							<span class="text">
+								<span class="sub">First · {dayText(data.opening.playedAt)}</span>
+								<span class="name hh-truncate">{data.opening.title}</span>
+								{#if data.opening.artist}<span class="sub hh-truncate">{data.opening.artist}</span>{/if}
+							</span>
+						</li>
+						<li>
+							<Cover coverArt={data.closing.coverArt} size={160} alt="" radius="var(--r-sm)" />
+							<span class="text">
+								<span class="sub">Last · {dayText(data.closing.playedAt)}</span>
+								<span class="name hh-truncate">{data.closing.title}</span>
+								{#if data.closing.artist}<span class="sub hh-truncate">{data.closing.artist}</span>{/if}
+							</span>
+						</li>
+					</ol>
+				</AnimatedContent>
 			{:else if slide.kind === 'when'}
 				<AnimatedContent distance={30} duration={0.7} threshold={0}>
 					{#if when}
 						<p class="eyebrow">Your hour</p>
 						<p class="huge">{hourText(when.busiestHour)}</p>
 						{#if when.busiestDay !== null}<p class="line">Your busiest day was {dayText(when.busiestDay)}, {lengthText(when.busiestDaySeconds)}</p>{/if}
+						<p class="line quiet">{weekdayName(when.busiestWeekday)} is your busiest weekday</p>
+						<p class="line quiet">
+							{PARTS[when.busiestPart]} holds {Math.round((when.parts[when.busiestPart] / Math.max(1, stats.plays)) * 100)}% of your plays
+						</p>
 						{#if when.streak.length > 1}<p class="line quiet">{when.streak.length} days in a row with music, from {dayText(when.streak.from)}</p>{/if}
 					{/if}
 				</AnimatedContent>
@@ -535,6 +602,28 @@
 	.sub {
 		font-size: 0.875rem;
 		color: var(--text-muted);
+	}
+
+	.bookends {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: var(--space-5);
+		text-align: left;
+	}
+
+	.bookends li {
+		display: grid;
+		grid-template-columns: 4.5rem minmax(0, 1fr);
+		align-items: center;
+		gap: var(--space-4);
+	}
+
+	.bookends li > :global(.cover),
+	.bookends li > :global(:nth-child(1)) {
+		width: 4.5rem;
+		height: 4.5rem;
 	}
 
 	.end-actions {

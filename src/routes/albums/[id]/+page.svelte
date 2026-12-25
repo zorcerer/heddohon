@@ -731,19 +731,21 @@
 
 	/* ── Terminal ────────────────────────────────────────────────────────────── */
 
-	/* The action row's keys keep the album page to one line at 1440px. */
+	/* The action row's keys keep the album page to one line at 1440px, even
+	   with the rail's labels shown. */
 	@media (min-width: 36.0625rem) {
 		:global([data-theme='terminal']) .actions {
-			gap: 0.375rem;
+			gap: 0.25rem;
 		}
 
-		:global([data-theme='terminal']) .actions .hh-button {
-			padding: 0.45rem 0.55rem;
+		:global([data-theme='terminal']) .actions .hh-button,
+		:global([data-theme='terminal']) .actions :global(.mix) {
+			padding: 0.4rem 0.45rem;
 			font-size: 0.8125rem;
 		}
 
 		:global([data-theme='terminal']) .actions .hh-button--primary {
-			padding: 0.45rem 0.8rem;
+			padding: 0.4rem 0.75rem;
 			margin-inline-end: 0;
 		}
 	}

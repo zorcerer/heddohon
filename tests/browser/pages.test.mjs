@@ -999,7 +999,7 @@ describe('waiting for a page', () => {
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
-			const link = page.locator('nav.rail').getByRole('link', { name: 'Albums' });
+			const link = page.locator('nav.rail').getByRole('link', { name: 'Library' });
 			await link.click();
 			await page.waitForTimeout(500);
 			const during = await page.evaluate(() => {
@@ -1008,7 +1008,7 @@ describe('waiting for a page', () => {
 					return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
 				};
 				return {
-					pending: document.querySelector('nav.rail a[href="/albums"]').classList.contains('hh-pending'),
+					pending: document.querySelector('nav.rail a[href="/library"]').classList.contains('hh-pending'),
 					veil: document.querySelector('.wait-veil').classList.contains('waiting'),
 					line: document.querySelector('.nav-progress').classList.contains('waiting'),
 					veilBox: box(document.querySelector('.wait-veil')),
@@ -1025,7 +1025,7 @@ describe('waiting for a page', () => {
 			assert.ok(!overlaps(during.veilBox, during.rail), 'the wait layer is behind the rail');
 			assert.ok(!overlaps(during.veilBox, during.panel), 'the wait layer is behind the player');
 
-			await page.waitForURL(/\/albums$/);
+			await page.waitForURL(/\/library$/);
 			await page.waitForTimeout(400);
 			const after = await page.evaluate(() => ({
 				pending: document.querySelectorAll('.hh-pending').length,
@@ -1050,8 +1050,8 @@ describe('waiting for a page', () => {
 					if (document.querySelector('.wait-veil.waiting, .nav-progress.waiting')) window.__waited = true;
 				}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
 			});
-			await page.locator('nav.rail').getByRole('link', { name: 'Playlists' }).click();
-			await page.waitForURL(/\/playlists$/);
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites' }).click();
+			await page.waitForURL(/\/favourites$/);
 			await page.waitForTimeout(300);
 			assert.equal(await page.evaluate(() => window.__waited), false, 'a fast page showed the wait');
 		} finally {
@@ -1231,22 +1231,49 @@ describe('playing across page changes', () => {
 		subsonic.state.audio = null;
 	});
 
-	test('on a wide screen, the rail links the Library hub and expands to show its labels', async () => {
+	test('on a wide screen, the rail links the Library hub alone and shows its labels by default', async () => {
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
 			const rail = page.locator('nav.rail');
 			await rail.getByRole('link', { name: 'Library', exact: true }).waitFor();
-			const label = rail.locator('a[href="/albums"] .nav-label');
-			assert.ok((await label.boundingBox()).width <= 1, 'the labels are shown while collapsed');
-			await rail.getByRole('button', { name: 'Expand navigation' }).click();
-			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('expanded'));
-			assert.ok((await label.boundingBox()).width > 20, 'the labels did not show when expanded');
+			for (const href of ['/albums', '/artists', '/genres', '/playlists', '/folders', '/radio']) {
+				assert.equal(await rail.locator(`a[href="${href}"]`).count(), 0, `the rail still links ${href}`);
+			}
+			for (const name of ['Home', 'Library', 'History', 'Favourites', 'Search']) {
+				await rail.getByRole('link', { name, exact: true }).waitFor();
+			}
+			const label = rail.locator('a[href="/library"] .nav-label');
+			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('measured'));
+			assert.ok((await label.boundingBox()).width > 20, 'the labels are hidden on first use');
 			await rail.getByRole('button', { name: 'Collapse navigation' }).click();
 			await page.waitForFunction(() => !document.querySelector('nav.rail')?.classList.contains('expanded'));
 			assert.ok((await label.boundingBox()).width <= 1, 'the labels stayed after collapsing');
+			await rail.getByRole('button', { name: 'Expand navigation' }).click();
+			await page.waitForFunction(() => document.querySelector('nav.rail')?.classList.contains('expanded'));
+			assert.ok((await label.boundingBox()).width > 20, 'the labels did not show when expanded');
 		} finally {
 			await page.evaluate(() => localStorage.removeItem('heddohon:rail-expanded')).catch(() => undefined);
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('Library stays selected on every view the hub lists', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/library', { waitUntil: 'networkidle' });
+			const library = page.locator('nav.rail a[href="/library"]');
+			assert.equal(await library.getAttribute('aria-current'), 'page', 'Library is not selected on its own page');
+			for (const path of ['/albums', '/artists', '/genres', '/playlists', '/folders', '/radio']) {
+				await page.goto(app.url + path, { waitUntil: 'networkidle' });
+				assert.equal(await library.getAttribute('aria-current'), 'page', `Library is not selected on ${path}`);
+				assert.equal(await page.locator('nav.rail .link.active').count(), 1, `more than one rail link is active on ${path}`);
+			}
+			await page.goto(app.url + '/favourites', { waitUntil: 'networkidle' });
+			assert.equal(await page.locator('nav.rail a[href="/favourites"]').getAttribute('aria-current'), 'page', 'Favourites is not selected');
+			assert.equal(await library.getAttribute('aria-current'), null, 'Library stayed selected on Favourites');
+		} finally {
 			await page.close();
 		}
 		assert.deepEqual(problems, []);
@@ -1258,13 +1285,18 @@ describe('playing across page changes', () => {
 			const restores = await playAndWatch(page);
 			const count = restores.length;
 			const rail = (name) => page.locator('nav.rail').getByRole('link', { name, exact: true });
+			const hub = (name) => page.locator('main nav.ways').getByRole('link', { name, exact: true });
 			const steps = [
-				['rail Albums', () => rail('Albums').click(), /\/albums$/],
+				['rail Library', () => rail('Library').click(), /\/library$/],
+				['Library Albums', () => hub('Albums').click(), /\/albums$/],
 				['an album card', () => page.locator('main a[href="/albums/al3"]').first().click(), /\/albums\/al3$/],
-				['rail Artists', () => rail('Artists').click(), /\/artists$/],
+				['rail Library for Artists', () => rail('Library').click(), /\/library$/],
+				['Library Artists', () => hub('Artists').click(), /\/artists$/],
 				['an artist card', () => page.locator('main a[href="/artists/ar4"]').first().click(), /\/artists\/ar4$/],
-				['rail Genres', () => rail('Genres').click(), /\/genres$/],
-				['rail Playlists', () => rail('Playlists').click(), /\/playlists$/],
+				['rail Library for Genres', () => rail('Library').click(), /\/library$/],
+				['Library Genres', () => hub('Genres').click(), /\/genres$/],
+				['rail Library for Playlists', () => rail('Library').click(), /\/library$/],
+				['Library Playlists', () => hub('Playlists').click(), /\/playlists$/],
 				['a playlist card', () => page.locator('main a[href="/playlists/pl1"]').first().click(), /\/playlists\/pl1$/],
 				['rail Favourites', () => rail('Favourites').click(), /\/favourites/],
 				['rail Search', () => rail('Search').click(), /\/search$/],
@@ -1272,7 +1304,8 @@ describe('playing across page changes', () => {
 				['a home card', () => page.locator('main a[href^="/albums/al"]').first().click(), /\/albums\/al\d+$/],
 				['back', () => page.goBack(), /\/$/],
 				['rail Settings', () => page.locator('nav.rail a[href="/settings"]').click(), /\/settings$/],
-				['rail Albums again', () => rail('Albums').click(), /\/albums$/],
+				['rail Library again', () => rail('Library').click(), /\/library$/],
+				['Library Albums again', () => hub('Albums').click(), /\/albums$/],
 				['a sort chip', () => page.locator('main a[href*="sort="]').nth(1).click(), /sort=/],
 				['rail Home again', () => rail('Home').click(), /\/$/]
 			];
@@ -1356,10 +1389,13 @@ describe('playing across page changes', () => {
 			);
 			const before = loads;
 			const rail = (name) => page.locator('nav.rail').getByRole('link', { name, exact: true });
+			const hub = (name) => page.locator('main nav.ways').getByRole('link', { name, exact: true });
 			for (const [where, go, url] of [
-				['rail Playlists', () => rail('Playlists').click(), /\/playlists$/],
+				['rail Library', () => rail('Library').click(), /\/library$/],
+				['Library Playlists', () => hub('Playlists').click(), /\/playlists$/],
 				['a playlist card', () => page.locator('main a[href="/playlists/pl1"]').first().click(), /\/playlists\/pl1$/],
-				['rail Genres', () => rail('Genres').click(), /\/genres$/]
+				['rail Library again', () => rail('Library').click(), /\/library$/],
+				['Library Genres', () => hub('Genres').click(), /\/genres$/]
 			]) {
 				await go();
 				await page.waitForURL(url);
@@ -1381,9 +1417,9 @@ describe('playing across page changes', () => {
 			const before = loads;
 			let failures = 3;
 			await page.route('**/__data.json*', (route) => (failures-- > 0 ? route.abort('failed') : route.continue()));
-			await page.locator('nav.rail').getByRole('link', { name: 'Playlists', exact: true }).click();
-			await page.waitForURL(/\/playlists$/);
-			await assertPlaying(page, 'the playlists page');
+			await page.locator('nav.rail').getByRole('link', { name: 'Favourites', exact: true }).click();
+			await page.waitForURL(/\/favourites$/);
+			await assertPlaying(page, 'the favourites page');
 			assert.ok(failures < 0, 'every failure was used');
 			assert.equal(loads, before, 'the page change loaded the whole page');
 		} finally {

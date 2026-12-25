@@ -394,6 +394,10 @@ describe('settings', () => {
 	test('Terminal\'s scheme, accent, dot grid and player artwork are each one of those offered, and are in the first byte of the page', async () => {
 		const fresh = await (await user.json('/api/settings', 'PATCH', {})).json();
 		assert.deepEqual([fresh.scheme, fresh.accent, fresh.dots, fresh.playerArt], ['heddohon', 'artwork', 'faint', 'plain']);
+		assert.deepEqual(
+			[fresh.uiScale, fresh.font, fresh.gridSize, fresh.defaultAlbumSort, fresh.showQualityBadge],
+			['100', 'manrope', 'compact', 'recentlyAdded', true]
+		);
 		try {
 			const saved = await (
 				await user.json('/api/settings', 'PATCH', { theme: 'terminal', scheme: 'tokyo-night', accent: 'green', dots: 'off', playerArt: 'duotone' })
@@ -423,25 +427,25 @@ describe('settings', () => {
 		}
 	});
 
-	test('Phosphor is offered, takes the accent, and is in the first byte of the page with its ground', async () => {
+	test('Glitch is offered, takes the accent, and is in the first byte of the page with its ground', async () => {
 		try {
-			const saved = await (await user.json('/api/settings', 'PATCH', { theme: 'phosphor', accent: 'amber' })).json();
-			assert.deepEqual([saved.theme, saved.accent], ['phosphor', 'amber']);
+			const saved = await (await user.json('/api/settings', 'PATCH', { theme: 'glitch', accent: 'amber' })).json();
+			assert.deepEqual([saved.theme, saved.accent], ['glitch', 'amber']);
 			const { html } = await user.page('/albums');
-			assert.match(html, /<html[^>]* data-theme="phosphor"[^>]* data-accent="amber"/);
-			assert.match(html, /name="theme-color" content="#0a0b0c"/);
-			assert.match(html, /rel="manifest" href="\/manifest\.webmanifest\?theme=phosphor"/);
-			const manifest = await (await fetch(`${app.url}/manifest.webmanifest?theme=phosphor`)).json();
-			assert.deepEqual([manifest.theme_color, manifest.background_color], ['#0a0b0c', '#0a0b0c']);
+			assert.match(html, /<html[^>]* data-theme="glitch"[^>]* data-accent="amber"/);
+			assert.match(html, /name="theme-color" content="#05060a"/);
+			assert.match(html, /rel="manifest" href="\/manifest\.webmanifest\?theme=glitch"/);
+			const manifest = await (await fetch(`${app.url}/manifest.webmanifest?theme=glitch`)).json();
+			assert.deepEqual([manifest.theme_color, manifest.background_color], ['#05060a', '#05060a']);
 		} finally {
 			await user.json('/api/settings', 'PATCH', { theme: 'dark', accent: 'artwork' });
 		}
 
-		const phosphor = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_DEFAULT_THEME: 'Phosphor' } });
+		const glitch = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_DEFAULT_THEME: 'Glitch' } });
 		try {
-			assert.match((await new Client(phosphor.url).page('/login')).html, /data-theme="phosphor"/);
+			assert.match((await new Client(glitch.url).page('/login')).html, /data-theme="glitch"/);
 		} finally {
-			await phosphor.stop();
+			await glitch.stop();
 		}
 	});
 
@@ -544,17 +548,17 @@ describe('settings', () => {
 
 	/*
 	 * #182, version 2: a file names the theme it colours. Liquid, Paper and
-	 * Phosphor keep their layout, glass and glow, and take the file's colours,
+	 * Glitch keep their layout, glass and glow, and take the file's colours,
 	 * checked for contrast on the surface; a ground the wrong way round for
 	 * its theme is refused, and a fixed accent is held to 4.5:1 under its label.
 	 */
-	test('a theme file colours Liquid, Paper or Phosphor, checked like a Terminal scheme', async () => {
+	test('a theme file colours Liquid, Paper or Glitch, checked like a Terminal scheme', async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), 'heddohon-e2e-themefiles-'));
 		mkdirSync(join(dataDir, 'themes'));
 		const write = (id, body) => writeFileSync(join(dataDir, 'themes', `${id}.json`), JSON.stringify({ heddohon: 2, ...body }));
 		write('harbour', { name: 'Harbour', base: 'liquid', ground: '#0d1117', raised: '#1c2128', foreground: '#f0f3f6', accent: '#58a6ff' });
 		write('linen', { name: 'Linen', base: 'paper', ground: '#f6f1e7', raised: '#fffdf8', foreground: '#1f1a14' });
-		write('amber-crt', { name: 'Amber CRT', base: 'phosphor', ground: '#0c0a06', raised: '#1a160d', foreground: '#ffd28a' });
+		write('amber-crt', { name: 'Amber CRT', base: 'glitch', ground: '#0c0a06', raised: '#1a160d', foreground: '#ffd28a' });
 		write('dark-paper', { name: 'Dark paper', base: 'paper', ground: '#101010', raised: '#202020', foreground: '#f0f0f0' });
 		write('no-base', { name: 'No base', ground: '#0d1117', raised: '#1c2128', foreground: '#f0f3f6' });
 		write('faint-text', { name: 'Faint', base: 'liquid', ground: '#0d1117', raised: '#1c2128', foreground: '#3a3f46' });
@@ -566,7 +570,7 @@ describe('settings', () => {
 			await client.page('/');
 			const output = app.output();
 			assert.match(output, /scheme-refused.*dark-paper\.json.*too dark: Paper/);
-			assert.match(output, /scheme-refused.*no-base\.json.*is not one of liquid, paper, terminal, phosphor/);
+			assert.match(output, /scheme-refused.*no-base\.json.*is not one of liquid, paper, terminal, glitch/);
 			assert.match(output, /scheme-refused.*faint-text\.json.*foreground/);
 
 			assert.equal((await (await client.json('/api/settings', 'PATCH', { theme: 'dark', scheme: 'harbour' })).json()).scheme, 'harbour');
@@ -577,7 +581,7 @@ describe('settings', () => {
 			const style = html.match(/<style id="hh-schemes">([\s\S]*?)<\/style>/)?.[1] ?? '';
 			assert.match(style, /:root\[data-theme='dark'\]\[data-scheme='harbour'\] \{\n\t--bg-base: #0d1117;/);
 			assert.match(style, /:root\[data-theme='light'\]\[data-scheme='linen'\]/);
-			assert.match(style, /:root\[data-theme='phosphor'\]\[data-scheme='amber-crt'\]/);
+			assert.match(style, /:root\[data-theme='glitch'\]\[data-scheme='amber-crt'\]/);
 			// A fixed accent sets the accent, and the cover's hue under it; one left
 			// out leaves the theme's accent, which follows the cover.
 			const harbour = style.match(/\[data-scheme='harbour'\] \{([^}]*)\}/)?.[1] ?? '';
@@ -603,7 +607,7 @@ describe('settings', () => {
 	 * format, read by what reads a file from the data directory and written
 	 * into the head of every page. The values are the ones `app.css` held
 	 * until then, Liquid's under the root's own selector, so Terminal and
-	 * Phosphor still stand on them for what they do not set.
+	 * Glitch still stand on them for what they do not set.
 	 */
 	test("Liquid's and Paper's own colours are theme files, written into the head of every page", async () => {
 		const LIQUID = `:root,
@@ -678,7 +682,7 @@ describe('settings', () => {
 			assert.match(login, /name="theme-color" content="#0b0c0f"/);
 
 			await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
-			for (const theme of ['dark', 'light', 'terminal', 'phosphor']) {
+			for (const theme of ['dark', 'light', 'terminal', 'glitch']) {
 				await client.json('/api/settings', 'PATCH', { theme });
 				const { html } = await client.page('/');
 				assert.match(html, new RegExp(`data-theme="${theme}"`));
@@ -2595,7 +2599,7 @@ describe('listening history', () => {
 	test('Recently played, Your listening and Recap are tabs of each other, under History on the rail', async () => {
 		// The tab open is the segment's checked radio.
 		const current = (html) => /aria-label="Listening history"[\s\S]*?aria-checked="true"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1].replace(/<!--[\s\S]*?-->/g, '').trim();
-		const rail = (html) => /class="link[^"]*" href="[^"]*" aria-current="page"[^>]*>[\s\S]*?hh-visually-hidden">([^<]+)</.exec(html)?.[1];
+		const rail = (html) => /class="link[^"]*" href="[^"]*" aria-current="page"[^>]*>[\s\S]*?nav-label[^>]*>([^<]+)</.exec(html)?.[1];
 		for (const [path, tab] of [['/history', 'Recently played'], ['/stats', 'Your listening'], ['/stats/recap', 'Recap']]) {
 			const { html } = await user.page(path);
 			assert.equal(current(html), tab, `${path} does not mark its tab`);
@@ -2821,6 +2825,31 @@ describe('listening history', () => {
 			const empty = await page(`/stats/recap?from=${year}-04-01&to=${year}-04-30`);
 			assert.match(empty, /Nothing was played in/);
 			assert.doesNotMatch(empty, /Play the story/);
+		});
+	});
+
+	test('a recap names its bookends, back-to-back loop, deep album, repeats and longest session', async () => {
+		await asFreshAccount('recapinsights', async (client) => {
+			await client.json('/api/settings', 'PATCH', { reportPlayback: false });
+			for (const id of ['s5a', 's5a', 's5a', 's5b']) await play(client, id);
+			const { response, html } = await client.page('/stats/recap');
+			assert.equal(response.status, 200, explain('the recap failed'));
+			const highlight = (label) => new RegExp(`class="label[^"]*">${label}</span>\\s*<span class="value[^"]*">([^<]+)<`).exec(html)?.[1];
+			assert.equal(highlight('Top artist share'), '100%');
+			assert.equal(highlight('Longest session'), '12 min');
+			assert.equal(highlight('Repeat plays'), '50%');
+			assert.equal(highlight('In a row'), 'Song 5a');
+			assert.equal(highlight('Album deep dive'), 'Album 5');
+			assert.equal(highlight('Started with'), 'Song 5a');
+			assert.equal(highlight('Ended with'), 'Song 5b');
+			assert.match(html, /3 plays back to back/);
+			assert.match(html, /2 songs/);
+			assert.match(html, /1 song played once/);
+
+			const story = await client.page('/stats/recap/story');
+			assert.equal(story.response.status, 200, explain('the story failed'));
+			assert.match(story.html, /Album 5/);
+			assert.match(story.html, /Song 5a/);
 		});
 	});
 
@@ -6317,13 +6346,13 @@ describe('an artist\'s releases by kind', () => {
 });
 
 describe('the folder view', () => {
-	const rail = async (client) => /href="\/folders"/.test((await client.page('/albums')).html);
+	const hubLink = async (client) => /href="\/folders"/.test((await client.page('/library')).html);
 
 	test('is there unless HEDDOHON_FOLDERS=false, which takes the page, its link and playing a folder away', async () => {
 		const on = new Client(app.url);
 		await on.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' });
 		assert.equal((await on.page('/folders')).response.status, 200);
-		assert.equal(await rail(on), true);
+		assert.equal(await hubLink(on), true);
 
 		const off = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, env: { HEDDOHON_FOLDERS: 'false' } });
 		try {
@@ -6332,8 +6361,8 @@ describe('the folder view', () => {
 			assert.equal((await client.page('/folders')).response.status, 404);
 			assert.equal((await client.page('/folders/anything')).response.status, 404);
 			assert.equal((await client.json('/api/tracks', 'POST', { source: 'folder', id: 'anything' })).status, 404);
-			assert.equal(await rail(client), false, 'no link in the rail');
-			assert.ok(!/href="\/folders"/.test((await client.page('/library')).html), 'nor under Library');
+			assert.equal(await hubLink(client), false, 'no link under Library');
+			assert.ok(!/href="\/folders"/.test((await client.page('/albums')).html), 'not in the rail or an album trail');
 			// The rest of the library is as it was.
 			assert.equal((await client.page('/albums')).response.status, 200);
 			assert.equal((await client.json('/api/tracks', 'POST', { source: 'album', id: 'al1' })).status, 200);

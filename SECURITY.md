@@ -2008,7 +2008,7 @@ The store holds at most 64 scheme files and 1,048,576 bytes of canonical JSON in
 aggregate. Loading stops at either bound. A partial answer is not cached, so a
 later call retries after the limit or read failure is cleared. A save is refused
 when the existing scan or the resulting store exceeds either bound. Manually
-installed Liquid, Paper and Phosphor files use the general store bound and may
+installed Liquid, Paper and Glitch files use the general store bound and may
 exceed the Terminal editor's 16 KiB cap. A general file read is capped at
 1,048,576 bytes, and the aggregate canonical bound applies while it is loaded.
 
@@ -2032,7 +2032,7 @@ GET only for a clean, valid, saved draft; a dirty or unsaved draft cannot export
 | --- | --- |
 | Request body | 512 KB (`BODY_SIZE_LIMIT`) |
 | Administrator Terminal scheme editor | 16 KB (16,384 bytes) on arrival and reads, and as canonical JSON; id 1 to 40 of `a-z 0-9 -`, starting with a letter or digit, excluding built-ins; trimmed name 1 to 40 characters; version 1 dark or version 2 Terminal with `dark` or `light` polarity; colours as `#rrggbb`; six named accents; unknown keys refused. Administrator checked on every request; see [Administrator scheme files](#administrator-scheme-files) |
-| Scheme file store | 64 scheme files and 1 MiB (1,048,576 bytes) of canonical JSON in aggregate. General Liquid, Paper and Phosphor files may exceed the editor's 16 KiB cap within the store bound; each general file read is capped at 1,048,576 bytes |
+| Scheme file store | 64 scheme files and 1 MiB (1,048,576 bytes) of canonical JSON in aggregate. General Liquid, Paper and Glitch files may exceed the editor's 16 KiB cap within the store bound; each general file read is capped at 1,048,576 bytes |
 | Track ids per lookup | 1000, each under 256 characters |
 | Concurrent upstream calls per fan-out | 8 |
 | Songs per playlist write | 1000 |

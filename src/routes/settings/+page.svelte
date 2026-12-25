@@ -29,7 +29,7 @@
 		{ value: 'terminal', label: 'Terminal' },
 		{ value: 'dark', label: 'Liquid' },
 		{ value: 'light', label: 'Paper' },
-		{ value: 'phosphor', label: 'Phosphor' }
+		{ value: 'glitch', label: 'Glitch' }
 	] as const;
 	const TERMINAL_SCHEME_OPTIONS = TERMINAL_SCHEMES.map((scheme) => ({ value: scheme.id, label: scheme.name }));
 	const ACCENTS = [
@@ -1144,7 +1144,7 @@
 						<Select label="Theme" name="theme" bind:value={settings.theme} onchange={keepScheme} options={THEMES} menuWidth={320} align="right" />
 					</label>
 
-					<!-- Terminal's own four, of which Phosphor has the accent. Liquid and
+					<!-- Terminal's own four, of which Glitch has the accent. Liquid and
 					     Paper take every colour from the artwork, have no grid, and fade
 					     the player's artwork one way. -->
 					{#if settings.theme === 'terminal'}
@@ -1162,7 +1162,7 @@
 							/>
 						</label>
 					{:else if themeSchemes.length}
-						<!-- Liquid, Paper and Phosphor have no schemes of their own: one from a
+						<!-- Liquid, Paper and Glitch have no schemes of their own: one from a
 						     file (`schemes.ts`) is offered under the theme it colours. -->
 						<label class="row">
 							<span class="label">Colour scheme</span>
@@ -1176,7 +1176,7 @@
 						</label>
 					{/if}
 
-					{#if settings.theme === 'terminal' || settings.theme === 'phosphor'}
+					{#if settings.theme === 'terminal' || settings.theme === 'glitch'}
 						<label class="row">
 							<span class="label">Accent</span>
 							<Select label="Accent" name="accent" bind:value={settings.accent} options={ACCENTS} menuWidth={320} align="right" />
@@ -1209,7 +1209,7 @@
 							name="font"
 							bind:value={settings.font}
 							options={[
-								{ value: 'manrope', label: settings.theme === 'terminal' ? 'Geist' : settings.theme === 'phosphor' ? 'Barlow' : 'Manrope' },
+								{ value: 'manrope', label: settings.theme === 'terminal' ? 'Geist' : settings.theme === 'glitch' ? 'JetBrains Mono' : 'Manrope' },
 								...FONTS
 							]}
 						/>
@@ -1230,8 +1230,8 @@
 						<Switch name="showQualityBadge" bind:checked={settings.showQualityBadge} />
 					</label>
 
-					<!-- Terminal and Phosphor have no glass and no room behind it for a glow. -->
-					{#if settings.theme !== 'terminal' && settings.theme !== 'phosphor'}
+					<!-- Terminal and Glitch have no room for an aurora. -->
+					{#if settings.theme !== 'terminal' && settings.theme !== 'glitch'}
 						<label class="row">
 							<span class="label">Background</span>
 							<Select label="Background" name="backdrop" bind:value={settings.backdrop} options={BACKDROPS} menuWidth={320} align="right" />

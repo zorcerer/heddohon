@@ -1440,7 +1440,7 @@ describe("the themes' own colours", () => {
 	/*
 	 * #182: Liquid's and Paper's colours come from two theme files through
 	 * the head of the page, and no longer from `app.css`. Read as drawn, they
-	 * are the values the stylesheet held. Terminal and Phosphor keep their own
+	 * are the values the stylesheet held. Terminal and Glitch keep their own
 	 * over them, and a change of theme under Settings needs no new page.
 	 */
 	test('Liquid and Paper are drawn in the colours of their files, signed out and in, and across a change of theme', async () => {
@@ -1485,7 +1485,7 @@ describe("the themes' own colours", () => {
 			// The other two set every one of them, over the root's.
 			for (const [theme, base, faint] of [
 				['terminal', '#08090a', '#858c99'],
-				['phosphor', '#0a0b0c', '#80868e']
+				['glitch', '#05060a', '#8795af']
 			]) {
 				await settings({ theme });
 				await page.reload({ waitUntil: 'networkidle' });

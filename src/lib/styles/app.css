@@ -1455,7 +1455,7 @@ html {
  * the primary one filled with the accent. The grey is iOS's fill for a
  * control, rgb(118 118 128) at 24%, over the control's own blur. Under
  * `:where`, so each rule weighs what the one it replaces above does and a
- * component's own rules for its buttons still win. Phosphor and Paper keep
+ * component's own rules for its buttons still win. Terminal and Paper keep
  * the rules above.
  */
 :where([data-theme='dark']) .hh-button {

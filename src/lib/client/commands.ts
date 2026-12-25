@@ -121,7 +121,7 @@ export const SETTINGS_SECTIONS = [
 export const EQ_WORDS = ['on', 'off', ...Object.keys(EQ_PRESETS)] as const;
 
 /** The themes, and Terminal's colour schemes from the shared registry in `commands.ts`. */
-export const THEMES = ['terminal', 'liquid', 'paper', 'phosphor'] as const;
+export const THEMES = ['terminal', 'liquid', 'paper', 'glitch'] as const;
 
 /** What a command's argument is, for what the line suggests as it is typed. */
 export type Takes = 'search' | 'place' | 'theme' | 'scheme' | 'eq' | null;
@@ -459,7 +459,7 @@ export const COMMANDS: Command[] = [
 	},
 	{
 		name: 'theme',
-		usage: 'theme <terminal|liquid|paper|phosphor>',
+		usage: 'theme <terminal|liquid|paper|glitch>',
 		help: 'Changes the theme.',
 		takes: 'theme',
 		async run(arg) {

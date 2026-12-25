@@ -10,9 +10,9 @@
  * keys are not copied into CSS.
  *
  * Version 1 is a dark Terminal scheme. Version 2 names its `base`: `liquid`,
- * `paper`, `terminal` or `phosphor`. A version 2 Terminal file may set
+ * `paper`, `terminal` or `glitch`. A version 2 Terminal file may set
  * `polarity: "light"`; without it, Terminal remains dark. The ground must
- * match that polarity. Liquid, Paper and Phosphor keep their established
+ * match that polarity. Liquid, Paper and Glitch keep their established
  * reader and their layout, glass and glow (`paletteScheme`).
  *
  * Terminal needs only `ground`, `raised` and `foreground`. It also reads
@@ -86,7 +86,7 @@ export const SCHEME_VERSION = 1;
 export const THEME_VERSION = 2;
 
 /** The themes a file may colour, by the name the root carries in `data-theme`. */
-const BASES = { liquid: 'dark', paper: 'light', terminal: 'terminal', phosphor: 'phosphor' } as const;
+const BASES = { liquid: 'dark', paper: 'light', terminal: 'terminal', glitch: 'glitch' } as const;
 export type SchemeBase = (typeof BASES)[keyof typeof BASES];
 
 /** The built-in schemes' names, which a file may not take. */
@@ -627,7 +627,7 @@ function parseFileScheme(id: string, text: string, maxBytes = MAX_SCHEME_STORE_B
 }
 
 /**
- * A file colouring Liquid, Paper or Phosphor: the 18 colours of the theme's
+ * A file colouring Liquid, Paper or Glitch: the 18 colours of the theme's
  * root, derived from a few the way a Terminal scheme's are, and checked on the
  * surface most text sits on. The theme keeps its own layout, shapes, glass,
  * shadows and glow; only colour comes from the file.
@@ -641,7 +641,7 @@ function parseFileScheme(id: string, text: string, maxBytes = MAX_SCHEME_STORE_B
  *
  * A theme's own file (`own`) goes under the selector its colours had in
  * `app.css`. Liquid's is the root's in every theme, which Terminal and
- * Phosphor then replace, and neither names a scheme, so a file from the data
+ * Glitch then replace, and neither names a scheme, so a file from the data
  * directory wins over both.
  */
 function paletteScheme(
@@ -654,7 +654,7 @@ function paletteScheme(
 	const light = base === 'light';
 	const ground = colourAt(raw, 'ground');
 	if (light && luminance(ground) < 0.6) throw new Refused('"ground" is too dark: Paper is drawn dark on light');
-	if (!light && luminance(ground) > 0.06) throw new Refused(`"ground" is too light: ${base === 'dark' ? 'Liquid' : 'Phosphor'} is drawn light on dark`);
+	if (!light && luminance(ground) > 0.06) throw new Refused(`"ground" is too light: ${base === 'dark' ? 'Liquid' : 'Glitch'} is drawn light on dark`);
 	const raised = colourAt(raw, 'raised');
 	const foreground = colourAt(raw, 'foreground');
 	const surface = colourAt(raw, 'surface', mix(ground, raised, 0.5));
@@ -821,7 +821,7 @@ function readFileScheme(id: string, dir = themesDirectory(), editor = false): St
 		if (total > maxBytes) throw tooLarge(maxBytes);
 		const scheme = parseFileScheme(id, buffer.toString('utf8', 0, total), maxBytes);
 		if (editor) {
-			// General parsing comes first, so a large Liquid, Paper or Phosphor file
+			// General parsing comes first, so a large Liquid, Paper or Glitch file
 			// keeps its own refusal. Only a Terminal file takes the editor cap.
 			if (scheme.base !== 'terminal') {
 				throw new Refused('the editor reads Terminal schemes only', 409, 'terminal_scheme_required');

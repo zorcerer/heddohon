@@ -126,38 +126,4 @@
 		background-image: linear-gradient(var(--accent), var(--accent));
 	}
 
-	/* ── Phosphor ────────────────────────────────────────────────────────────── */
-
-	/*
-	 * A row of phosphor segments, 4px with 2px between and 3px high: the played
-	 * ones lit in the accent and glowing, the rest unlit and just visible, as
-	 * the segments of a display are. The track is not clipped, so the glow
-	 * reaches past it.
-	 */
-	:global([data-theme='phosphor'] .seek .slider-track-wrapper) {
-		height: 3px !important;
-		margin: 0 !important;
-	}
-
-	:global([data-theme='phosphor'] .seek .slider-track) {
-		border-radius: 0;
-		overflow: visible;
-		background: repeating-linear-gradient(to right, rgb(170 215 210 / 0.1) 0 4px, transparent 4px 6px);
-	}
-
-	:global([data-theme='phosphor'] .seek .slider-buffered),
-	:global([data-theme='phosphor'] .seek .slider-range) {
-		border-radius: 0;
-		background: none;
-		background-size: 100vw 100%;
-	}
-
-	:global([data-theme='phosphor'] .seek .slider-buffered) {
-		background-image: repeating-linear-gradient(to right, rgb(170 215 210 / 0.12) 0 4px, transparent 4px 6px);
-	}
-
-	:global([data-theme='phosphor'] .seek .slider-range) {
-		background-image: repeating-linear-gradient(to right, var(--accent) 0 4px, transparent 4px 6px);
-		filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 70%, transparent));
-	}
 </style>

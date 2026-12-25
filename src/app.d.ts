@@ -21,7 +21,7 @@ declare global {
 			sharing?: boolean;
 			downloads?: boolean;
 			/** Colour schemes from files (`schemes.ts`), by the theme each colours. */
-			customSchemes?: { id: string; name: string; base: 'terminal' | 'dark' | 'light' | 'phosphor' }[];
+			customSchemes?: { id: string; name: string; base: 'terminal' | 'dark' | 'light' | 'glitch' }[];
 		}
 	}
 }

@@ -7,13 +7,16 @@
 	 * corner. The page's only poster-scale element.
 	 */
 	import type { Album } from '#lib/types.ts';
+	import { page } from '$app/state';
 	import Cover from './Cover.svelte';
+	import HalftoneArt from './HalftoneArt.svelte';
 	import Icon from './Icon.svelte';
 
 	let {
 		album,
 		onplay
 	}: { album: Album; onplay: () => void } = $props();
+	const glitch = $derived(page.data.settings?.theme === 'glitch' && Boolean(album.coverArt));
 
 	const facts = $derived(
 		[album.genre, album.songCount ? `${album.songCount} tracks` : null].filter(Boolean) as string[]
@@ -29,7 +32,11 @@
 		<!-- 640px at twice the density: the panel is up to about 900px wide, and
 		     the zoom crops a fifth of the picture away. -->
 		<div class="art" aria-hidden="true">
-			<Cover coverArt={album.coverArt} size={640} hidpi fill radius="0" alt="" />
+			{#if glitch}
+				<HalftoneArt coverArt={album.coverArt} size={640} radius="0" />
+			{:else}
+				<Cover coverArt={album.coverArt} size={640} hidpi fill radius="0" alt="" />
+			{/if}
 		</div>
 		<div class="scrim" aria-hidden="true"></div>
 
@@ -115,9 +122,11 @@
 		will-change: scale;
 	}
 
-	.art :global(.cover) {
+	.art :global(.cover),
+	.art :global(.halftone-art) {
 		width: 100%;
 		height: 100%;
+		border-radius: 0;
 	}
 
 	@keyframes featured-settle {

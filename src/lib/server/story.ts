@@ -25,11 +25,12 @@ export async function storyOf(accountId: string, from: number, to: number): Prom
 			title: string | null;
 			artist: string | null;
 			artist_id: string | null;
+			album: string | null;
 			album_id: string | null;
 			cover_art: string | null;
 			duration: number | null;
 		}>(
-			`SELECT song_id, played_at, title, artist, artist_id, album_id, cover_art, duration FROM plays
+			`SELECT song_id, played_at, title, artist, artist_id, album, album_id, cover_art, duration FROM plays
 			 WHERE account_id = ? AND played_at >= ? AND played_at < ? ORDER BY played_at LIMIT ${MAX_PLAYS}`,
 			accountId,
 			from,
@@ -57,6 +58,7 @@ export async function storyOf(accountId: string, from: number, to: number): Prom
 		title: row.title,
 		artist: row.artist,
 		artistId: row.artist_id,
+		album: row.album,
 		albumId: row.album_id,
 		coverArt: row.cover_art,
 		duration: row.duration === null ? null : Number(row.duration)

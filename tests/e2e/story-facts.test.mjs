@@ -1,6 +1,7 @@
 /**
  * What a recap's story tells beyond the totals (`lib/story-facts.ts`): the
- * longest session, the song on repeat, comebacks, and each artist's song.
+ * longest session and every session, the song on repeat, back-to-back loops,
+ * deep albums, repeats, bookends, comebacks, and each artist's song.
  *
  *   node --test tests/e2e/story-facts.test.mjs
  */
@@ -15,14 +16,15 @@ const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const T = Date.UTC(2026, 6, 11, 12);
 
-/** A play of `song` by `artist` at `at`, three minutes long. */
-const play = (song, artist, at, duration = 180) => ({
+/** A play of `song` by `artist` at `at`, three minutes long, on `album` unless given none. */
+const play = (song, artist, at, duration = 180, albumId = null) => ({
 	songId: song,
 	playedAt: at,
 	title: `Title ${song}`,
 	artist: `Name ${artist}`,
 	artistId: artist,
-	albumId: null,
+	album: albumId ? `Album ${albumId}` : null,
+	albumId,
 	coverArt: null,
 	duration
 });
@@ -46,11 +48,62 @@ describe('the story of a period', { skip }, () => {
 		assert.equal(session.artistKey, 'y');
 	});
 
-	test('has no session or song on repeat under three plays', () => {
+	test('has no session or song on repeat under three plays, and counts both sessions', () => {
 		const facts = storyFacts([play('a', 'x', T), play('a', 'x', T + 3 * MINUTE_MS)]);
 		assert.equal(facts.session, null);
 		assert.equal(facts.repeat, null);
-		assert.deepEqual(storyFacts([]), { session: null, repeat: null, songs: {} });
+		assert.equal(facts.sessionCount, 1);
+		assert.equal(facts.sessionAverageSeconds, 360);
+		assert.equal(facts.loop, null);
+		assert.deepEqual(storyFacts([]), {
+			session: null,
+			sessionCount: 0,
+			sessionAverageSeconds: 0,
+			repeat: null,
+			loop: null,
+			album: null,
+			repeats: null,
+			opening: null,
+			closing: null,
+			songs: {}
+		});
+	});
+
+	test('names a song played three times in a row in one session, and not across a break', () => {
+		const plays = [
+			play('loop', 'x', T),
+			play('loop', 'x', T + 3 * MINUTE_MS),
+			play('loop', 'x', T + 6 * MINUTE_MS),
+			// A gap starts another session, so this is not a run of four.
+			play('loop', 'x', T + 9 * MINUTE_MS + SESSION_GAP_MS + MINUTE_MS)
+		];
+		const { loop, sessionCount, session, sessionAverageSeconds } = storyFacts(plays);
+		assert.equal(loop.id, 'loop');
+		assert.equal(loop.plays, 3);
+		assert.equal(loop.from, T);
+		assert.equal(sessionCount, 2);
+		assert.equal(session.plays, 3);
+		// 9 minutes over the first session and 3 over the second.
+		assert.equal(sessionAverageSeconds, 360);
+	});
+
+	test('finds the album with the most different songs, repeats, and the first and last plays', () => {
+		const plays = [
+			play('one', 'x', T, 180, 'al1'),
+			play('two', 'x', T + 4 * MINUTE_MS, 180, 'al1'),
+			play('three', 'x', T + 8 * MINUTE_MS, 180, 'al2'),
+			play('one', 'x', T + 12 * MINUTE_MS, 180, 'al1')
+		];
+		const { album, repeats, opening, closing } = storyFacts(plays);
+		assert.equal(album.id, 'al1');
+		assert.equal(album.name, 'Album al1');
+		assert.equal(album.tracks, 2);
+		assert.equal(album.plays, 3);
+		assert.deepEqual(repeats, { repeatedPlays: 1, share: 0.25, once: 2 });
+		assert.equal(opening.id, 'one');
+		assert.equal(opening.playedAt, T);
+		assert.equal(closing.id, 'one');
+		assert.equal(closing.playedAt, T + 12 * MINUTE_MS);
 	});
 
 	test("finds the song played most in one day, and each artist's most played song", () => {
