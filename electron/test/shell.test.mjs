@@ -700,7 +700,7 @@ describe('the shell', () => {
 			await window.getByRole('button', { name: 'Next track' }).click();
 			await window.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song B');
 			await window.waitForFunction(() => [...document.querySelectorAll('audio')].some((element) => element.src.startsWith('heddohon-media://audio/') && !element.paused));
-			await window.getByRole('button', { name: 'Pause', exact: true }).click();
+			await window.locator('aside.panel button.play').click();
 			await window.waitForFunction(() => [...document.querySelectorAll('audio')].every((element) => element.paused));
 
 			await row.getByRole('button', { name: 'Remove' }).click();
