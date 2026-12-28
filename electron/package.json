@@ -23,7 +23,7 @@
 		"test": "node --test \"test/*.test.mjs\""
 	},
 	"dependencies": {
-		"js-yaml": "^5.6.0"
+		"js-yaml": "^5.6.1"
 	},
 	"devDependencies": {
 		"electron": "^45.8.2",
