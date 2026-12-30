@@ -62,6 +62,7 @@ import type {
 } from '#lib/types.ts';
 import { randomUUID } from 'node:crypto';
 import { APP_VERSION } from '../version';
+import { zipStream, type ZipStreamEntry } from '../zipstream';
 
 const CLIENT = 'Heddohon';
 // From `package.json`. As a literal it had to be bumped by hand each release.
@@ -681,6 +682,124 @@ const quickConnect: QuickConnect = {
 	}
 };
 
+async function accountRights(cred: StoredCredential) {
+	const user = await call<{ Policy?: Record<string, unknown> }>(cred, `/Users/${seg(creds(cred).userId)}`);
+	const policy = user?.Policy ?? {};
+	const flag = (name: string) => (typeof policy[name] === 'boolean' ? (policy[name] as boolean) : null);
+	return {
+		admin: flag('IsAdministrator'),
+		stream: flag('EnableMediaPlayback'),
+		extra: JELLYFIN_EXTRA_RIGHTS.filter(([right]) => policy[right] === true).map(([, words]) => words)
+	};
+}
+
+async function albumDetailOf(cred: StoredCredential, id: string): Promise<AlbumDetail> {
+	const { userId } = creds(cred);
+	const album = await itemOf(cred, id, 'MusicAlbum');
+	const tracks = await call<ItemsResponse>(cred, '/Items', {
+		userId,
+		ParentId: id,
+		IncludeItemTypes: 'Audio',
+		Recursive: 'true',
+		Fields: SONG_FIELDS,
+		SortBy: 'ParentIndexNumber,IndexNumber,SortName',
+		SortOrder: 'Ascending'
+	});
+	return { ...toAlbum(album), songs: toSongs(tracks.Items ?? []) };
+}
+
+async function streamOf(
+	cred: StoredCredential,
+	songId: string,
+	req: StreamRequest,
+	transcode?: { codec: 'mp3' | 'opus' | 'aac'; bitrateKbps: number } | null
+): Promise<UpstreamResponse> {
+	// `static=true` asks Jellyfin for the file on disk: no remuxing,
+	// transcoding or sample-rate conversion.
+	//
+	// Transcoding goes through `/universal`, which takes a codec and a
+	// ceiling and is what Jellyfin's own clients use. `stream` with
+	// `static=false` expects a profile negotiated through PlaybackInfo first.
+	// The container is named with the codec: left to Jellyfin, the pairing it
+	// picks is not always one a browser plays.
+	const { userId, deviceId } = creds(cred);
+	const url = transcode
+		? upstreamUrl(base(), `/Audio/${seg(songId)}/universal`, {
+				UserId: userId,
+				DeviceId: deviceId,
+				AudioCodec: transcode.codec,
+				Container: TRANSCODE_CONTAINERS[transcode.codec],
+				TranscodingContainer: TRANSCODE_CONTAINERS[transcode.codec],
+				TranscodingProtocol: 'http',
+				MaxStreamingBitrate: transcode.bitrateKbps * 1000
+			})
+		: upstreamUrl(base(), `/Audio/${seg(songId)}/stream`, {
+				static: 'true'
+			});
+	const response = await upstreamFetch(url, {
+		method: req.method ?? 'GET',
+		headers: { ...headersFor(cred), ...forwardRequestHeaders(req) },
+		signal: req.signal
+	});
+	return { status: response.status, headers: response.headers, body: response.body };
+}
+
+/**
+ * A name inside an album ZIP, cleaned as `attachment` cleans a download's
+ * name: path separators, the characters Windows refuses, quotes and control
+ * characters go, and a long one is cut. `fallback` stands in for nothing left.
+ */
+function zipPart(value: string, fallback: string): string {
+	return value.replace(/[\\/:*?"<>|\p{C}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 150) || fallback;
+}
+
+/**
+ * The album's files as ZIP entries, in the album's own order. Jellyfin's
+ * `/Items/{id}/Download` sends one file (`PhysicalFile`), not an archive, so
+ * the archive is stored here from each track's original stream. Names are a
+ * folder for the album and a numbered track inside it, with a suffix when two
+ * tracks clean down to the same name.
+ */
+function albumArchiveEntries(cred: StoredCredential, album: AlbumDetail, signal?: AbortSignal): ZipStreamEntry[] {
+	const folder = zipPart([album.artist, album.name].filter(Boolean).join(' - ') || album.name, 'Album');
+	const used = new Map<string, number>();
+	return album.songs.map((song) => {
+		const ext = /^[a-z0-9]{1,5}$/.test((song.quality.format ?? '').toLowerCase())
+			? (song.quality.format ?? '').toLowerCase()
+			: 'audio';
+		const disc = song.disc && song.disc > 1 ? `${song.disc}-` : '';
+		const number = song.track ? `${String(song.track).padStart(2, '0')} ` : '';
+		const title = zipPart(song.title, 'Track');
+		let name = `${folder}/${disc}${number}${title}.${ext}`;
+		const count = used.get(name) ?? 0;
+		used.set(name, count + 1);
+		if (count > 0) name = `${folder}/${disc}${number}${title} (${count + 1}).${ext}`;
+		return {
+			name,
+			open: async () => {
+				const response = await streamOf(cred, song.id, { method: 'GET', signal }, null);
+				if (response.status === 401) {
+					await response.body?.cancel().catch(() => undefined);
+					throw new UpstreamError('The Jellyfin session has expired. Please sign in again.', 401, 'auth');
+				}
+				if (response.status === 403) {
+					await response.body?.cancel().catch(() => undefined);
+					throw new UpstreamError('Not allowed', 403, 'forbidden');
+				}
+				if (response.status === 404) {
+					await response.body?.cancel().catch(() => undefined);
+					throw new UpstreamError('Not found', 404, 'not_found');
+				}
+				if (response.status < 200 || response.status >= 300) {
+					await response.body?.cancel().catch(() => undefined);
+					throw new UpstreamError(`Jellyfin returned HTTP ${response.status}`, 502);
+				}
+				return response.body;
+			}
+		};
+	});
+}
+
 export const jellyfinBackend: MediaBackend = {
 	kind: 'jellyfin',
 
@@ -729,16 +848,7 @@ export const jellyfinBackend: MediaBackend = {
 		}
 	},
 
-	async accountRights(cred) {
-		const user = await call<{ Policy?: Record<string, unknown> }>(cred, `/Users/${seg(creds(cred).userId)}`);
-		const policy = user?.Policy ?? {};
-		const flag = (name: string) => (typeof policy[name] === 'boolean' ? (policy[name] as boolean) : null);
-		return {
-			admin: flag('IsAdministrator'),
-			stream: flag('EnableMediaPlayback'),
-			extra: JELLYFIN_EXTRA_RIGHTS.filter(([right]) => policy[right] === true).map(([, words]) => words)
-		};
-	},
+	accountRights,
 
 	async getAlbums(cred, query) {
 		const { userId } = creds(cred);
@@ -840,20 +950,7 @@ export const jellyfinBackend: MediaBackend = {
 		return seed ? [toSong(seed), ...songs.filter((song) => song.id !== seed.Id)] : songs;
 	},
 
-	async getAlbum(cred, id): Promise<AlbumDetail> {
-		const { userId } = creds(cred);
-		const album = await itemOf(cred, id, 'MusicAlbum');
-		const tracks = await call<ItemsResponse>(cred, '/Items', {
-			userId,
-			ParentId: id,
-			IncludeItemTypes: 'Audio',
-			Recursive: 'true',
-			Fields: SONG_FIELDS,
-			SortBy: 'ParentIndexNumber,IndexNumber,SortName',
-			SortOrder: 'Ascending'
-		});
-		return { ...toAlbum(album), songs: toSongs(tracks.Items ?? []) };
-	},
+	getAlbum: albumDetailOf,
 
 	/**
 	 * Every album artist, from two `/Items` queries instead of
@@ -1408,34 +1505,31 @@ export const jellyfinBackend: MediaBackend = {
 	},
 
 	async openStream(cred, songId, req: StreamRequest, transcode): Promise<UpstreamResponse> {
-		// `static=true` asks Jellyfin for the file on disk: no remuxing,
-		// transcoding or sample-rate conversion.
-		//
-		// Transcoding goes through `/universal`, which takes a codec and a
-		// ceiling and is what Jellyfin's own clients use. `stream` with
-		// `static=false` expects a profile negotiated through PlaybackInfo first.
-		// The container is named with the codec: left to Jellyfin, the pairing it
-		// picks is not always one a browser plays.
-		const { userId, deviceId } = creds(cred);
-		const url = transcode
-			? upstreamUrl(base(), `/Audio/${seg(songId)}/universal`, {
-					UserId: userId,
-					DeviceId: deviceId,
-					AudioCodec: transcode.codec,
-					Container: TRANSCODE_CONTAINERS[transcode.codec],
-					TranscodingContainer: TRANSCODE_CONTAINERS[transcode.codec],
-					TranscodingProtocol: 'http',
-					MaxStreamingBitrate: transcode.bitrateKbps * 1000
-				})
-			: upstreamUrl(base(), `/Audio/${seg(songId)}/stream`, {
-					static: 'true'
-				});
-		const response = await upstreamFetch(url, {
-			method: req.method ?? 'GET',
-			headers: { ...headersFor(cred), ...forwardRequestHeaders(req) },
-			signal: req.signal
-		});
-		return { status: response.status, headers: response.headers, body: response.body };
+		return streamOf(cred, songId, req, transcode);
+	},
+
+	async openAlbumArchive(cred, albumId, req: StreamRequest): Promise<UpstreamResponse> {
+		/*
+		 * Jellyfin's own download endpoint sends one file, not an album archive:
+		 * `GetDownload` returns `PhysicalFile(item.Path)` and `MusicAlbum` has
+		 * `CanDownload()` false. So the ZIP is made here from each track's
+		 * original stream, stored and relayed as it is read. The account's
+		 * `EnableContentDownloading` permission is checked here as Navidrome's
+		 * `downloadRole` is by its `download` call.
+		 */
+		const rights = await accountRights(cred);
+		// A server that does not say is let through, as `downloads.ts` offers its
+		// button; one that answers a policy must allow downloading.
+		if ((rights.admin !== null || rights.stream !== null) && !rights.extra.includes('download')) {
+			throw new UpstreamError('Not allowed', 403, 'forbidden');
+		}
+		const album = await albumDetailOf(cred, albumId);
+		const headers = new Headers({ 'content-type': 'application/zip' });
+		return {
+			status: 200,
+			headers,
+			body: req.method === 'HEAD' ? null : zipStream(albumArchiveEntries(cred, album, req.signal))
+		};
 	},
 
 	async openCover(cred, coverId, size, req): Promise<UpstreamResponse> {

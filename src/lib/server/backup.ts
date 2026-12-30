@@ -17,7 +17,9 @@
  *
  * The copy is written to a directory of its own in the data directory, read
  * into memory, and removed. One runs at a time. A database past 512MB is
- * refused: the archive is built in memory.
+ * refused: the archive is built in memory. The same archive is kept under
+ * `HEDDOHON_DATA_DIR/backups` when scheduled backups are on
+ * (`backup-schedule.ts`).
  */
 import Database from 'better-sqlite3';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
@@ -92,7 +94,7 @@ function count(file: string): Record<string, number> {
 	}
 }
 
-export async function makeBackup(): Promise<Backup> {
+export async function makeBackup(at: Date = new Date()): Promise<Backup> {
 	if (running) throw new BackupBusyError('A backup is being made.');
 	running = true;
 	const dataDir = config().dataDir;
@@ -111,7 +113,7 @@ export async function makeBackup(): Promise<Backup> {
 			throw new BackupTooLargeError('The database is larger than 512MB, which this does not pack.');
 		}
 		const tables = count(file);
-		const made = new Date();
+		const made = at;
 		const madeAt = made.toISOString();
 		const manifest = {
 			app: 'heddohon',

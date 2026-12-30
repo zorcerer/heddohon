@@ -1214,10 +1214,10 @@ describe('Back in a window without one', () => {
 });
 
 describe('an album as a ZIP', () => {
-	const signedInAs = async (username, password, viewport) => {
+	const signedInAs = async (username, password, viewport, backend = 'subsonic') => {
 		const context = await browser.newContext({ viewport, acceptDownloads: true });
 		const answer = await context.request.post(`${app.url}/login`, {
-			form: { username, password, backend: 'subsonic', next: '/' },
+			form: { username, password, backend, next: '/' },
 			headers: { origin: app.url, accept: 'text/html' },
 			maxRedirects: 0
 		});
@@ -1239,6 +1239,20 @@ describe('an album as a ZIP', () => {
 			const download = await arriving;
 			assert.equal(download.suggestedFilename(), 'Artist 0005 - Album 5.zip');
 			assert.equal(page.url(), app.url + '/albums/al5', 'the download left the page');
+		} finally {
+			await context.close();
+		}
+	});
+
+
+	test('is offered on Jellyfin for an album the account may download', async () => {
+		const context = await signedInAs('jfuser', 'jfpass', { width: 1440, height: 900 }, 'jellyfin');
+		try {
+			const page = await context.newPage();
+			await page.goto(app.url + '/albums/b1', { waitUntil: 'networkidle' });
+			const link = page.getByRole('link', { name: 'Download ZIP' });
+			await link.waitFor();
+			assert.equal(await link.getAttribute('href'), '/api/download/album/b1');
 		} finally {
 			await context.close();
 		}

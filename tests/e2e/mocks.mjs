@@ -980,6 +980,12 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 	];
 	const root = { Id: 'root', Name: 'Media Folders', Type: 'UserRootFolder', IsFolder: true };
 	const folderB = { Id: 'fb', Name: 'Artist B', Type: 'Folder', IsFolder: true };
+	const media = {
+		Container: 'flac',
+		Size: 1024,
+		Bitrate: 1_000_000,
+		MediaStreams: [{ Type: 'Audio', Codec: 'flac', BitDepth: 16, SampleRate: 44100, Channels: 2, BitRate: 1_000_000 }]
+	};
 	const tracks = [1, 2, 3].map((n) => ({
 		Id: `t${n}`,
 		Name: `Track ${n}`,
@@ -989,7 +995,8 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 		AlbumArtist: 'Artist B',
 		ArtistItems: [{ Id: 'a2', Name: 'Artist B' }],
 		RunTimeTicks: 1_800_000_000,
-		IndexNumber: n
+		IndexNumber: n,
+		MediaSources: [media]
 	}));
 	const trackItem = (n) => ({
 		Id: `jt${n}`,
@@ -998,7 +1005,8 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 		Album: 'First',
 		AlbumId: 'b1',
 		ArtistItems: [{ Id: 'a1', Name: 'Artist A' }],
-		RunTimeTicks: 1_800_000_000
+		RunTimeTicks: 1_800_000_000,
+		MediaSources: [media]
 	});
 	/** A two-disc album, for a smart playlist sorted by album descending. */
 	const discTracks = [1, 2, 3, 4].map((n) => ({
@@ -1045,6 +1053,8 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 		quickConnect,
 		quickConnectApproved: false,
 		made: new Map(),
+		/** The account's `EnableContentDownloading` right, as its `Policy` reports it. */
+		downloads: true,
 		/** Changed by tests to simulate a new Jellyfin user under the same name. */
 		userId: 'u1'
 	};
@@ -1133,7 +1143,8 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 		}
 		// An album's tracks, as the album page asks for them.
 		if (url.pathname === '/Items' && types === 'Audio' && url.searchParams.get('ParentId')) {
-			return send({ Items: tracks.filter((track) => track.AlbumId === url.searchParams.get('ParentId')) });
+			const all = [trackItem(1), trackItem(2), trackItem(3), ...tracks, ...(state.multiDisc ? discTracks : [])];
+			return send({ Items: all.filter((track) => track.AlbumId === url.searchParams.get('ParentId')) });
 		}
 		if (url.pathname === '/UserViews') return send({ Items: views });
 		if (url.pathname === '/Items/lib1') return send(views[0]);
@@ -1147,7 +1158,7 @@ export async function startJellyfin({ quickConnect = false } = {}) {
 			const children = { lib1: [folderB], fb: [albums[1]], b2: tracks.map((track) => ({ ...track, IsFolder: false })) };
 			return send({ Items: children[parent] ?? [] });
 		}
-		if (url.pathname === '/Users/u1') return send({ Id: 'u1', Name: 'jfuser', Policy: { IsAdministrator: false } });
+		if (url.pathname === '/Users/u1') return send({ Id: 'u1', Name: 'jfuser', Policy: { IsAdministrator: false, EnableContentDownloading: state.downloads } });
 		if (url.pathname === '/Items' && types === 'MusicArtist') return send({ Items: artists });
 		if (url.pathname === '/Items' && types === 'Audio' && url.searchParams.get('Filters') === 'IsPlayed') {
 			const key = url.searchParams.get('SortBy') === 'PlayCount' ? 'PlayCount' : 'LastPlayedDate';

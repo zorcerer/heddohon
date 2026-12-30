@@ -8,9 +8,10 @@ import { proxyMedia } from '#lib/server/proxy.ts';
 import { attachment } from '#lib/server/attachment.ts';
 
 /**
- * An album as one ZIP, made by the music server (`openAlbumArchive`), relayed
- * as it arrives and never written to disk. Navidrome only: Jellyfin makes no
- * such file, and this answers 404 there.
+ * An album as one ZIP (`openAlbumArchive`), relayed as it arrives and never
+ * written to disk. Navidrome makes the ZIP itself; Jellyfin has no album
+ * archive endpoint, so Heddohon stores one on the fly from each track's
+ * original stream (`zipstream.ts`).
  *
  * The music server decides whether the account may download: a refusal is a
  * 403, and the album page leaves the button out for an account it would
@@ -30,10 +31,7 @@ const handler: RequestHandler = async (event) => {
 	if (id.length === 0 || id.length >= 256) error(404, 'Not found');
 
 	// The name, and a read through the account's own credential before anything is sent.
-	const album = await library(event, (ctx) => {
-		if (!ctx.backend.openAlbumArchive) error(404, 'Not found');
-		return albumDetail(ctx, id);
-	});
+	const album = await library(event, (ctx) => albumDetail(ctx, id));
 
 	const account = session.account.id;
 	if (busy.has(account)) error(429, 'An album is already downloading. Try again when it has finished.');
@@ -48,7 +46,7 @@ const handler: RequestHandler = async (event) => {
 	let response: Response;
 	try {
 		response = await proxyMedia(event, 'archive', (media) =>
-			media.openAlbumArchive!(session.credential, id, { method: event.request.method === 'HEAD' ? 'HEAD' : 'GET', signal: event.request.signal })
+			media.openAlbumArchive(session.credential, id, { method: event.request.method === 'HEAD' ? 'HEAD' : 'GET', signal: event.request.signal })
 		);
 	} catch (err) {
 		release();

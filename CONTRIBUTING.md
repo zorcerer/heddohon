@@ -101,9 +101,11 @@ all, and the wiki's [Configuration](https://github.com/zorcerer/heddohon/wiki/Co
 
 ### Before you open the pull request
 
-A pull request runs `npm run check` in CI and nothing more. The three suites
-run once it is merged into `dev`, and a failure there holds back the `:dev`
-image for everyone, so run them yourself first:
+A pull request runs `npm run check`, the HTTP and curl suites and a browser
+smoke subset (`npm run test:browser:smoke`) in CI. The full browser suite, the
+ffmpeg checks and the container entrypoint run once it is merged into `dev`,
+and a failure there holds back the `:dev` image for everyone, so run them
+yourself first:
 
 ```bash
 npm run check          # type check; zero errors and zero warnings
@@ -111,6 +113,7 @@ npm run build
 npm run test:e2e       # HTTP suite against mock music servers
 npx playwright install chromium
 npm run test:browser   # browser suite in Chromium
+npm run test:browser:smoke  # the four [smoke] checks CI runs on a pull request
 tests/e2e/run.sh       # curl suite; needs curl and jq
 ```
 

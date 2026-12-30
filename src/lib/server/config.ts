@@ -63,6 +63,10 @@ export interface AppConfig {
 	upstreamTimeoutMs: number;
 	/** Disk budget for the cover cache, in bytes. Zero switches it off. */
 	coverCacheBytes: number;
+	/** Hours between scheduled backups in `HEDDOHON_BACKUP_HOURS`; zero is off. */
+	backupHours: number;
+	/** How many scheduled backups are kept by `HEDDOHON_BACKUP_KEEP`. */
+	backupKeep: number;
 	upstreams: UpstreamConfig[];
 	/**
 	 * The addresses this deployment is opened at, as saved by the setup or an
@@ -645,6 +649,9 @@ function build(): AppConfig {
 		upstreamTimeoutMs: intEnv('HEDDOHON_UPSTREAM_TIMEOUT_MS', 20_000, 1_000, 120_000),
 		// Megabytes in, bytes out. 0 switches the cache off.
 		coverCacheBytes: intEnv('HEDDOHON_COVER_CACHE_MB', 512, 0, 65_536) * 1024 * 1024,
+		// Scheduled database backups under HEDDOHON_DATA_DIR/backups; off unless asked.
+		backupHours: intEnv('HEDDOHON_BACKUP_HOURS', 0, 0, 8760),
+		backupKeep: intEnv('HEDDOHON_BACKUP_KEEP', 7, 1, 1000),
 		upstreams,
 		origins: savedOrigins(),
 		appName: env('HEDDOHON_APP_NAME') ?? 'Heddohon',
@@ -822,6 +829,8 @@ export function config(): AppConfig {
 			cookieSecure: 'auto',
 			upstreamTimeoutMs: 20_000,
 			coverCacheBytes: 0,
+			backupHours: 0,
+			backupKeep: 7,
 			upstreams: [],
 			origins: [],
 			appName: 'Heddohon',

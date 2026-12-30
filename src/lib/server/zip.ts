@@ -26,14 +26,17 @@ const CRC_TABLE = (() => {
 	return table;
 })();
 
-function checksum(data: Uint8Array): number {
-	let crc = 0xffffffff;
+export function crc32Update(crc: number, data: Uint8Array): number {
 	for (let i = 0; i < data.length; i++) crc = CRC_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
-	return (crc ^ 0xffffffff) >>> 0;
+	return crc >>> 0;
+}
+
+function checksum(data: Uint8Array): number {
+	return (crc32Update(0xffffffff, data) ^ 0xffffffff) >>> 0;
 }
 
 /** A time as MS-DOS keeps it, in UTC: two seconds to a unit, years from 1980. */
-function dosTime(at: Date): { time: number; date: number } {
+export function dosTime(at: Date): { time: number; date: number } {
 	return {
 		time: (at.getUTCHours() << 11) | (at.getUTCMinutes() << 5) | (at.getUTCSeconds() >> 1),
 		date: ((Math.max(1980, at.getUTCFullYear()) - 1980) << 9) | ((at.getUTCMonth() + 1) << 5) | at.getUTCDate()

@@ -11,13 +11,19 @@
 # which needs the curl and jq the runner image ships with) and the browser
 # suite (`test:browser`) in Chromium. It takes about 12 minutes, and runs on a
 # merge: a push to `dev` or `release`, unless the push changes only text no
-# suite reads (`changes`, below). The browser suite is nine files that
-# `node --test` runs side by side, a process each. It does not run for a pull request or
-# for a push to any other branch. Until 2026-10-13 it ran for both, so each
-# commit pushed to a pull request ran it twice. A branch is tested before it
-# is merged by running the three suites where it was written, or by starting
-# this workflow on it by hand (Actions, check, Run workflow), which runs both
-# jobs. The image itself is built by the release workflow in
+# suite reads (`changes`, below). The browser suite is fourteen files that
+# `node --test` runs side by side, a process each.
+#
+# `test-pr` runs the same HTTP and curl suites and the browser smoke subset
+# (`test:browser:smoke`) on every pull request, so a regression shows on the
+# pull request before it reaches `dev`. It skips the ffmpeg build, entrypoint
+# and browser checks that need ffmpeg; `test` runs them all after the merge.
+# Locally on 2026-12-30 the steps `test-pr` runs took 2m50s (build 20s, HTTP
+# suite 2m4s, curl suite 2s, smoke 21s); on a 4-core runner allow about
+# 4 minutes, within the job's 15. A branch can be tested before it is merged
+# by running the three suites where it was written, or by starting this
+# workflow on it by hand (Actions, check, Run workflow), which runs all of
+# them. The image itself is built by the release workflow in
 # zorcerer/heddohon, which calls this one and publishes only once both pass.
 name: check
 
@@ -59,13 +65,14 @@ jobs:
       # severity is printed and does not fail the job.
       - run: npm audit --omit=dev --audit-level=high
 
-  # Whether a push changes anything the suites could notice. One that touches
-  # only Markdown, `docs/`, the licence or the issue templates does not, and
-  # `test` is skipped for it (decided 2026-11-15). Anything else, or a diff
-  # that cannot be read, runs it. A skipped job does not fail the run, so the
-  # dev image still builds (`dev-image.yml` reads the run's conclusion).
+  # Whether a push or pull request changes anything the suites could notice.
+  # One that touches only Markdown, `docs/`, the licence or the issue templates
+  # does not, and the suite jobs are skipped for it (decided 2026-11-15).
+  # Anything else, or a diff that cannot be read, runs them. A skipped job does
+  # not fail the run, so the dev image still builds (`dev-image.yml` reads the
+  # run's conclusion).
   changes:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -77,9 +84,13 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
+          EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if ! files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA"); then
+          base="$BEFORE"
+          if [ "$EVENT" = pull_request ]; then base="$PR_BASE"; fi
+          if ! files=$(git diff --name-only "$base" "$GITHUB_SHA"); then
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -90,6 +101,42 @@ jobs:
             echo "::notice::Only text no suite reads changed; the suites are skipped."
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
+
+  test-pr:
+    # On a pull request whose diff changes code; a documentation-only change
+    # skips it. The HTTP and curl suites and the tagged browser smoke subset
+    # (`[smoke]` in the test names), with the browser cached between runs.
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npm run build
+
+      - run: npm run test:e2e
+
+      - run: tests/e2e/run.sh
+
+      # Playwright's Chromium is keyed by the lock file, so an unchanged
+      # dependency set restores it instead of downloading it again.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
+
+      - run: npx playwright install chromium
+
+      - run: npm run test:browser:smoke
 
   test:
     # On a merge, a release and a run started by hand. Not for a pull request,
