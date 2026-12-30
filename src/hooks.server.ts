@@ -1,4 +1,5 @@
 import { startAnalysisJob, stopAnalysisJob } from '#lib/server/analysis/job.ts';
+import { startBackupSchedule, stopBackupSchedule } from '#lib/server/backup-schedule.ts';
 import { isRedirect, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { building, version } from '$app/env';
@@ -196,6 +197,7 @@ function announce(): void {
 			logFiles: logKeepDays() > 0 ? `${logKeepDays()}d` : 'off',
 			data: cfg.dataDir,
 			covers: cfg.coverCacheBytes > 0 ? `${Math.round(cfg.coverCacheBytes / 1024 / 1024)}MB` : 'off',
+			backup: cfg.backupHours > 0 ? `${cfg.backupHours}h keep ${cfg.backupKeep}` : 'off',
 			sharing: cfg.sharing ? 'on' : 'off',
 			remoteControl: cfg.remoteControl ? 'on' : 'off',
 			listeners: cfg.listeners && cfg.remoteControl ? 'on' : 'off',
@@ -233,6 +235,8 @@ export const init: ServerInit = () => {
 	exitOnShutdown();
 	// Rests a minute at a time while sound analysis is off; see `analysis/job.ts`.
 	startAnalysisJob();
+	// Off unless HEDDOHON_BACKUP_HOURS is set; see `backup-schedule.ts`.
+	startBackupSchedule();
 };
 
 /**
@@ -251,6 +255,7 @@ function exitOnShutdown() {
 	process.once('sveltekit:shutdown' as 'exit', () => {
 		void stopAnalysisJob()
 			.catch((err) => log.error('analysis-stop-failed', { detail: reason(err) }))
+			.then(() => stopBackupSchedule())
 			.then(() => closeStore())
 			.catch((err) => log.error('database-close-failed', { detail: reason(err) }))
 			.then(() => flushLogFile())

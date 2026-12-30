@@ -25,6 +25,8 @@ still lands on it. Each one opens that section in the wiki.
 
 ## [Cover cache](https://github.com/zorcerer/heddohon/wiki/Configuration#cover-cache)
 
+## [Scheduled backups](https://github.com/zorcerer/heddohon/wiki/Configuration#scheduled-backups)
+
 ## [Colour schemes from files](https://github.com/zorcerer/heddohon/wiki/Configuration#colour-schemes-from-files)
 
 ### [Colouring Liquid or Paper](https://github.com/zorcerer/heddohon/wiki/Configuration#colouring-liquid-or-paper)

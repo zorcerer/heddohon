@@ -804,7 +804,7 @@ describe('on a phone', () => {
 			assert.deepEqual(problems, []);
 		});
 
-		test('the sheet closes when pulled down, and springs back from a short pull', async () => {
+		test('the sheet closes when pulled down, and springs back from a short pull [smoke]', async () => {
 			const { page, problems } = await phonePage('/');
 			try {
 				await playAlbum(page, 14);
@@ -823,7 +823,17 @@ describe('on a phone', () => {
 				const top = await page.locator('aside.panel').evaluate((el) => el.getBoundingClientRect().top);
 				assert.equal(top, 12, 'the sheet did not go back up');
 
-				// Pulled down, the dock is in place behind the sheet, not hidden until it leaves.
+				// Pulled down, the dock is in place behind the sheet, not hidden until it leaves,
+				// and the sheet stays one piece: no opacity over the stage or chrome, its
+				// artwork keeps its fade mask and layout box while the wrapper translates,
+				// and the round buttons keep their backdrop blur (#452).
+				const still = await page.evaluate(() => {
+					const panel = document.querySelector('aside.panel');
+					const art = panel.querySelector('.stage .art');
+					const style = getComputedStyle(art);
+					const box = art.getBoundingClientRect();
+					return { mask: style.maskImage || style.webkitMaskImage, width: box.width, height: box.height };
+				});
 				const grab = page.locator('aside.panel .grabber');
 				const box = await grab.boundingBox();
 				await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -836,17 +846,41 @@ describe('on a phone', () => {
 					const dock = document.querySelector('.phone-dock');
 					const style = getComputedStyle(dock);
 					const text = dock.querySelector('.text');
+					const panel = document.querySelector('aside.panel');
+					const art = panel.querySelector('.stage .art');
+					const artStyle = getComputedStyle(art);
+					const artBox = art.getBoundingClientRect();
+					const round = panel.querySelector('.rounds button.round');
+					const wrapper = document.querySelector('.app > .player');
 					return {
 						covered: dock.classList.contains('covered'),
 						opacity: style.opacity,
 						visibility: style.visibility,
-						textWidth: text?.getBoundingClientRect().width ?? 0
+						textWidth: text?.getBoundingClientRect().width ?? 0,
+						stage: getComputedStyle(panel.querySelector('.stage')).opacity,
+						chrome: getComputedStyle(panel.querySelector('.chrome')).opacity,
+						mask: artStyle.maskImage || artStyle.webkitMaskImage,
+						artWidth: artBox.width,
+						artHeight: artBox.height,
+						translate: getComputedStyle(wrapper).translate,
+						blur: round ? getComputedStyle(round).backdropFilter || getComputedStyle(round).webkitBackdropFilter : 'none'
 					};
 				});
 				assert.equal(during.covered, false, 'the dock stays covered while the sheet is pulled down');
 				assert.equal(during.visibility, 'visible', 'the dock is hidden while the sheet is pulled down');
 				assert.equal(during.opacity, '1', 'the dock fades in only after the sheet leaves');
 				assert.ok(during.textWidth > 0, 'the dock text has no width while the sheet is pulled down');
+				assert.equal(during.stage, '1', 'the stage was faded during the pull');
+				assert.equal(during.chrome, '1', 'the chrome was faded during the pull');
+				assert.match(during.blur, /blur\(/, 'the round buttons lost their backdrop blur during the pull');
+				assert.equal(during.mask, still.mask, 'the artwork lost its fade mask during the pull');
+				assert.match(during.mask, /linear-gradient/, 'the artwork has no fade mask');
+				assert.deepEqual(
+					[during.artWidth, during.artHeight],
+					[still.width, still.height],
+					'the artwork box was resized during the pull'
+				);
+				assert.notEqual(during.translate, 'none', 'the sheet was not carried by translate');
 				await page.mouse.up();
 				await page.waitForTimeout(600);
 

@@ -20,7 +20,7 @@ describe('the policy', () => {
 	 * inline `onerror`, a `data:` audio sample) does not work. Each of those
 	 * shipped once. An empty console on every page catches the next one.
 	 */
-	test('no page logs an error', async () => {
+	test('no page logs an error [smoke]', async () => {
 		const { page, problems } = await watchedPage();
 		const paths = [
 			'/',

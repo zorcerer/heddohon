@@ -810,6 +810,13 @@ server runs on, a `backup.json` with the row count of each table, and a
 - **A consistent copy.** On SQLite it is SQLite's online backup, which
   includes what is still in `heddohon.db-wal`. On PostgreSQL every table is
   read in one REPEATABLE READ transaction.
+- **Scheduled copies.** With `HEDDOHON_BACKUP_HOURS` set above zero the server
+  makes the same archive on a schedule and keeps `HEDDOHON_BACKUP_KEEP` of
+  them, newest first, in `HEDDOHON_DATA_DIR/backups`. The directory is mode
+  0700 and each archive mode 0600, written to a temporary file and renamed;
+  only names matching `heddohon-backup-<time>.zip` are rotated. The newest
+  archive's timestamp decides when the next is due. They hold the same rows,
+  and the same secret is needed to open them, as a manual backup.
 
 Restoring is putting `heddohon.db` in the data directory with the same
 `HEDDOHON_SECRET`. A test restores an archive into an empty data directory,
@@ -1886,17 +1893,27 @@ to 5 lowercase letters or digits. It is sent twice, as ASCII and as RFC 6266's
 UTF-8 form. `HEDDOHON_DOWNLOADS=false` removes the route and the link; it is
 not copy protection, since a signed-in browser is sent the file to play it.
 
-`/api/download/album/<id>` sends an album as one ZIP, on Navidrome only
-(decided 2026-12-07; Jellyfin makes no such file and the route answers 404
-there). It is the one response the proxy relays that is neither audio nor an
-image.
+`/api/download/album/<id>` sends an album as one ZIP, on Navidrome and
+Jellyfin (decided 2026-12-07 for Navidrome; Jellyfin's own endpoint sends one
+file, so its archive is stored here on 2026-12-30). It is the one response
+the proxy relays that is neither audio nor an image.
 
-- **Made by the music server.** Navidrome's `download` builds the ZIP of the
-  original files and decides whether the account may have it: with
-  downloads switched off there (`ND_ENABLEDOWNLOADS=false`) it answers its
-  error 50, which is a 403 here, and its error envelope is never relayed as
-  a file. The album page offers the button only to an account whose
-  `downloadRole` is set, read with `getUser` at most once in 30 seconds.
+- **Navidrome makes it.** `download` builds the ZIP of the original files and
+  decides whether the account may have it: with downloads switched off there
+  (`ND_ENABLEDOWNLOADS=false`) it answers its error 50, which is a 403 here,
+  and its error envelope is never relayed as a file. The album page offers the
+  button only to an account whose `downloadRole` is set, read with `getUser`
+  at most once in 30 seconds.
+- **Jellyfin's is stored here.** Its `/Items/{id}/Download` returns one
+  `PhysicalFile` and a `MusicAlbum` may not be downloaded by it, so after
+  checking the account's `EnableContentDownloading` policy (403 otherwise)
+  Heddohon opens each track's original stream through the account's own
+  credential and writes a stored (uncompressed) ZIP as it reads
+  (`zipstream.ts`). Only one upstream stream is open at a time and no file is
+  held in memory; the CRC and sizes go in each entry's data descriptor. Names
+  are cleaned as a download's filename is, under a folder named for the
+  album, with a suffix for duplicate track names. The archive is capped at
+  4GB and 65535 entries by the 32-bit format `zip.ts` uses.
 - **One type, as an attachment.** Only `application/zip` exactly is relayed,
   with `Content-Disposition: attachment` and a name from the album's artist
   and title, cleaned as a song's is; anything else is a 502. The sandbox
@@ -1908,7 +1925,8 @@ image.
   stream, and ends when the session does.
 - **Read first.** The album is read through the account's own credential
   before anything is asked of the download, so an id it cannot read is a
-  404.
+  404. A stream that fails while a Jellyfin archive is being written aborts
+  the download rather than sending a short or wrong file.
 
 ### Cover cache
 

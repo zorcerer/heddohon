@@ -561,7 +561,7 @@ describe('the libraries an account browses', () => {
 });
 
 describe('the settings tabs', () => {
-	test('are a list down the side on a wide page and a row across a phone', async () => {
+	test('are a list down the side on a wide page and a row across a phone [smoke]', async () => {
 		for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
 			const wide = viewport.width > 1000;
 			const visit = await browser.newContext({ viewport, isMobile: !wide, hasTouch: !wide });

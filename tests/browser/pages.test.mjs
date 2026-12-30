@@ -1528,7 +1528,7 @@ describe('the featured release', () => {
 });
 
 describe('track rows', () => {
-	test('a double press on a row\'s heart does not play that row', async (t) => {
+	test('a double press on a row\'s heart does not play that row [smoke]', async (t) => {
 		playable(t);
 		const { page, problems } = await watchedPage();
 		try {

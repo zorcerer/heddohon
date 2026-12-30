@@ -412,10 +412,12 @@ export interface MediaBackend {
 	): Promise<UpstreamResponse>;
 	openCover(cred: StoredCredential, coverId: string, size: number, req: StreamRequest): Promise<UpstreamResponse>;
 	/**
-	 * An album as one ZIP of its original files, made by the music server,
-	 * with `content-type: application/zip`. A refusal (downloads switched off
-	 * there) throws an `UpstreamError` of kind `forbidden`. Absent where the
-	 * server makes no such file: Jellyfin.
+	 * An album as one ZIP of its original files, with
+	 * `content-type: application/zip`. A refusal (downloads switched off
+	 * there) throws an `UpstreamError` of kind `forbidden`. Navidrome makes
+	 * the ZIP itself through its `download` call; Jellyfin has no album
+	 * archive, so its adapter stores one on the fly (`zipstream.ts`) from each
+	 * track's original stream after checking `EnableContentDownloading`.
 	 */
-	openAlbumArchive?(cred: StoredCredential, albumId: string, req: StreamRequest): Promise<UpstreamResponse>;
+	openAlbumArchive(cred: StoredCredential, albumId: string, req: StreamRequest): Promise<UpstreamResponse>;
 }

@@ -3152,12 +3152,96 @@ describe('album downloads', () => {
 		}
 	});
 
-	test('Jellyfin makes no album ZIP, so the route is not there', async () => {
+	/** Opens a stored (uncompressed) ZIP, checking each local header and data descriptor. */
+	function unzipStored(bytes) {
+		const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+		assert.ok(end >= 0, 'the archive has no end record');
+		const count = bytes.readUInt16LE(end + 10);
+		let at = bytes.readUInt32LE(end + 16);
+		const files = new Map();
+		for (let i = 0; i < count; i++) {
+			assert.equal(bytes.readUInt32LE(at), 0x02014b50, 'not a directory entry');
+			const flags = bytes.readUInt16LE(at + 8);
+			const method = bytes.readUInt16LE(at + 10);
+			const crc = bytes.readUInt32LE(at + 16);
+			const packed = bytes.readUInt32LE(at + 20);
+			const size = bytes.readUInt32LE(at + 24);
+			const nameLength = bytes.readUInt16LE(at + 28);
+			const local = bytes.readUInt32LE(at + 42);
+			const name = bytes.toString('utf8', at + 46, at + 46 + nameLength);
+			assert.equal(bytes.readUInt32LE(local), 0x04034b50, 'not a file header');
+			assert.equal(bytes.readUInt16LE(local + 6), flags);
+			assert.equal(bytes.readUInt16LE(local + 8), method);
+			assert.equal(method, 0, `${name} is compressed`);
+			assert.equal(flags & 0x0008, 0x0008, `${name} has no data descriptor flag`);
+			assert.equal(packed, size, `${name} is not stored`);
+			const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+			const data = bytes.subarray(start, start + size);
+			assert.equal(crc32(data), crc, `${name} does not match its checksum`);
+			const descriptor = start + size;
+			assert.equal(bytes.readUInt32LE(descriptor), 0x08074b50, `${name} has no data descriptor`);
+			assert.equal(bytes.readUInt32LE(descriptor + 4), crc);
+			assert.equal(bytes.readUInt32LE(descriptor + 8), size);
+			assert.equal(bytes.readUInt32LE(descriptor + 12), size);
+			files.set(name, data);
+			at += 46 + nameLength + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+		}
+		return files;
+	}
+
+	test('Jellyfin makes an album ZIP from its original streams, as an attachment named after it', async () => {
 		const client = new Client(app.url);
-		await client.signIn({ username: 'jfuser', password: 'jfpass', backend: 'jellyfin' });
-		const { albums } = await (await client.request('/api/search?q=Album')).json();
-		assert.ok(albums?.length > 0, 'the Jellyfin mock found no album to ask for');
-		assert.equal((await client.request(`/api/download/album/${encodeURIComponent(albums[0].id)}`)).status, 404);
+		assert.equal((await client.signIn({ username: 'jfuser', password: 'jfpass', backend: 'jellyfin' })).status, 303);
+		jellyfin.state.onStream = (path, _req, res) => {
+			const id = /^\/Audio\/([^/]+)\/stream$/.exec(path)?.[1];
+			if (!id) return false;
+			res.setHeader('content-type', 'audio/flac');
+			res.end(Buffer.from(`original:${id}`));
+			return true;
+		};
+		try {
+			const response = await client.request('/api/download/album/b1');
+			assert.equal(response.status, 200, explain('Jellyfin album download failed'));
+			assert.equal(response.headers.get('content-type'), 'application/zip');
+			assert.equal(
+				response.headers.get('content-disposition'),
+				`attachment; filename="Artist A - First.zip"; filename*=UTF-8''Artist%20A%20-%20First.zip`
+			);
+			assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+			assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+			assert.equal(response.headers.get('cache-control'), 'private, no-store');
+			assert.equal(response.headers.get('accept-ranges'), null);
+			const files = unzipStored(Buffer.from(await response.arrayBuffer()));
+			assert.deepEqual([...files.keys()], [
+				'Artist A - First/Jellyfin Track 1.flac',
+				'Artist A - First/Jellyfin Track 2.flac',
+				'Artist A - First/Jellyfin Track 3.flac'
+			]);
+			for (const [name, data] of files) {
+				const id = /Track (\d+)\.flac$/.exec(name)?.[1];
+				assert.equal(data.toString('utf8'), `original:jt${id}`, `${name} holds another track's bytes`);
+			}
+			const head = await client.request('/api/download/album/b1', { method: 'HEAD' });
+			assert.equal(head.status, 200);
+			assert.equal(head.headers.get('content-type'), 'application/zip');
+		} finally {
+			jellyfin.state.onStream = null;
+		}
+	});
+
+	test('Jellyfin refuses an album ZIP when the account may not download, and for an album it does not have', async () => {
+		const client = new Client(app.url);
+		assert.equal((await client.signIn({ username: 'jfuser', password: 'jfpass', backend: 'jellyfin' })).status, 303);
+		jellyfin.state.downloads = false;
+		try {
+			const response = await client.request('/api/download/album/b1');
+			assert.equal(response.status, 403);
+			assert.equal(response.headers.get('content-disposition'), null);
+			assert.match(await response.text(), /switched off on the music server/);
+		} finally {
+			jellyfin.state.downloads = true;
+		}
+		assert.equal((await client.request('/api/download/album/b9999')).status, 404);
 	});
 });
 
