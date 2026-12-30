@@ -1144,9 +1144,8 @@
 						<Select label="Theme" name="theme" bind:value={settings.theme} onchange={keepScheme} options={THEMES} menuWidth={320} align="right" />
 					</label>
 
-					<!-- Terminal's own four, of which Glitch has the accent. Liquid and
-					     Paper take every colour from the artwork, have no grid, and fade
-					     the player's artwork one way. -->
+					<!-- Terminal's own scheme list. Liquid and Paper have no built-in
+					     schemes, and Glitch stays grey. -->
 					{#if settings.theme === 'terminal'}
 						<label class="row">
 							<span class="label">Colour scheme</span>
@@ -1162,7 +1161,7 @@
 							/>
 						</label>
 					{:else if themeSchemes.length}
-						<!-- Liquid, Paper and Glitch have no schemes of their own: one from a
+						<!-- Liquid and Paper have no schemes of their own: one from a
 						     file (`schemes.ts`) is offered under the theme it colours. -->
 						<label class="row">
 							<span class="label">Colour scheme</span>
@@ -1176,7 +1175,7 @@
 						</label>
 					{/if}
 
-					{#if settings.theme === 'terminal' || settings.theme === 'glitch'}
+					{#if settings.theme === 'terminal'}
 						<label class="row">
 							<span class="label">Accent</span>
 							<Select label="Accent" name="accent" bind:value={settings.accent} options={ACCENTS} menuWidth={320} align="right" />

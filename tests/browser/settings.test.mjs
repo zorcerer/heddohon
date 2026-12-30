@@ -1495,7 +1495,7 @@ describe("the themes' own colours", () => {
 			// The other two set every one of them, over the root's.
 			for (const [theme, base, faint] of [
 				['terminal', '#08090a', '#858c99'],
-				['glitch', '#05060a', '#8795af']
+				['glitch', '#050505', '#949494']
 			]) {
 				await settings({ theme });
 				await page.reload({ waitUntil: 'networkidle' });

@@ -2,8 +2,9 @@
 	/**
 	 * A subtle CRT Warp laid over the whole Glitch interface. It takes no
 	 * pointer events and only adds light, so the TUI beneath stays readable.
-	 * Its field is flat (`waveAmplitude={0}`, `speed={0}`) so only the tube's
-	 * scanlines, shadow mask, curvature, corners and vignette remain.
+	 * Its field is flat (`waveAmplitude={0}`, `speed={0}`) and its colour,
+	 * background and mask are neutral, so only the tube's scanlines,
+	 * curvature, corners and vignette remain, in black and white.
 	 */
 	import { onMount } from 'svelte';
 	import CRTWarp from './bits/CRTWarp.svelte';
@@ -21,9 +22,9 @@
 
 <div class="glitch-overlay" aria-hidden="true">
 	<CRTWarp
-		color="#e8ecff"
-		backgroundColor="#05060a"
-		mask="shadow"
+		color="#ffffff"
+		backgroundColor="#000000"
+		mask="none"
 		speed={0}
 		waveAmplitude={0}
 		levels={5}
@@ -33,7 +34,7 @@
 		scanlineStrength={0.55}
 		scanlineFrequency={240}
 		bloom={1.3}
-		rgbShift={0.004}
+		rgbShift={0}
 		vignette={0.5}
 		corners={0.7}
 		maskStrength={0.55}

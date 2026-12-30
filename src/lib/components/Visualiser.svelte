@@ -15,7 +15,7 @@
 	 *    characters in the mono face, whose rows met with a seam between them
 	 *    and left a column in two empty.
 	 *  - Glitch: square character cells on an even pitch, with an unlit track
-	 *    and a cyan marker above the lit accent columns.
+	 *    and a light grey marker above the lit columns.
 	 *  - Liquid: capsules on an even pitch, fading upwards.
 	 *  - Paper: a spectrum line in ink over a faint wash of the accent.
 	 *
@@ -382,7 +382,7 @@
 
 	:global([data-theme='glitch']) .visualiser {
 		color: var(--accent);
-		text-decoration-color: var(--glitch-magenta);
+		text-decoration-color: var(--glitch-ghost-light);
 		caret-color: var(--bg-active);
 	}
 

@@ -655,8 +655,8 @@
 						pixelSize={2}
 						levels={2}
 						palette="duotone"
-						inkColor="#05060a"
-						paperColor="#e8ecff"
+						inkColor="#000000"
+						paperColor="#ffffff"
 						contrast={1.15}
 						brightness={0}
 						revealRadius={170}

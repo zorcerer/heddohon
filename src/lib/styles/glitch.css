@@ -1,12 +1,13 @@
 /*
- * Glitch: a CRT terminal after midnight.
+ * Glitch: a CRT terminal after midnight, in black and white.
  *
  * A monospace, ASCII-edged interface on a plain terminal ground.
- * Panes are dark translucent glass with square edges and hairline borders;
- * the accent is the artwork's hue or one of six fixed colours from Settings.
+ * Panes are opaque matte with square edges and hairline borders. Every token
+ * is a neutral grey: the artwork's hue, a fixed accent from Settings and a
+ * colour scheme file do not colour it.
  * The player's art is a dithered frame (DitherVeil), the volume control is a
  * waveform (WakeSlider), and album art outside the player is a monochrome
- * halftone print (HalftoneReveal).
+ * halftone print (HalftoneReveal). Pictures are drawn in grey too.
  *
  * Every rule is under `[data-theme='glitch']` so the other themes stand on
  * Liquid and Paper untouched. Tokens are set two selectors deep, as
@@ -14,39 +15,39 @@
  */
 
 :root[data-theme='glitch'] {
-	--bg-base: #05060a;
-	--bg-sunken: #020306;
-	--bg-surface: #070a10;
-	--bg-raised: #0b1019;
-	--bg-hover: #111827;
-	--bg-active: #19243a;
+	--bg-base: #050505;
+	--bg-sunken: #020202;
+	--bg-surface: #080808;
+	--bg-raised: #0d0d0d;
+	--bg-hover: #141414;
+	--bg-active: #1e1e1e;
 
-	--text-strong: #f1f5ff;
-	--text-default: #c6d0e4;
-	--text-muted: #98a5bd;
-	--text-faint: #8795af;
-	--text-strong-raised: #f1f5ff;
-	--text-default-raised: #c6d0e4;
-	--text-muted-raised: #a4b0c8;
-	--text-faint-raised: #a4b0c8;
+	--text-strong: #f5f5f5;
+	--text-default: #d0d0d0;
+	--text-muted: #a6a6a6;
+	--text-faint: #949494;
+	--text-strong-raised: #f5f5f5;
+	--text-default-raised: #d0d0d0;
+	--text-muted-raised: #b0b0b0;
+	--text-faint-raised: #b0b0b0;
 
-	--border-hairline: #1d2940;
-	--border-strong: #3a4f73;
+	--border-hairline: #2e2e2e;
+	--border-strong: #5a5a5a;
 
-	--accent: hsl(var(--art-h) min(calc(var(--art-s) + 55%), 100%) 78%);
-	--accent-strong: hsl(var(--art-h) min(calc(var(--art-s) + 55%), 100%) 87%);
-	--accent-quiet: hsl(var(--art-h) min(calc(var(--art-s) + 30%), 70%) 20%);
+	--accent: #f0f0f0;
+	--accent-strong: #ffffff;
+	--accent-quiet: #383838;
 	--accent-text: var(--accent);
 	--accent-text-raised: var(--accent);
-	--accent-contrast: #05070b;
+	--accent-contrast: #050505;
 	--accent-wash: color-mix(in srgb, var(--accent) 8%, var(--bg-surface));
 	--accent-selected: color-mix(in srgb, var(--accent) 18%, var(--bg-raised));
-	--led: #7beaff;
+	--led: #d8d8d8;
 
-	--positive: #8ff0a4;
-	--danger: #ff8b8b;
-	--positive-raised: #8ff0a4;
-	--danger-raised: #ff8b8b;
+	--positive: #e0e0e0;
+	--danger: #bdbdbd;
+	--positive-raised: #e0e0e0;
+	--danger-raised: #bdbdbd;
 	--favourite: var(--accent);
 	--favourite-raised: var(--accent);
 	--live: var(--positive);
@@ -54,12 +55,11 @@
 	--highres: var(--accent-strong);
 	--status-scrim: var(--bg-base);
 
-	--glitch-cyan: #4be7ff;
-	--glitch-magenta: #ff3ca6;
-	--glitch-amber: #ffcf6b;
+	--glitch-ghost-light: #9a9a9a;
+	--glitch-ghost-dark: #5e5e5e;
 	--tui-line: var(--border-strong);
 	--tui-dim: var(--text-faint);
-	--tui-panel: #060910;
+	--tui-panel: #060606;
 
 	--shadow-mid: none;
 	--shadow-high: none;
@@ -103,75 +103,21 @@
 	color-scheme: dark;
 }
 
-/*
- * The fixed accents, as light phosphors. Each sets the accent tokens outright
- * and overrides the artwork hue with `!important` because `artwork.ts` writes
- * `--art-*` as inline styles.
- */
-:root[data-theme='glitch'][data-accent='green'] {
-	--accent: #b4ff8a;
-	--accent-strong: #d4ffbe;
-	--accent-quiet: #1f4a14;
-	--accent-text: #b4ff8a;
-	--accent-text-raised: #b4ff8a;
-	--art-h: 98 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
+/* No cover, avatar, cover render or emoji adds a colour to the page. */
+[data-theme='glitch'] :is(img, canvas, video),
+[data-theme='glitch'] .reaction {
+	filter: grayscale(1);
 }
 
-:root[data-theme='glitch'][data-accent='amber'] {
-	--accent: #ffc46b;
-	--accent-strong: #ffdca3;
-	--accent-quiet: #5a3a10;
-	--accent-text: #ffc46b;
-	--accent-text-raised: #ffc46b;
-	--art-h: 36 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
+[data-theme='glitch'] .cover img.current.pending {
+	filter: blur(14px) grayscale(1);
 }
 
-:root[data-theme='glitch'][data-accent='cyan'] {
-	--accent: #8ff5dc;
-	--accent-strong: #c2fff0;
-	--accent-quiet: #0f4a40;
-	--accent-text: #8ff5dc;
-	--accent-text-raised: #8ff5dc;
-	--art-h: 165 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
-}
-
-:root[data-theme='glitch'][data-accent='violet'] {
-	--accent: #c9b0ff;
-	--accent-strong: #e0d2ff;
-	--accent-quiet: #3a2c66;
-	--accent-text: #c9b0ff;
-	--accent-text-raised: #c9b0ff;
-	--art-h: 258 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
-}
-
-:root[data-theme='glitch'][data-accent='rose'] {
-	--accent: #ffa3bd;
-	--accent-strong: #ffc8d6;
-	--accent-quiet: #5c2434;
-	--accent-text: #ffa3bd;
-	--accent-text-raised: #ffa3bd;
-	--art-h: 345 !important;
-	--art-s: 40% !important;
-	--art-l: 52% !important;
-}
-
-:root[data-theme='glitch'][data-accent='white'] {
-	--accent: #e9f2f0;
-	--accent-strong: #ffffff;
-	--accent-quiet: #3a3e44;
-	--accent-text: #e9f2f0;
-	--accent-text-raised: #e9f2f0;
-	--art-h: 165 !important;
-	--art-s: 0% !important;
-	--art-l: 60% !important;
+/* The changed-audio badge is amber in the other themes; here it is grey. */
+:root[data-theme='glitch'] .badge.changed,
+:root[data-theme='glitch'] .path li.changed .what,
+:root[data-theme='glitch'] li.changed::before {
+	--changed: #d0d0d0;
 }
 
 /* The theme's default face is its monospace readout, wherever Manrope is chosen. */
@@ -206,8 +152,8 @@
 [data-theme='glitch'] .hh-display {
 	text-transform: uppercase;
 	text-shadow:
-		1px 0 var(--glitch-magenta),
-		-1px 0 var(--glitch-cyan);
+		1px 0 var(--glitch-ghost-dark),
+		-1px 0 var(--glitch-ghost-light);
 }
 
 [data-theme='glitch'] ::selection {
@@ -478,7 +424,7 @@
 }
 
 [data-theme='glitch'] .strip .command-open .mark {
-	color: var(--glitch-magenta);
+	color: var(--glitch-ghost-light);
 }
 
 @media (max-width: 60rem) {
@@ -495,8 +441,8 @@
 	letter-spacing: 0.01em;
 	color: var(--accent);
 	text-shadow:
-		1px 0 var(--glitch-magenta),
-		-1px 0 var(--glitch-cyan);
+		1px 0 var(--glitch-ghost-dark),
+		-1px 0 var(--glitch-ghost-light);
 }
 
 [data-theme='glitch'] .panel .artist,
@@ -707,6 +653,18 @@
 	box-shadow: none;
 }
 
+/* The featured poster's scrim is black here, without Liquid's blue ground. */
+[data-theme='glitch'] .featured .scrim {
+	background:
+		linear-gradient(
+			to top,
+			color-mix(in srgb, var(--accent) 8%, rgb(0 0 0 / 0.9)) 0%,
+			rgb(0 0 0 / 0.5) 42%,
+			rgb(0 0 0 / 0.08) 78%
+		),
+		linear-gradient(to right, rgb(0 0 0 / 0.45), transparent 65%);
+}
+
 /* ── Cards and media ─────────────────────────────────────────────────────── */
 
 [data-theme='glitch'] .card:hover .art {
@@ -741,7 +699,7 @@
 
 [data-theme='glitch'] .visualiser {
 	color: var(--accent);
-	text-decoration-color: var(--glitch-magenta);
+	text-decoration-color: var(--glitch-ghost-light);
 	caret-color: var(--bg-active);
 }
 
@@ -937,7 +895,7 @@
 
 [data-theme='glitch'] .rail .dot {
 	border-radius: 0;
-	background: var(--glitch-magenta);
+	background: var(--glitch-ghost-light);
 }
 
 /* Track lists read as terminal rows with a playing prompt. */
@@ -1003,7 +961,7 @@
 
 [data-theme='glitch'] .tab .dot {
 	border-radius: 0;
-	background: var(--glitch-magenta);
+	background: var(--glitch-ghost-light);
 }
 
 [data-theme='glitch'] .group-head {
@@ -1075,8 +1033,8 @@
 
 [data-theme='glitch'] .panel .title {
 	text-shadow:
-		1px 0 var(--glitch-magenta),
-		-1px 0 var(--glitch-cyan);
+		1px 0 var(--glitch-ghost-dark),
+		-1px 0 var(--glitch-ghost-light);
 }
 
 [data-theme='glitch'] .panel .round,

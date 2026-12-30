@@ -18,10 +18,10 @@ import type { AlbumSort } from '#lib/types.ts';
 export type ThemeName = 'terminal' | 'dark' | 'light' | 'glitch';
 
 /**
- * The accents Terminal and Glitch offer beside the artwork's own colour. A
- * fixed list and not a colour picked freely: each is written into the HTML by
- * name, and each holds 4.5:1 on the theme's ground and under its dark label.
- * Glitch draws each as a light in that colour (`glitch.css`).
+ * The accents Terminal offers beside the artwork's own colour. A fixed list
+ * and not a colour picked freely: each is written into the HTML by name, and
+ * each holds 4.5:1 on the theme's ground and under its dark label. Glitch is
+ * grey whatever this setting says (`glitch.css`).
  */
 const ACCENTS = ['artwork', 'green', 'amber', 'cyan', 'violet', 'rose', 'white'] as const;
 
@@ -58,9 +58,9 @@ const TRANSCODE_BITRATES = [96, 128, 192, 256, 320] as const;
 export interface UserSettings {
 	theme: ThemeName;
 	/**
-	 * Where Terminal and Glitch take their accent from: the cover of what is
-	 * playing, as Liquid and Paper always do, or one fixed colour. See
-	 * `[data-accent]` in terminal.css and glitch.css.
+	 * Where Terminal takes its accent from: the cover of what is playing, as
+	 * Liquid and Paper always do, or one fixed colour. See `[data-accent]` in
+	 * terminal.css. Glitch ignores it.
 	 */
 	accent: (typeof ACCENTS)[number];
 	/**
@@ -195,7 +195,7 @@ export const THEME_GROUND: Record<ThemeName, string> = {
 	terminal: TERMINAL_SCHEMES[0].ground,
 	dark: OWN_GROUND.dark,
 	light: OWN_GROUND.light,
-	glitch: '#05060a'
+	glitch: '#050505'
 };
 
 /** The ground the page is drawn on, for `theme-color`: the colour scheme's, from the registry or a file, else the theme's. */

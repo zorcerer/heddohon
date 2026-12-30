@@ -317,6 +317,8 @@
 		float w = max(fwidth(d), 0.0001) * 0.75;
 		float k = smoothstep(r + w, r - w, d) * clamp(r / (w * 2.0), 0.0, 1.0);
 		vec4 sharp = photo(p, 0.0, 0.0);
+		// Heddohon: in mono mode the dots uncover a grey photo, not the colour one.
+		if (uMode < 0.5) sharp.rgb = vec3(dot(sharp.rgb, LUMA));
 		vec3 real = mix(uPaper, sharp.rgb, sharp.a);
 		outColor = vec4(mix(print, real, k), 1.0);
 	}`;
