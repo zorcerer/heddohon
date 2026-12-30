@@ -2,8 +2,9 @@ import { wakeAnalysisJob } from '#lib/server/analysis/job.ts';
 import { AnalysisAccountRefused, analysisAccountStatus, removeAnalysisAccount, saveAnalysisAccount } from '#lib/server/analysis/account.ts';
 import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { config, fromEnvironment, parseOrigins, saveSetup } from '#lib/server/config.ts';
-import { decidedByEnvironment, MAX_COVER_CACHE_MB, serverValues } from '#lib/server/setup.ts';
+import { MAX_BACKUP_HOURS, MAX_BACKUP_KEEP, config, fromEnvironment, parseOrigins, saveSetup } from '#lib/server/config.ts';
+import { backupValues, decidedByEnvironment, MAX_COVER_CACHE_MB, serverValues } from '#lib/server/setup.ts';
+import { wakeBackupSchedule } from '#lib/server/backup-schedule.ts';
 import { addressesWithoutSecure } from '#lib/server/origin.ts';
 import { destroyAllSessions, endSessions, listSessions } from '#lib/server/auth.ts';
 import { getSettings, saveSettings } from '#lib/server/settings.ts';
@@ -163,10 +164,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		plugin: pluginOffered(session.account.backend) ? { heard: pluginHeard() } : null,
 		/*
 		 * What an administrator of the music server can change about this
-		 * deployment without its environment: the addresses it is opened at and
-		 * the size of the cover cache. Null to any other account. `fromEnvironment`
-		 * says which of the two the environment gives, and the form then shows
-		 * without offering to change.
+		 * deployment without its environment: the addresses it is opened at, the
+		 * size of the cover cache and the scheduled backup interval and count.
+		 * Null to any other account. `fromEnvironment` says which the environment
+		 * gives, and the form then shows without offering to change.
 		 */
 		server:
 			isAdmin === true
@@ -176,7 +177,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 						withoutSecure: addressesWithoutSecure(cfg.origins, cfg.cookieSecure),
 						coverCacheMb: Math.round(cfg.coverCacheBytes / (1024 * 1024)),
 						maxCoverCacheMb: MAX_COVER_CACHE_MB,
-						fromEnvironment: decidedByEnvironment()
+						backupHours: cfg.backupHours,
+						backupKeep: cfg.backupKeep,
+						maxBackupHours: MAX_BACKUP_HOURS,
+						maxBackupKeep: MAX_BACKUP_KEEP,
+						fromEnvironment: {
+							...decidedByEnvironment(),
+							backupHours: fromEnvironment('HEDDOHON_BACKUP_HOURS'),
+							backupKeep: fromEnvironment('HEDDOHON_BACKUP_KEEP')
+						}
 					}
 				: null,
 		// As the `listeners` event carries it, which replaces it once the stream is open.
@@ -416,6 +425,42 @@ export const actions: Actions = {
 		}
 		log.warn('server-settings-saved', { by: session.account.username, changed: Object.keys(checked.values).join(',') || 'nothing' });
 		return { serverSaved: true };
+	},
+
+	/**
+	 * Saves the scheduled database backup interval and count, for an
+	 * administrator of the music server. `saveSetup` keeps them in `setup.json`
+	 * and the scheduler is woken so the change takes effect without a restart.
+	 */
+	saveBackup: async ({ locals, request }) => {
+		const session = locals.session;
+		if (!session) return fail(401, { error: 'Not signed in' });
+		if ((await backendFor(session.account.backend).isAdmin(session.credential)) !== true) {
+			return fail(403, { backupError: 'Only an administrator of the music server can change these.' });
+		}
+		const form = await request.formData();
+		const text = (name: string) => {
+			const value = form.get(name);
+			return typeof value === 'string' ? value : undefined;
+		};
+		const checked = backupValues({ backupHours: text('backupHours'), backupKeep: text('backupKeep') });
+		if ('field' in checked) return fail(400, { backupError: checked.message });
+		saveSetup(checked.values);
+		let saved;
+		try {
+			saved = config();
+		} catch (err) {
+			log.error('backup-settings-invalid', { detail: reason(err) });
+			return fail(500, { backupError: 'Saved, but the configuration is not valid. See the server log.' });
+		}
+		wakeBackupSchedule();
+		log.warn('backup-settings-saved', {
+			by: session.account.username,
+			hours: saved.backupHours,
+			keep: saved.backupKeep,
+			changed: Object.keys(checked.values).join(',') || 'nothing'
+		});
+		return { backupSaved: true };
 	},
 
 	save: async ({ locals, request }) => {

@@ -18,6 +18,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
 import {
 	ConfigError,
+	MAX_BACKUP_HOURS,
+	MAX_BACKUP_KEEP,
 	SetupRequired,
 	config,
 	forgetSavedSecret,
@@ -242,6 +244,10 @@ export interface SetupInput {
 	origin?: unknown;
 	/** The cover cache's size in megabytes; 0 switches it off. */
 	coverCacheMb?: unknown;
+	/** Hours between scheduled backups; 0 switches them off. */
+	backupHours?: unknown;
+	/** How many scheduled backups are kept. */
+	backupKeep?: unknown;
 	/** SQLite, or a PostgreSQL server: `{ kind, url, user, password, ssl }`. */
 	database?: unknown;
 }
@@ -371,6 +377,38 @@ export function serverValues(
 			return { field: 'coverCacheMb', message: `The cover cache is a whole number of megabytes from 0 to ${MAX_COVER_CACHE_MB.toLocaleString('en')}.` };
 		}
 		values.HEDDOHON_COVER_CACHE_MB = String(size);
+	}
+	return { values };
+}
+
+/**
+ * The scheduled backup interval and count, checked, as values to save. Shared
+ * by Settings, Storage, Database backup. A value the environment gives is
+ * left alone. An error names the field.
+ */
+export function backupValues(
+	input: Pick<SetupInput, 'backupHours' | 'backupKeep'>
+): { values: Partial<Record<SetupName, string>> } | { field: 'backupHours' | 'backupKeep'; message: string } {
+	const values: Partial<Record<SetupName, string>> = {};
+	if (!fromEnvironment('HEDDOHON_BACKUP_HOURS') && input.backupHours !== undefined && input.backupHours !== null && input.backupHours !== '') {
+		const hours = Number(input.backupHours);
+		if (!Number.isInteger(hours) || hours < 0 || hours > MAX_BACKUP_HOURS) {
+			return {
+				field: 'backupHours',
+				message: `Hours between backups is a whole number from 0 (off) to ${MAX_BACKUP_HOURS.toLocaleString('en')}.`
+			};
+		}
+		values.HEDDOHON_BACKUP_HOURS = String(hours);
+	}
+	if (!fromEnvironment('HEDDOHON_BACKUP_KEEP') && input.backupKeep !== undefined && input.backupKeep !== null && input.backupKeep !== '') {
+		const keep = Number(input.backupKeep);
+		if (!Number.isInteger(keep) || keep < 1 || keep > MAX_BACKUP_KEEP) {
+			return {
+				field: 'backupKeep',
+				message: `Backups kept is a whole number from 1 to ${MAX_BACKUP_KEEP.toLocaleString('en')}.`
+			};
+		}
+		values.HEDDOHON_BACKUP_KEEP = String(keep);
 	}
 	return { values };
 }

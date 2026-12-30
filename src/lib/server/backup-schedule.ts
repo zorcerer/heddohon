@@ -31,6 +31,8 @@ let timer: NodeJS.Timeout | null = null;
 let started = false;
 let stopped = false;
 let running: Promise<void> | null = null;
+/** Set when Settings changes the schedule while a tick is already running. */
+let wanted = false;
 
 export const backupDirectory = (dataDir: string) => join(dataDir, BACKUP_DIR);
 
@@ -101,12 +103,25 @@ export async function runScheduledBackup(
 	return { name: backup.name, bytes: backup.zip.byteLength, removed, kept: kept.length };
 }
 
+function launch(): void {
+	if (stopped) return;
+	if (running) {
+		wanted = true;
+		return;
+	}
+	wanted = false;
+	running = tick().finally(() => {
+		running = null;
+		if (wanted && !stopped) launch();
+	});
+}
+
 function schedule(ms: number): void {
 	if (stopped) return;
 	if (timer) clearTimeout(timer);
 	timer = setTimeout(() => {
 		timer = null;
-		running = tick();
+		launch();
 	}, Math.max(1000, ms));
 	// A schedule is not a reason to keep the process alive.
 	timer.unref();
@@ -152,7 +167,21 @@ async function tick(): Promise<void> {
 export function startBackupSchedule(): void {
 	if (started) return;
 	started = true;
-	running = tick();
+	launch();
+}
+
+/**
+ * Re-reads the schedule after Settings changes it: clears the timer and looks
+ * now, so turning it on writes the first backup and a new interval or count
+ * takes effect without a restart.
+ */
+export function wakeBackupSchedule(): void {
+	if (!started || stopped) return;
+	if (timer) {
+		clearTimeout(timer);
+		timer = null;
+	}
+	launch();
 }
 
 /** Stops the timer and waits for a backup already being written. */
@@ -162,6 +191,7 @@ export async function stopBackupSchedule(): Promise<void> {
 	timer = null;
 	await running?.catch(() => undefined);
 	running = null;
+	wanted = false;
 	started = false;
 	stopped = false;
 }

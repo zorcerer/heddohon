@@ -192,9 +192,10 @@ export class SetupRequired extends ConfigError {
  * is asked about (the database among them: SQLite in the data directory, or
  * a PostgreSQL server the setup has connected to), and what an administrator
  * can change afterwards under Settings: the addresses the deployment is opened
- * at (`ORIGIN`), the size of the cover cache, and the switch of each optional
- * feature (`FEATURES` in `features.ts`) and whether a second factor is
- * required (`HEDDOHON_REQUIRE_TWO_FACTOR`). The third-party addresses those
+ * at (`ORIGIN`), the size of the cover cache, the scheduled database backup
+ * interval and count, and the switch of each optional feature (`FEATURES` in
+ * `features.ts`) and whether a second factor is required
+ * (`HEDDOHON_REQUIRE_TWO_FACTOR`). The third-party addresses those
  * features fetch from, what lets the server fetch from this network
  * (`HEDDOHON_RADIO_PRIVATE`) and the plugin's token stay with the
  * environment, where only the operator's own hands reach.
@@ -221,6 +222,8 @@ export const SETUP_NAMES = [
 	'HEDDOHON_PROFILES',
 	'HEDDOHON_TOGETHER_GUESTS',
 	'HEDDOHON_COVER_CACHE_MB',
+	'HEDDOHON_BACKUP_HOURS',
+	'HEDDOHON_BACKUP_KEEP',
 	'HEDDOHON_DATABASE_URL',
 	'HEDDOHON_DATABASE_USER',
 	'HEDDOHON_DATABASE_PASSWORD',
@@ -460,6 +463,10 @@ function navidromePluginToken(secret: string): string | null {
 const DEFAULT_SESSION_HOURS = 30 * 24;
 const MAX_SESSION_HOURS = 100 * 365 * 24;
 
+/** The bounds of the scheduled backup interval (hours) and copies kept, for the environment and Settings. */
+export const MAX_BACKUP_HOURS = 8760;
+export const MAX_BACKUP_KEEP = 1000;
+
 /** Who this process runs as, for an error message. `getuid` is absent on Windows. */
 function identity(): string {
 	const uid = process.getuid?.();
@@ -650,8 +657,8 @@ function build(): AppConfig {
 		// Megabytes in, bytes out. 0 switches the cache off.
 		coverCacheBytes: intEnv('HEDDOHON_COVER_CACHE_MB', 512, 0, 65_536) * 1024 * 1024,
 		// Scheduled database backups under HEDDOHON_DATA_DIR/backups; off unless asked.
-		backupHours: intEnv('HEDDOHON_BACKUP_HOURS', 0, 0, 8760),
-		backupKeep: intEnv('HEDDOHON_BACKUP_KEEP', 7, 1, 1000),
+		backupHours: intEnv('HEDDOHON_BACKUP_HOURS', 0, 0, MAX_BACKUP_HOURS),
+		backupKeep: intEnv('HEDDOHON_BACKUP_KEEP', 7, 1, MAX_BACKUP_KEEP),
 		upstreams,
 		origins: savedOrigins(),
 		appName: env('HEDDOHON_APP_NAME') ?? 'Heddohon',

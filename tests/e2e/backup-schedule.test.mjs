@@ -2,13 +2,15 @@
  * Scheduled database backups (HEDDOHON_BACKUP_HOURS and HEDDOHON_BACKUP_KEEP):
  * a ZIP in HEDDOHON_DATA_DIR/backups written owner-only at start-up when none
  * is due, skipped while fresh, rotated to the number kept, and off by default.
+ * An administrator sets the interval and count from Settings, Storage,
+ * Database backup, and the environment locks a field it gives.
  */
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { startApp } from './harness.mjs';
+import { Client, startApp } from './harness.mjs';
 import { startJellyfin, startSubsonic } from './mocks.mjs';
 
 const pattern = /^heddohon-backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.zip$/;
@@ -73,6 +75,105 @@ describe('scheduled backups', () => {
 			await app.stop({ keepData: true });
 		} finally {
 			rmSync(dataDir, { recursive: true, force: true });
+		}
+	});
+
+	test('an administrator sets the interval and count from Settings, and the schedule starts without a restart', async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), 'heddohon-e2e-schedule-ui-'));
+		const dir = join(dataDir, 'backups');
+		const app = await startApp({ subsonicUrl: subsonic.url, jellyfinUrl: jellyfin.url, dataDir });
+		const client = new Client(app.url);
+		const save = (fields) =>
+			client.request('/settings?/saveBackup', {
+				method: 'POST',
+				headers: {
+					'content-type': 'application/x-www-form-urlencoded',
+					accept: 'application/json',
+					'x-sveltekit-action': 'true'
+				},
+				body: new URLSearchParams(fields).toString()
+			});
+		const kept = () => JSON.parse(readFileSync(join(dataDir, 'setup.json'), 'utf8'));
+		try {
+			assert.equal((await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' })).status, 303);
+			await new Promise((done) => setTimeout(done, 200));
+			assert.equal(existsSync(dir), false, 'scheduled backups started before they were set');
+
+			const answer = await save({ backupHours: '12', backupKeep: '3' });
+			assert.match(await answer.text(), /"type":"success"/);
+			assert.deepEqual([kept().HEDDOHON_BACKUP_HOURS, kept().HEDDOHON_BACKUP_KEEP], ['12', '3']);
+			assert.equal(statSync(join(dataDir, 'setup.json')).mode & 0o777, 0o600);
+			const first = await waitFor(null, dir, (found) => found.length === 1);
+			assert.equal(first.length, 1, `the schedule did not start after saving: ${app.output()}`);
+			assert.equal(statSync(dir).mode & 0o777, 0o700);
+			assert.equal(statSync(join(dir, first[0])).mode & 0o777, 0o600);
+			assert.match(app.output(), /backup-settings-saved.*hours=12.*keep=3/, 'the log does not record the saved schedule');
+
+			const page = (await client.page('/settings?tab=storage')).html;
+			assert.match(page, /action="\?\/saveBackup"/);
+			assert.match(page, /name="backupHours"/);
+			assert.match(page, /value="12"/);
+
+			for (const bad of [
+				{ backupHours: '-1', backupKeep: '3' },
+				{ backupHours: '12', backupKeep: '0' },
+				{ backupHours: 'many', backupKeep: '3' },
+				{ backupHours: '12', backupKeep: '1001' }
+			]) {
+				const refused = await save(bad);
+				assert.match(await refused.text(), /backupError|Hours between backups|Backups kept/, JSON.stringify(bad));
+			}
+			assert.deepEqual([kept().HEDDOHON_BACKUP_HOURS, kept().HEDDOHON_BACKUP_KEEP], ['12', '3']);
+
+			subsonic.state.admin = false;
+			try {
+				const refused = await save({ backupHours: '1', backupKeep: '2' });
+				assert.match(await refused.text(), /Only an administrator/);
+				assert.deepEqual([kept().HEDDOHON_BACKUP_HOURS, kept().HEDDOHON_BACKUP_KEEP], ['12', '3']);
+			} finally {
+				subsonic.state.admin = true;
+			}
+		} finally {
+			await app.stop({ keepData: true });
+			rmSync(dataDir, { recursive: true, force: true });
+		}
+	});
+
+	test('the environment locks the field it gives', async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), 'heddohon-e2e-schedule-env-'));
+		const app = await startApp({
+			subsonicUrl: subsonic.url,
+			jellyfinUrl: jellyfin.url,
+			dataDir,
+			env: { HEDDOHON_BACKUP_HOURS: '6', HEDDOHON_BACKUP_KEEP: '4' }
+		});
+		const client = new Client(app.url);
+		try {
+			assert.equal((await client.signIn({ username: 'testuser', password: 'testpass', backend: 'subsonic' })).status, 303);
+			const answer = await client.request('/settings?/saveBackup', {
+				method: 'POST',
+				headers: {
+					'content-type': 'application/x-www-form-urlencoded',
+					accept: 'application/json',
+					'x-sveltekit-action': 'true'
+				},
+				body: new URLSearchParams({ backupHours: '1', backupKeep: '2' }).toString()
+			});
+			assert.match(await answer.text(), /"type":"success"/);
+			let saved = {};
+			try {
+				saved = JSON.parse(readFileSync(join(dataDir, 'setup.json'), 'utf8'));
+			} catch {
+				// No file: nothing was saved.
+			}
+			assert.deepEqual([saved.HEDDOHON_BACKUP_HOURS, saved.HEDDOHON_BACKUP_KEEP], [undefined, undefined]);
+			const page = (await client.page('/settings?tab=storage')).html;
+			assert.match(page, /Set by HEDDOHON_BACKUP_HOURS in the environment/);
+			assert.match(page, /Set by HEDDOHON_BACKUP_KEEP in the environment/);
+			assert.doesNotMatch(page, /name="backupHours"/);
+			assert.doesNotMatch(page, /name="backupKeep"/);
+		} finally {
+			await app.stop();
 		}
 	});
 

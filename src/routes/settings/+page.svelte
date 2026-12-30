@@ -2337,7 +2337,8 @@
 				refused to any other by the server: the archive holds every account's
 				rows.
 			-->
-			{#if data.isAdmin}
+			{#if data.isAdmin && data.server}
+				{@const server = data.server}
 				<section class="hh-card hh-glass group" id="backup" data-settings-tab="storage" hidden={shown !== 'storage'}>
 					<div class="group-head">
 						<h2>Database backup</h2>
@@ -2353,6 +2354,63 @@
 					{:else if backupDone}
 						<p class="hh-muted note-inline" role="status">{backupDone}</p>
 					{/if}
+
+					<h3 class="subhead">Scheduled backups</h3>
+					<form
+						method="POST"
+						action="?/saveBackup"
+						use:enhance={() =>
+							async ({ update }) => {
+								await update({ reset: false });
+							}}
+					>
+						<label class="row">
+							<span class="label">Hours between backups (0 is off)</span>
+							{#if server.fromEnvironment.backupHours}
+								<span class="hh-muted control">Set by HEDDOHON_BACKUP_HOURS in the environment.</span>
+							{:else}
+								<input
+									class="hh-input control"
+									name="backupHours"
+									type="number"
+									min="0"
+									max={server.maxBackupHours}
+									step="1"
+									inputmode="numeric"
+									required
+									value={server.backupHours}
+								/>
+							{/if}
+						</label>
+
+						<label class="row">
+							<span class="label">Backups kept</span>
+							{#if server.fromEnvironment.backupKeep}
+								<span class="hh-muted control">Set by HEDDOHON_BACKUP_KEEP in the environment.</span>
+							{:else}
+								<input
+									class="hh-input control"
+									name="backupKeep"
+									type="number"
+									min="1"
+									max={server.maxBackupKeep}
+									step="1"
+									inputmode="numeric"
+									required
+									value={server.backupKeep}
+								/>
+							{/if}
+						</label>
+
+						{#if form && 'backupError' in form && form.backupError}
+							<p class="hh-muted note-inline" role="alert">{form.backupError}</p>
+						{:else if form && 'backupSaved' in form && form.backupSaved}
+							<p class="hh-muted note-inline" role="status">Saved.</p>
+						{/if}
+						{#if !(server.fromEnvironment.backupHours && server.fromEnvironment.backupKeep)}
+							<button class="hh-button" type="submit">Save</button>
+						{/if}
+					</form>
 				</section>
 			{/if}
 
