@@ -812,11 +812,14 @@ server runs on, a `backup.json` with the row count of each table, and a
   read in one REPEATABLE READ transaction.
 - **Scheduled copies.** With `HEDDOHON_BACKUP_HOURS` set above zero the server
   makes the same archive on a schedule and keeps `HEDDOHON_BACKUP_KEEP` of
-  them, newest first, in `HEDDOHON_DATA_DIR/backups`. The directory is mode
-  0700 and each archive mode 0600, written to a temporary file and renamed;
-  only names matching `heddohon-backup-<time>.zip` are rotated. The newest
-  archive's timestamp decides when the next is due. They hold the same rows,
-  and the same secret is needed to open them, as a manual backup.
+  them, newest first, in `HEDDOHON_DATA_DIR/backups`. An administrator of the
+  music server sets both under Settings, Storage, Database backup, saved in
+  `setup.json` without a restart; a value in the environment decides it and
+  the form then shows it locked. The directory is mode 0700 and each archive
+  mode 0600, written to a temporary file and renamed; only names matching
+  `heddohon-backup-<time>.zip` are rotated. The newest archive's timestamp
+  decides when the next is due. They hold the same rows, and the same secret
+  is needed to open them, as a manual backup.
 
 Restoring is putting `heddohon.db` in the data directory with the same
 `HEDDOHON_SECRET`. A test restores an archive into an empty data directory,

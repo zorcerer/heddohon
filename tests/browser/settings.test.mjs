@@ -7,6 +7,8 @@
  * Runs the built app against the mock servers of `tests/e2e`; see `suite.mjs`.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { Client } from '../e2e/harness.mjs';
 import { silentWav } from '../e2e/mocks.mjs';
@@ -1554,6 +1556,47 @@ describe('the home page\'s shelves', () => {
 			await context.request.patch(`${app.url}/api/settings`, {
 				data: { homeShelves: [], homeHidden: [] },
 				headers: { origin: app.url }
+			});
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe('scheduled backups', () => {
+	test('an administrator sets the interval and count from Settings, Storage, and sees them again on a new page', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/settings?tab=storage', { waitUntil: 'domcontentloaded' });
+			await page.getByRole('heading', { name: 'Database backup', exact: true }).waitFor();
+			const card = page.locator('#backup');
+			const hours = card.getByLabel('Hours between backups (0 is off)');
+			const keep = card.getByLabel('Backups kept');
+			await hours.waitFor();
+			assert.equal(await hours.inputValue(), '0');
+			assert.equal(await keep.inputValue(), '7');
+			await hours.fill('12');
+			await keep.fill('3');
+			const saved = page.waitForResponse((response) => response.url().includes('?/saveBackup') && response.request().method() === 'POST');
+			await card.getByRole('button', { name: 'Save', exact: true }).click();
+			await saved;
+			await card.locator('[role="status"]').filter({ hasText: 'Saved.' }).waitFor();
+			const setup = JSON.parse(readFileSync(join(app.dataDir, 'setup.json'), 'utf8'));
+			assert.deepEqual([setup.HEDDOHON_BACKUP_HOURS, setup.HEDDOHON_BACKUP_KEEP], ['12', '3']);
+			await page.goto(app.url + '/settings?tab=storage', { waitUntil: 'domcontentloaded' });
+			await page.getByRole('heading', { name: 'Database backup', exact: true }).waitFor();
+			await hours.waitFor();
+			assert.equal(await hours.inputValue(), '12');
+			assert.equal(await keep.inputValue(), '3');
+		} finally {
+			await context.request.post(`${app.url}/settings?/saveBackup`, {
+				headers: {
+					origin: app.url,
+					accept: 'application/json',
+					'x-sveltekit-action': 'true',
+					'content-type': 'application/x-www-form-urlencoded'
+				},
+				data: new URLSearchParams({ backupHours: '0', backupKeep: '7' }).toString()
 			});
 			await page.close();
 		}
