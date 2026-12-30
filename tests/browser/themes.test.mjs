@@ -1155,8 +1155,8 @@ describe('Glitch', () => {
 				return drawn;
 			});
 			assert.equal(seen.theme, 'glitch');
-			assert.equal(seen.canvas, 'rgb(5, 6, 10)');
-			assert.equal(seen.bar, '#05060a');
+			assert.equal(seen.canvas, 'rgb(5, 5, 5)');
+			assert.equal(seen.bar, '#050505');
 			assert.equal(seen.overlay, true, 'the CRT overlay is missing');
 			assert.equal(seen.overlayPointer, 'none', 'the CRT overlay takes pointer events');
 			assert.ok(seen.overlayOpacity > 0 && seen.overlayOpacity < 0.4, `the CRT overlay is not subtle: ${seen.overlayOpacity}`);
@@ -1178,17 +1178,15 @@ describe('Glitch', () => {
 	});
 
 	/*
-	 * The accent from the artwork is swept round the hue circle at the lowest
-	 * saturation `artwork.ts` writes and at a high one; each fixed accent is
-	 * measured as set. The accent as text on a pane, the dark label on the
-	 * accent and the indicator colour on a pane each hold 4.5:1, as do the text
-	 * tones.
+	 * No colour anywhere: every token is a neutral grey, the accent ignores
+	 * the artwork and every fixed accent from Settings, and pictures and
+	 * canvases are drawn in grey. The grey tokens hold 4.5:1.
 	 */
-	test('every accent, from the artwork or fixed, holds 4.5:1', async () => {
+	test('stays black and white whatever the accent or artwork colour says', async () => {
 		await settings({ theme: 'glitch' });
 		const { page, problems } = await watchedPage();
 		try {
-			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
+			await page.goto(app.url + '/albums', { waitUntil: 'networkidle' });
 			const measured = await page.evaluate(() => {
 				const root = document.documentElement;
 				root.style.transition = 'none';
@@ -1211,40 +1209,54 @@ describe('Glitch', () => {
 					const [hi, lo] = [luminance(rgb(one)), luminance(rgb(two))].sort((a, b) => b - a);
 					return (hi + 0.05) / (lo + 0.05);
 				};
+				const tokens = [
+					'--bg-base', '--bg-sunken', '--bg-surface', '--bg-raised', '--bg-hover', '--bg-active',
+					'--text-strong', '--text-default', '--text-muted', '--text-faint',
+					'--border-hairline', '--border-strong', '--accent', '--accent-strong', '--accent-quiet',
+					'--accent-contrast', '--accent-wash', '--accent-selected', '--led', '--positive', '--danger',
+					'--glitch-ghost-light', '--glitch-ghost-dark', '--tui-panel'
+				];
+				const coloured = tokens.filter((token) => {
+					const [r, g, b] = rgb(`var(${token})`);
+					return r !== g || g !== b;
+				});
+				const accent = rgb('var(--accent)').join(',');
+				const accents = {};
+				for (const value of ['artwork', 'green', 'amber', 'cyan', 'violet', 'rose', 'white']) {
+					root.dataset.accent = value;
+					root.style.setProperty('--art-h', '140');
+					root.style.setProperty('--art-s', '80%');
+					root.style.setProperty('--art-l', '50%');
+					accents[value] = rgb('var(--accent)').join(',');
+				}
 				const low = [];
-				const check = (name) => {
-					for (const [label, one, two] of [
-						['the accent on the pane', 'var(--accent)', 'var(--bg-surface)'],
-						['the label on the accent', 'var(--accent-contrast)', 'var(--accent)'],
-						['the indicator on the pane', 'var(--led)', 'var(--bg-surface)']
-					]) {
-						const found = ratio(one, two);
-						if (found < 4.5) low.push(`${name}: ${label} at ${found.toFixed(2)}`);
-					}
-				};
+				for (const [label, one, two] of [
+					['the accent on the pane', 'var(--accent)', 'var(--bg-surface)'],
+					['the label on the accent', 'var(--accent-contrast)', 'var(--accent)'],
+					['the indicator on the pane', 'var(--led)', 'var(--bg-surface)']
+				]) {
+					const found = ratio(one, two);
+					if (found < 4.5) low.push(`${label} at ${found.toFixed(2)}`);
+				}
 				for (const tone of ['strong', 'default', 'muted', 'faint']) {
 					const found = ratio(`var(--text-${tone})`, 'var(--bg-surface)');
 					if (found < 4.5) low.push(`--text-${tone} at ${found.toFixed(2)}`);
 				}
-				root.dataset.accent = 'artwork';
-				for (let hue = 0; hue < 360; hue += 15) {
-					for (const saturation of ['22%', '70%']) {
-						root.style.setProperty('--art-h', String(hue));
-						root.style.setProperty('--art-s', saturation);
-						check(`hue ${hue} at ${saturation}`);
-					}
-				}
-				const fixed = {};
-				for (const accent of ['green', 'amber', 'cyan', 'violet', 'rose', 'white']) {
-					root.dataset.accent = accent;
-					check(accent);
-					fixed[accent] = rgb('var(--accent)').join(',');
-				}
+				const image = document.createElement('img');
+				const art = document.querySelector('.halftone-art canvas');
+				document.body.append(image);
+				const filters = [getComputedStyle(image).filter, art ? getComputedStyle(art).filter : null];
+				image.remove();
 				probe.remove();
-				return { low, fixed };
+				return { coloured, accent, accents, low, filters };
 			});
+			assert.deepEqual(measured.coloured, [], 'a Glitch token is not grey');
+			assert.equal(measured.accent, '240,240,240');
+			for (const [accent, colour] of Object.entries(measured.accents)) {
+				assert.equal(colour, measured.accent, `accent ${accent} changed the colour`);
+			}
 			assert.deepEqual(measured.low, []);
-			assert.equal(new Set(Object.values(measured.fixed)).size, 6, 'two fixed accents are the same colour');
+			assert.deepEqual(measured.filters, ['grayscale(1)', 'grayscale(1)'], 'a picture or canvas is not grey');
 		} finally {
 			await liquid();
 			await page.close();
@@ -1252,7 +1264,7 @@ describe('Glitch', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('Settings offers it the accent and not Terminal\'s scheme, dots or player artwork', async () => {
+	test('Settings omits its accent, colour scheme, dots, player artwork and background', async () => {
 		await settings({ theme: 'glitch' });
 		const { page, problems } = await watchedPage();
 		try {
@@ -1267,9 +1279,7 @@ describe('Glitch', () => {
 				aurora: await select(page, 'aurora').count(),
 				face: new Map(await optionsOf(select(page, 'font'))).get('manrope')
 			};
-			assert.deepEqual(rows, { scheme: 0, accent: 1, dots: 0, art: 0, aurora: 0, face: 'JetBrains Mono' });
-			await autosaved(page, () => pick(select(page, 'accent'), 'amber'));
-			await page.waitForFunction(() => document.documentElement.dataset.accent === 'amber');
+			assert.deepEqual(rows, { scheme: 0, accent: 0, dots: 0, art: 0, aurora: 0, face: 'JetBrains Mono' });
 		} finally {
 			await liquid();
 			await page.close();

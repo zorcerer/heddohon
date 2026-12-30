@@ -32,7 +32,7 @@
 			cellSize={4}
 			angle={45}
 			dotScale={0.72}
-			inkColor="#f4f4f4"
+			inkColor="#ffffff"
 			paperColor="#000000"
 			contrast={1.15}
 			revealRadius={140}

@@ -10,10 +10,11 @@
  * keys are not copied into CSS.
  *
  * Version 1 is a dark Terminal scheme. Version 2 names its `base`: `liquid`,
- * `paper`, `terminal` or `glitch`. A version 2 Terminal file may set
+ * `paper` or `terminal`. A version 2 Terminal file may set
  * `polarity: "light"`; without it, Terminal remains dark. The ground must
- * match that polarity. Liquid, Paper and Glitch keep their established
- * reader and their layout, glass and glow (`paletteScheme`).
+ * match that polarity. Liquid and Paper keep their established reader and
+ * their layout, glass and glow (`paletteScheme`). Glitch takes no colour
+ * scheme.
  *
  * Terminal needs only `ground`, `raised` and `foreground`. It also reads
  * `text`, `surface`, `sunken`, `hover`, `active`, `muted`, `faint`, `hairline`,
@@ -86,7 +87,7 @@ export const SCHEME_VERSION = 1;
 export const THEME_VERSION = 2;
 
 /** The themes a file may colour, by the name the root carries in `data-theme`. */
-const BASES = { liquid: 'dark', paper: 'light', terminal: 'terminal', glitch: 'glitch' } as const;
+const BASES = { liquid: 'dark', paper: 'light', terminal: 'terminal' } as const;
 export type SchemeBase = (typeof BASES)[keyof typeof BASES];
 
 /** The built-in schemes' names, which a file may not take. */
@@ -627,22 +628,22 @@ function parseFileScheme(id: string, text: string, maxBytes = MAX_SCHEME_STORE_B
 }
 
 /**
- * A file colouring Liquid, Paper or Glitch: the 18 colours of the theme's
- * root, derived from a few the way a Terminal scheme's are, and checked on the
+ * A file colouring Liquid or Paper: the 18 colours of the theme's root,
+ * derived from a few the way a Terminal scheme's are, and checked on the
  * surface most text sits on. The theme keeps its own layout, shapes, glass,
  * shadows and glow; only colour comes from the file.
  *
- * Paper is drawn dark on light and the other two light on dark, so a ground
- * the wrong way round is refused rather than drawn unreadable. `accent` is
+ * Paper is drawn dark on light and Liquid light on dark, so a ground the wrong
+ * way round is refused rather than drawn unreadable. `accent` is
  * `artwork` (or left out), and the theme takes its accent from the cover as it
  * does now, or a colour, taken toward the text until it holds 4.5:1 on the
  * surface, with its label in whichever of the ground and the text reads
  * better on it, at 4.5:1 or more.
  *
  * A theme's own file (`own`) goes under the selector its colours had in
- * `app.css`. Liquid's is the root's in every theme, which Terminal and
- * Glitch then replace, and neither names a scheme, so a file from the data
- * directory wins over both.
+ * `app.css`. Liquid's is the root's in every theme, which Terminal and Glitch
+ * then replace, and neither names a scheme, so a file from the data directory
+ * wins over both.
  */
 function paletteScheme(
 	id: string,
@@ -654,7 +655,7 @@ function paletteScheme(
 	const light = base === 'light';
 	const ground = colourAt(raw, 'ground');
 	if (light && luminance(ground) < 0.6) throw new Refused('"ground" is too dark: Paper is drawn dark on light');
-	if (!light && luminance(ground) > 0.06) throw new Refused(`"ground" is too light: ${base === 'dark' ? 'Liquid' : 'Glitch'} is drawn light on dark`);
+	if (!light && luminance(ground) > 0.06) throw new Refused('"ground" is too light: Liquid is drawn light on dark');
 	const raised = colourAt(raw, 'raised');
 	const foreground = colourAt(raw, 'foreground');
 	const surface = colourAt(raw, 'surface', mix(ground, raised, 0.5));
@@ -821,8 +822,8 @@ function readFileScheme(id: string, dir = themesDirectory(), editor = false): St
 		if (total > maxBytes) throw tooLarge(maxBytes);
 		const scheme = parseFileScheme(id, buffer.toString('utf8', 0, total), maxBytes);
 		if (editor) {
-			// General parsing comes first, so a large Liquid, Paper or Glitch file
-			// keeps its own refusal. Only a Terminal file takes the editor cap.
+			// General parsing comes first, so a large Liquid or Paper file keeps
+			// its own refusal. Only a Terminal file takes the editor cap.
 			if (scheme.base !== 'terminal') {
 				throw new Refused('the editor reads Terminal schemes only', 409, 'terminal_scheme_required');
 			}

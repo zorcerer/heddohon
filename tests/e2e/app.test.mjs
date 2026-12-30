@@ -427,16 +427,16 @@ describe('settings', () => {
 		}
 	});
 
-	test('Glitch is offered, takes the accent, and is in the first byte of the page with its ground', async () => {
+	test('Glitch is offered, stays grey whatever accent is stored, and is in the first byte of the page with its ground', async () => {
 		try {
 			const saved = await (await user.json('/api/settings', 'PATCH', { theme: 'glitch', accent: 'amber' })).json();
-			assert.deepEqual([saved.theme, saved.accent], ['glitch', 'amber']);
+			assert.equal(saved.theme, 'glitch');
 			const { html } = await user.page('/albums');
-			assert.match(html, /<html[^>]* data-theme="glitch"[^>]* data-accent="amber"/);
-			assert.match(html, /name="theme-color" content="#05060a"/);
+			assert.match(html, /<html[^>]* data-theme="glitch"/);
+			assert.match(html, /name="theme-color" content="#050505"/);
 			assert.match(html, /rel="manifest" href="\/manifest\.webmanifest\?theme=glitch"/);
 			const manifest = await (await fetch(`${app.url}/manifest.webmanifest?theme=glitch`)).json();
-			assert.deepEqual([manifest.theme_color, manifest.background_color], ['#05060a', '#05060a']);
+			assert.deepEqual([manifest.theme_color, manifest.background_color], ['#050505', '#050505']);
 		} finally {
 			await user.json('/api/settings', 'PATCH', { theme: 'dark', accent: 'artwork' });
 		}
@@ -547,12 +547,13 @@ describe('settings', () => {
 	});
 
 	/*
-	 * #182, version 2: a file names the theme it colours. Liquid, Paper and
-	 * Glitch keep their layout, glass and glow, and take the file's colours,
-	 * checked for contrast on the surface; a ground the wrong way round for
-	 * its theme is refused, and a fixed accent is held to 4.5:1 under its label.
+	 * #182, version 2: a file names the theme it colours. Liquid and Paper keep
+	 * their layout, glass and glow, and take the file's colours, checked for
+	 * contrast on the surface; a ground the wrong way round for its theme is
+	 * refused, and a fixed accent is held to 4.5:1 under its label. Glitch is
+	 * black and white and takes no file.
 	 */
-	test('a theme file colours Liquid, Paper or Glitch, checked like a Terminal scheme', async () => {
+	test('a theme file colours Liquid or Paper, checked like a Terminal scheme', async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), 'heddohon-e2e-themefiles-'));
 		mkdirSync(join(dataDir, 'themes'));
 		const write = (id, body) => writeFileSync(join(dataDir, 'themes', `${id}.json`), JSON.stringify({ heddohon: 2, ...body }));
@@ -570,7 +571,8 @@ describe('settings', () => {
 			await client.page('/');
 			const output = app.output();
 			assert.match(output, /scheme-refused.*dark-paper\.json.*too dark: Paper/);
-			assert.match(output, /scheme-refused.*no-base\.json.*is not one of liquid, paper, terminal, glitch/);
+			assert.match(output, /scheme-refused.*no-base\.json.*is not one of liquid, paper, terminal/);
+			assert.match(output, /scheme-refused.*amber-crt\.json.*is not one of liquid, paper, terminal/);
 			assert.match(output, /scheme-refused.*faint-text\.json.*foreground/);
 
 			assert.equal((await (await client.json('/api/settings', 'PATCH', { theme: 'dark', scheme: 'harbour' })).json()).scheme, 'harbour');
@@ -581,14 +583,14 @@ describe('settings', () => {
 			const style = html.match(/<style id="hh-schemes">([\s\S]*?)<\/style>/)?.[1] ?? '';
 			assert.match(style, /:root\[data-theme='dark'\]\[data-scheme='harbour'\] \{\n\t--bg-base: #0d1117;/);
 			assert.match(style, /:root\[data-theme='light'\]\[data-scheme='linen'\]/);
-			assert.match(style, /:root\[data-theme='glitch'\]\[data-scheme='amber-crt'\]/);
+			assert.doesNotMatch(style, /data-theme='glitch'/);
 			// A fixed accent sets the accent, and the cover's hue under it; one left
 			// out leaves the theme's accent, which follows the cover.
 			const harbour = style.match(/\[data-scheme='harbour'\] \{([^}]*)\}/)?.[1] ?? '';
 			assert.match(harbour, /--accent: #[0-9a-f]{6};/);
 			assert.match(harbour, /--accent-contrast: #[0-9a-f]{6};/);
 			assert.doesNotMatch(style.match(/\[data-scheme='linen'\] \{([^}]*)\}/)?.[1] ?? '', /--accent:/);
-			assert.doesNotMatch(style, /dark-paper|no-base|faint-text/);
+			assert.doesNotMatch(style, /amber-crt|dark-paper|no-base|faint-text/);
 
 			// Each theme's own menu lists its files; Terminal's lists none of them.
 			const settings = (await client.page('/settings')).html;

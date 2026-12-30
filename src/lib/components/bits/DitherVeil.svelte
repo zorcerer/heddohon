@@ -395,6 +395,8 @@ void main() {
   vec2 photoUv = imageUv(vUv);
   vec3 raw = texture(tImage, photoUv).rgb;
   float plain = uKey * (1.0 - smoothstep(0.05, 0.22, distance(raw, uMatte)));
+  // Heddohon: the duotone palette stays in grey when the mask uncovers the photo.
+  if (uPalette != 1) raw = toned(raw);
   vec3 photo = mix(mix(uInk, backdrop, uKey), mix(raw, backdrop, plain), within(photoUv));
 
   vec2 point = vec2(cellUv.x, 1.0 - cellUv.y) * uSize;
