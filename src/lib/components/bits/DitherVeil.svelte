@@ -393,10 +393,10 @@ void main() {
   vec3 color = mix(uInk, mix(uInk, uPaper, level), max(framed, uKey));
   vec3 backdrop = mix(uInk, uPaper, toned(uMatte));
   vec2 photoUv = imageUv(vUv);
-  vec3 raw = texture(tImage, photoUv).rgb;
-  float plain = uKey * (1.0 - smoothstep(0.05, 0.22, distance(raw, uMatte)));
+  vec3 source = texture(tImage, photoUv).rgb;
+  float plain = uKey * (1.0 - smoothstep(0.05, 0.22, distance(source, uMatte)));
   // Heddohon: the duotone palette stays in grey when the mask uncovers the photo.
-  if (uPalette != 1) raw = toned(raw);
+  vec3 raw = uPalette == 1 ? source : toned(source);
   vec3 photo = mix(mix(uInk, backdrop, uKey), mix(raw, backdrop, plain), within(photoUv));
 
   vec2 point = vec2(cellUv.x, 1.0 - cellUv.y) * uSize;
@@ -472,9 +472,22 @@ void main() {
 		const container = containerEl;
 		if (!container) return undefined;
 
+		// The shaders are GLSL ES 3.00, so they need WebGL 2. Without it the
+		// caller keeps its plain cover underneath.
+		const probe = document.createElement('canvas');
+		const available = probe.getContext('webgl2');
+		if (!available) return undefined;
+		available.getExtension('WEBGL_lose_context')?.loseContext();
+
 		const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-		const renderer = new Renderer({ dpr: Math.min(window.devicePixelRatio || 1, 2), alpha: false, antialias: false });
+		let renderer: Renderer;
+		try {
+			renderer = new Renderer({ dpr: Math.min(window.devicePixelRatio || 1, 2), alpha: false, antialias: false });
+		} catch {
+			return undefined;
+		}
 		const gl = renderer.gl;
+		if (!gl) return undefined;
 		const canvas = gl.canvas;
 		canvas.style.display = 'block';
 		canvas.style.width = '100%';

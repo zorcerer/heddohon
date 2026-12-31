@@ -318,8 +318,8 @@
 		float k = smoothstep(r + w, r - w, d) * clamp(r / (w * 2.0), 0.0, 1.0);
 		vec4 sharp = photo(p, 0.0, 0.0);
 		// Heddohon: in mono mode the dots uncover a grey photo, not the colour one.
-		if (uMode < 0.5) sharp.rgb = vec3(dot(sharp.rgb, LUMA));
-		vec3 real = mix(uPaper, sharp.rgb, sharp.a);
+		vec3 uncovered = uMode < 0.5 ? vec3(dot(sharp.rgb, LUMA)) : sharp.rgb;
+		vec3 real = mix(uPaper, uncovered, sharp.a);
 		outColor = vec4(mix(print, real, k), 1.0);
 	}`;
 
@@ -703,9 +703,13 @@
 		};
 
 		const drawView = (s: Settings, now: number) => {
-			const [fx, fy, fw, fh] = frameRect(s);
 			const image = state.image;
-			const intro = !image ? 0 : !s.intro || reduce ? 1 : Math.min(1, (now - state.introStart) / 1000 / INTRO_SECONDS);
+			if (!image) {
+				output.clearRect(0, 0, canvas.width, canvas.height);
+				return 0;
+			}
+			const [fx, fy, fw, fh] = frameRect(s);
+			const intro = !s.intro || reduce ? 1 : Math.min(1, (now - state.introStart) / 1000 / INTRO_SECONDS);
 			if (glCanvas.width !== canvas.width || glCanvas.height !== canvas.height) {
 				glCanvas.width = canvas.width;
 				glCanvas.height = canvas.height;

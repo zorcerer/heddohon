@@ -103,8 +103,13 @@
 	color-scheme: dark;
 }
 
-/* No cover, avatar, cover render or emoji adds a colour to the page. */
-[data-theme='glitch'] :is(img, canvas, video),
+/*
+ * No cover, avatar, picture or emoji adds a colour to the page. Canvases
+ * draw grey through their own shaders; a CSS filter on a WebGL canvas can keep
+ * it from painting, so they are left unfiltered.
+ */
+[data-theme='glitch'] img,
+[data-theme='glitch'] video,
 [data-theme='glitch'] .reaction {
 	filter: grayscale(1);
 }

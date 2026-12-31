@@ -1143,8 +1143,8 @@ describe('Glitch', () => {
 					overlayPointer: overlay ? getComputedStyle(overlay).pointerEvents : null,
 					overlayOpacity: overlay ? Number(getComputedStyle(overlay).opacity) : null,
 					halftone: Boolean(document.querySelector('.halftone-art canvas')),
-					playerArtCanvas: Boolean(art?.querySelector('canvas')),
-					playerArtCover: Boolean(art?.querySelector('.cover')),
+					playerArtCanvas: Boolean(art?.querySelector('.dither canvas')),
+					playerArtCover: Boolean(art?.querySelector('.fallback .cover')),
 					volume: Boolean(volume),
 					face: getComputedStyle(document.body).fontFamily.split(',')[0].replaceAll('"', '').trim(),
 					titleFace: getComputedStyle(title).fontFamily.split(',')[0].replaceAll('"', '').trim(),
@@ -1162,7 +1162,7 @@ describe('Glitch', () => {
 			assert.ok(seen.overlayOpacity > 0 && seen.overlayOpacity < 0.4, `the CRT overlay is not subtle: ${seen.overlayOpacity}`);
 			assert.equal(seen.halftone, true, 'album art is not a halftone');
 			assert.equal(seen.playerArtCanvas, true, 'the player art is not the dither canvas');
-			assert.equal(seen.playerArtCover, false, 'the player still draws a plain cover');
+			assert.equal(seen.playerArtCover, true, 'the player has no plain cover fallback');
 			assert.equal(seen.volume, true, 'the volume slider is missing');
 			assert.equal(seen.face, 'Heddohon Terminal');
 			assert.equal(seen.titleFace, 'Heddohon Terminal');
@@ -1246,9 +1246,20 @@ describe('Glitch', () => {
 				const art = document.querySelector('.halftone-art canvas');
 				document.body.append(image);
 				const filters = [getComputedStyle(image).filter, art ? getComputedStyle(art).filter : null];
+				let canvasGrey = true;
+				const context = art?.getContext('2d');
+				if (art && context) {
+					const pixels = context.getImageData(0, 0, art.width, art.height).data;
+					for (let i = 0; i < pixels.length; i += 4 * 37) {
+						if (pixels[i] !== pixels[i + 1] || pixels[i + 1] !== pixels[i + 2]) {
+							canvasGrey = false;
+							break;
+						}
+					}
+				}
 				image.remove();
 				probe.remove();
-				return { coloured, accent, accents, low, filters };
+				return { coloured, accent, accents, low, filters, canvasGrey };
 			});
 			assert.deepEqual(measured.coloured, [], 'a Glitch token is not grey');
 			assert.equal(measured.accent, '240,240,240');
@@ -1256,7 +1267,9 @@ describe('Glitch', () => {
 				assert.equal(colour, measured.accent, `accent ${accent} changed the colour`);
 			}
 			assert.deepEqual(measured.low, []);
-			assert.deepEqual(measured.filters, ['grayscale(1)', 'grayscale(1)'], 'a picture or canvas is not grey');
+			assert.equal(measured.filters[0], 'grayscale(1)', 'a picture is not grey');
+			assert.equal(measured.filters[1], 'none', 'a CSS filter is laid over the WebGL canvas');
+			assert.equal(measured.canvasGrey, true, 'the halftone canvas is not grey');
 		} finally {
 			await liquid();
 			await page.close();

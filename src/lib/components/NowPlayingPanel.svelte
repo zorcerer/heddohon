@@ -648,23 +648,36 @@
 					their radius itself. See the note on `img` in Cover.
 				-->
 				{#if glitch && glitchArt}
-					<DitherVeil
-						src={glitchArt}
-						fit="cover"
-						pattern="floyd"
-						pixelSize={2}
-						levels={2}
-						palette="duotone"
-						inkColor="#000000"
-						paperColor="#ffffff"
-						contrast={1.15}
-						brightness={0}
-						revealRadius={170}
-						softness={0.6}
-						linger={0.9}
-						clickBurst={false}
-						wander
-					/>
+					<div class="fallback">
+						<Cover
+							coverArt={song?.coverArt ?? null}
+							offlineSrc={song?.offline?.cover ?? null}
+							size={768}
+							alt=""
+							radius="var(--r-xl) var(--r-xl) 0 0"
+							hidpi
+							fill
+						/>
+					</div>
+					<div class="dither">
+						<DitherVeil
+							src={glitchArt}
+							fit="cover"
+							pattern="floyd"
+							pixelSize={2}
+							levels={2}
+							palette="duotone"
+							inkColor="#000000"
+							paperColor="#ffffff"
+							contrast={1.15}
+							brightness={0}
+							revealRadius={170}
+							softness={0.6}
+							linger={0.9}
+							clickBurst={false}
+							wander
+						/>
+					</div>
 				{:else}
 					<Cover
 						coverArt={song?.coverArt ?? null}
@@ -1464,6 +1477,19 @@
 	   `--grain` in app.css. Inside the mask, so it fades out with it. */
 	.art {
 		position: relative;
+	}
+
+	/* The plain cover shows while the dither loads, and stands in when WebGL
+	   is unavailable. */
+	.art > .fallback,
+	.art > .dither {
+		position: absolute;
+		inset: 0;
+	}
+
+	.art > .fallback :global(.cover) {
+		border: none;
+		border-radius: inherit;
 	}
 
 	.art::after {
