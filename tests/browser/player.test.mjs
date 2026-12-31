@@ -247,7 +247,9 @@ describe('the sleep timer', () => {
 	});
 
 	test('"End of track" stops at the end with the next track loaded', async () => {
-		subsonic.state.audio = { type: 'audio/wav', body: silentWav(3) };
+		// The menu is opened while the track plays; 3 seconds ended before the
+		// timer was set on a loaded CI runner.
+		subsonic.state.audio = { type: 'audio/wav', body: silentWav(8) };
 		const { page, problems } = await watchedPage();
 		try {
 			await page.goto(app.url + '/albums/al1', { waitUntil: 'networkidle' });
@@ -263,7 +265,7 @@ describe('the sleep timer', () => {
 			await page.getByRole('button', { name: 'End of track' }).click();
 
 			await page.waitForFunction(() => document.querySelector('aside.panel h2.title')?.textContent === 'Song 1b', null, {
-				timeout: 8000
+				timeout: 15_000
 			});
 			await page.waitForTimeout(500);
 			const audio = await page.evaluate(() => [...document.querySelectorAll('audio')].map((a) => a.paused));
