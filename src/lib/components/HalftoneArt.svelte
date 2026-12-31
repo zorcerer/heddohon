@@ -25,22 +25,27 @@
 
 <div class="halftone-art" style:border-radius={radius} role={alt ? 'img' : undefined} aria-label={alt || undefined}>
 	{#if src}
-		<HalftoneReveal
-			{src}
-			mode="mono"
-			shape="dot"
-			cellSize={4}
-			angle={45}
-			dotScale={0.72}
-			inkColor="#ffffff"
-			paperColor="#000000"
-			contrast={1.15}
-			revealRadius={140}
-			softness={0.6}
-			linger={0.9}
-			clickBurst={false}
-			intro={false}
-		/>
+		<!-- The plain cover shows while the print loads, and stands in when
+		     WebGL is unavailable. -->
+		<Cover coverArt={coverArt} size={size} alt="" {radius} fill />
+		<div class="print">
+			<HalftoneReveal
+				{src}
+				mode="mono"
+				shape="dot"
+				cellSize={4}
+				angle={45}
+				dotScale={0.72}
+				inkColor="#ffffff"
+				paperColor="#000000"
+				contrast={1.15}
+				revealRadius={140}
+				softness={0.6}
+				linger={0.9}
+				clickBurst={false}
+				intro={false}
+			/>
+		</div>
 	{:else}
 		<Cover coverArt={null} size={size} alt="" {radius} />
 	{/if}
@@ -53,6 +58,18 @@
 		height: 100%;
 		overflow: hidden;
 		background: #000;
+	}
+
+	.halftone-art :global(.cover) {
+		position: absolute;
+		inset: 0;
+		border: none;
+		border-radius: inherit;
+	}
+
+	.print {
+		position: absolute;
+		inset: 0;
 	}
 
 	.halftone-art :global(canvas) {
