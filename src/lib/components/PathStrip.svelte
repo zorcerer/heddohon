@@ -107,10 +107,24 @@
 		margin: calc(var(--space-5) * -1) calc(var(--space-5) * -1) var(--space-5);
 		padding: 0.45rem var(--space-4);
 		background: var(--bg-surface);
-		border-bottom: 1px solid var(--border-hairline);
 		border-radius: var(--r-xl) var(--r-xl) 0 0;
 		font-size: 0.75rem;
 		color: var(--text-muted);
+	}
+
+	/*
+	 * A scroll edge instead of a hard rule: the strip is opaque so the page can
+	 * scroll under it, and a short fade below it carries the surface into the
+	 * page as the content passes. No blur, so Terminal stays matte.
+	 */
+	.strip::after {
+		content: '';
+		position: absolute;
+		inset-inline: 0;
+		top: 100%;
+		height: 0.75rem;
+		background: linear-gradient(to bottom, var(--bg-surface), transparent);
+		pointer-events: none;
 	}
 
 	/*

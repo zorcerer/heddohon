@@ -182,7 +182,7 @@
 					aria-current={isActive('/settings', false) ? 'page' : undefined}
 				>
 					<Icon name="settings" size={19} />
-					<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>Settings{notices.features.length > 0 ? ', features to look at' : notices.analysisStopped ? ', sound analysis stopped' : ''}</span>
+					<span class="nav-label" class:hh-visually-hidden={!navigation.expanded}>Settings{#if notices.features.length > 0}<span class="hh-visually-hidden">, features to look at</span>{:else if notices.analysisStopped}<span class="hh-visually-hidden">, sound analysis stopped</span>{/if}</span>
 					{#if notices.any}<span class="dot" aria-hidden="true"></span>{/if}
 				</a>
 			</Tip>

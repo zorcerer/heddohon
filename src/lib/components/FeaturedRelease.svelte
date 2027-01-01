@@ -135,6 +135,18 @@
 		}
 	}
 
+	/* Pressed, the panel answers at once: a hand on the artwork, before the
+	   album opens. Matches the hover values' direction, in reverse. */
+	.featured:active .art {
+		scale: 1.18;
+		transition-duration: var(--dur-state);
+	}
+
+	.featured:active .scrim {
+		opacity: 0.9;
+		transition-duration: var(--dur-state);
+	}
+
 	@media (hover: hover) {
 		.featured:hover .art {
 			scale: 1.2;
@@ -201,6 +213,8 @@
 	.title {
 		/* Poster scale: this is the largest type anywhere in the app. */
 		font-size: clamp(2rem, 1rem + 5cqw, 4.25rem);
+		line-height: 1.02;
+		letter-spacing: -0.035em;
 		margin: 0.1rem 0 0;
 		color: #fff;
 	}
@@ -208,6 +222,7 @@
 	.artist {
 		margin: 0;
 		font-size: 1.0625rem;
+		line-height: 1.35;
 		font-weight: 500;
 	}
 
@@ -228,7 +243,7 @@
 
 	.play {
 		margin-top: var(--space-3);
-		padding: 0.65rem 1.25rem;
+		padding: 0.625rem 1.25rem;
 		border-radius: var(--r-md);
 		text-shadow: none;
 	}
@@ -245,7 +260,14 @@
 
 		.play {
 			margin-top: var(--space-2);
-			padding: 0.55rem 1rem;
+			padding: 0.5rem 1rem;
+		}
+	}
+
+	@media (pointer: coarse) {
+		.play {
+			min-height: 2.75rem;
+			padding-inline: 1.25rem;
 		}
 	}
 

@@ -236,6 +236,13 @@
 
 	.masthead h1 {
 		margin-top: var(--space-1);
+		line-height: 1.1;
+		letter-spacing: -0.02em;
+		text-wrap: balance;
+	}
+
+	:global([data-theme='terminal']) .masthead h1 {
+		font-size: clamp(1.75rem, 1.4rem + 1.1vw, 2.25rem);
 	}
 
 	.hello {
@@ -273,8 +280,15 @@
 	}
 
 	.shuffle {
-		padding: 0.55rem 1.05rem;
+		padding: 0.5rem 1rem;
 		border-radius: var(--r-md);
+	}
+
+	@media (pointer: coarse) {
+		.shuffle {
+			min-height: 2.75rem;
+			padding-inline: 1.25rem;
+		}
 	}
 
 	.lead {
@@ -333,6 +347,15 @@
 	@container (max-width: 52rem) {
 		.lead.paired {
 			grid-template-columns: minmax(0, 1fr);
+		}
+
+		/* Stacked, Jump back in is a full-width shelf beside the page's other
+		   shelves, so it takes their heading treatment rather than the side
+		   column's eyebrow. */
+		.resume-head h2 {
+			color: var(--text-strong);
+			font-size: 0.9375rem;
+			font-weight: 600;
 		}
 
 		.tiles {

@@ -931,6 +931,7 @@ describe('the bars a phone paints around the page', () => {
 					return {
 						settings: document.querySelectorAll('.masthead a[href="/settings"]').length,
 						shuffle: box('.masthead .shuffle'),
+						play: box('.featured .play'),
 						title: box('.masthead h1'),
 						width: innerWidth
 					};
@@ -941,6 +942,8 @@ describe('the bars a phone paints around the page', () => {
 				assert.equal(boxes.settings, 0, `${at}: a settings button on the home page`);
 				assert.ok(apart(boxes.title, boxes.shuffle), `${at}: ${JSON.stringify(boxes)}`);
 				assert.ok(boxes.shuffle.right <= boxes.width, `${at}: Shuffle something runs off the screen`);
+				assert.ok(boxes.shuffle.bottom - boxes.shuffle.top >= 44, `${at}: Shuffle something is ${boxes.shuffle.bottom - boxes.shuffle.top}px tall`);
+				assert.ok(boxes.play.bottom - boxes.play.top >= 44, `${at}: Play release is ${boxes.play.bottom - boxes.play.top}px tall`);
 			} finally {
 				await phone.close();
 			}
