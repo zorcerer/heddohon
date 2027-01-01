@@ -660,6 +660,12 @@ describe('features that are off', () => {
 			const link = page.locator('nav.rail a[href="/settings"]');
 			await link.locator('.dot').waitFor();
 			assert.match(await link.textContent(), /features to look at/);
+			const label = link.locator('.nav-label');
+			assert.equal(await label.locator('.hh-visually-hidden').count(), 1, 'the notice suffix is hidden from the visible label');
+			assert.ok(
+				await label.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+				'the expanded Settings label is clipped by the rail'
+			);
 
 			await page.goto(app.url + '/settings', { waitUntil: 'networkidle' });
 			const tab = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /^Server/ });

@@ -284,6 +284,14 @@ describe('Terminal, a theme', () => {
 			const slug = name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 			assert.ok(await strip.isVisible());
 			assert.equal((await strip.locator('.path').textContent()).replace(/\s+/g, ''), `~/albums/${slug}`);
+			const edge = await strip.evaluate((el) => ({
+				border: getComputedStyle(el).borderBottomWidth,
+				fade: getComputedStyle(el, '::after').backgroundImage,
+				height: getComputedStyle(el, '::after').height
+			}));
+			assert.equal(edge.border, '0px', 'the path strip ends in a hard rule');
+			assert.match(edge.fade, /linear-gradient/);
+			assert.equal(edge.height, '12px');
 			assert.match(await strip.locator('.whose').textContent(), /^testuser@/);
 			// The way back is in the line, in a slot of its own before the path.
 			const back = strip.getByRole('link', { name: 'Back', exact: true });

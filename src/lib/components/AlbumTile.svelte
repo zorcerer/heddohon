@@ -56,7 +56,8 @@
 		gap: var(--space-3);
 		padding: var(--space-1);
 		padding-right: var(--space-3);
-		border-radius: var(--r-sm);
+		/* Concentric with the 4px padding and the cover's 9px radius. */
+		border-radius: var(--r-md);
 		text-decoration: none;
 	}
 
@@ -92,7 +93,9 @@
 		position: relative;
 		display: block;
 		aspect-ratio: 1;
-		transition: translate var(--dur-state) var(--ease-spring);
+		transition:
+			translate var(--dur-state) var(--ease-spring),
+			scale var(--dur-state) var(--ease-spring);
 	}
 
 	/* The glow under the lifted cover, faded by opacity: a `drop-shadow` filter
@@ -112,20 +115,26 @@
 		translate: 0 -2px;
 	}
 
+	.tile:active .thumb {
+		scale: 0.96;
+		transition-duration: var(--dur-press);
+	}
+
 	.tile:hover .thumb::before {
 		opacity: 1;
 	}
 
 	.text {
 		display: grid;
-		gap: 0.05rem;
+		gap: 0.125rem;
 		min-width: 0;
 	}
 
 	.title {
 		color: var(--text-strong);
 		font-weight: 500;
-		font-size: 0.875rem;
+		font-size: 0.9375rem;
+		line-height: 1.25;
 		transition:
 			color var(--transition),
 			text-shadow var(--transition);
@@ -138,7 +147,8 @@
 	}
 
 	.artist {
-		font-size: 0.75rem;
+		font-size: 0.8125rem;
+		line-height: 1.3;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

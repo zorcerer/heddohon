@@ -1682,6 +1682,69 @@ describe('the album sleeve', () => {
 });
 
 describe('shelves', () => {
+	test('the stacked home lead matches the shelf headings and its controls sit on the spacing scale', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			const styles = await page.evaluate(() => {
+				document.documentElement.dataset.theme = 'terminal';
+				const read = (selector) => {
+					const style = getComputedStyle(document.querySelector(selector));
+					return {
+						size: style.fontSize,
+						weight: style.fontWeight,
+						color: style.color,
+						paddingTop: style.paddingTop,
+						paddingLeft: style.paddingLeft
+					};
+				};
+				return {
+					lead: read('.resume-head h2'),
+					shelf: read('section.shelf .section-header h2'),
+					shuffle: read('.masthead .shuffle'),
+					play: read('.featured .play')
+				};
+			});
+			assert.equal(styles.lead.size, styles.shelf.size, 'Jump back in is set at a different size from the shelves');
+			assert.equal(styles.lead.weight, styles.shelf.weight);
+			assert.equal(styles.lead.color, styles.shelf.color);
+			assert.deepEqual([styles.shuffle.paddingTop, styles.shuffle.paddingLeft], ['8px', '16px']);
+			assert.deepEqual([styles.play.paddingTop, styles.play.paddingLeft], ['10px', '20px']);
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('Jump back in uses card-sized type and concentric corners, and Increase Contrast solidifies the room', async () => {
+		const { page, problems } = await watchedPage();
+		try {
+			await page.emulateMedia({ contrast: 'more' });
+			await page.goto(app.url + '/', { waitUntil: 'networkidle' });
+			const seen = await page.evaluate(() => {
+				const read = (selector) => getComputedStyle(document.querySelector(selector));
+				const rail = read('nav.rail');
+				return {
+					tileRadius: read('section.resume a.tile').borderRadius,
+					titleSize: read('section.resume a.tile .title').fontSize,
+					artistSize: read('section.resume a.tile .artist').fontSize,
+					glassFilter: rail.backdropFilter,
+					glassImage: rail.backgroundImage,
+					room: read('.hh-ambience').display
+				};
+			});
+			assert.equal(seen.tileRadius, '12px');
+			assert.equal(seen.titleSize, '15px');
+			assert.equal(seen.artistSize, '13px');
+			assert.equal(seen.glassFilter, 'none', 'the rail kept its blur under Increase Contrast');
+			assert.equal(seen.glassImage, 'none');
+			assert.equal(seen.room, 'none');
+		} finally {
+			await page.close();
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('a shelf pages sideways from its buttons, and stays in its column', async () => {
 		const { page, problems } = await watchedPage();
 		try {

@@ -1722,3 +1722,36 @@ dialog:not([open])::backdrop {
 		opacity: 0.55;
 	}
 }
+
+/*
+ * Increase Contrast: the room sits still, panes become solid, and every edge
+ * that separates a control from its ground gets stronger. The glass keeps its
+ * size and its radius; only the material gives way to the words and controls.
+ */
+@media (prefers-contrast: more) {
+	:root .hh-glass {
+		background-color: var(--bg-surface);
+		background-image: none;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+
+	:root .hh-ambience {
+		display: none;
+	}
+
+	:root {
+		background-color: var(--bg-base);
+	}
+
+	:root .hh-float,
+	:root .hh-card,
+	:root .hh-button,
+	:root .hh-input {
+		border-color: var(--border-strong);
+	}
+
+	:root :focus-visible {
+		outline-width: 3px;
+	}
+}
